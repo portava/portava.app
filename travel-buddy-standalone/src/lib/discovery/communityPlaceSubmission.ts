@@ -38,7 +38,7 @@ export function validateCommunityPlace(draft: CommunityPlaceDraft): string | nul
     // Names the thing to tap, because the city is not a field on this sheet —
     // a bare "city is required" would send the user hunting for an input that
     // does not exist.
-    return 'Pick a destination first — tap the city name at the top of Discover.';
+    return 'Pick a destination first. Tap the city name at the top of Discover.';
   }
   return null;
 }

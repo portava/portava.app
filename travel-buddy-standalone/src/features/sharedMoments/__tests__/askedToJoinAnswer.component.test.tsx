@@ -17,7 +17,7 @@ import { SharedMomentJoinPanel } from '../SharedMomentJoinPanel.tsx';
 import type { SharedMomentPreview } from '../../../services/sharedMoments.ts';
 
 const SM = '55555555-5555-4555-8555-555555555555';
-const WAITING = 'Your request is waiting for the organiser.', INVITED = 'You were invited to this Moment';
+const WAITING = 'Your request is waiting for the organizer.', INVITED = 'You were invited to this Moment';
 const preview = {
   moment: { id: SM, title: 'Sunset at the pier', description: null, placeDayId: null, placeId: 'p1', tripId: null, joinPolicy: 'approval_required', status: 'active', createdAt: 'x', updatedAt: 'x', role: null },
   myStatus: null, myRole: null,

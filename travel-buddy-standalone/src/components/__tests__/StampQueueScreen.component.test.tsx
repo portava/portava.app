@@ -447,7 +447,7 @@ describe('StampQueueScreen — combined status + search filters', () => {
     await screen.findByText('Paris Eiffel');
 
     // Press the "approved" status chip.
-    const approvedChip = screen.getByText('approved');
+    const approvedChip = screen.getByText('Approved');
     await act(async () => { fireEvent.press(approvedChip); });
 
     // Type a search term.
@@ -476,7 +476,7 @@ describe('StampQueueScreen — combined status + search filters', () => {
     await screen.findByText('Paris Eiffel');
 
     // Press the "approved" chip.
-    const approvedChip = screen.getByText('approved');
+    const approvedChip = screen.getByText('Approved');
     await act(async () => { fireEvent.press(approvedChip); });
 
     // Type a search term.
@@ -711,7 +711,7 @@ describe('StampQueueScreen — regenerating badge', () => {
     await screen.findByText('Lisbon Tram');
 
     expect(screen.getByTestId('regen-badge-cat-regen')).toBeTruthy();
-    expect(screen.getByText('regenerating')).toBeTruthy();
+    expect(screen.getByText('Regenerating')).toBeTruthy();
   });
 
   it('shows "queued" when the live job is still queued', async () => {
@@ -723,7 +723,7 @@ describe('StampQueueScreen — regenerating badge', () => {
     await screen.findByText('Lisbon Tram');
 
     expect(screen.getByTestId('regen-badge-cat-regen')).toBeTruthy();
-    expect(screen.getByText('queued')).toBeTruthy();
+    expect(screen.getByText('Queued')).toBeTruthy();
   });
 
   it('renders no live-job badge when queue_status is absent', async () => {
@@ -733,7 +733,7 @@ describe('StampQueueScreen — regenerating badge', () => {
     await screen.findByText('Lisbon Tram');
 
     expect(screen.queryByTestId('regen-badge-cat-regen')).toBeNull();
-    expect(screen.queryByText('regenerating')).toBeNull();
+    expect(screen.queryByText('Regenerating')).toBeNull();
   });
 });
 
@@ -773,7 +773,7 @@ describe('StampQueueScreen — error banner clears on filter change', () => {
 
     // Press the "approved" status chip — changes `status` state, which updates
     // the `load` useCallback dep and triggers the useEffect → load().
-    const approvedChip = screen.getByText('approved');
+    const approvedChip = screen.getByText('Approved');
     await act(async () => { fireEvent.press(approvedChip); });
 
     // The successful reload must clear the banner and show the new entry.

@@ -96,7 +96,7 @@ describe('HiddenGemsMediaScreen', () => {
     expect(screen.getByTestId('gem-section-worth_the_detour')).toBeTruthy();
     expect(screen.getByTestId('gem-section-seasonal')).toBeTruthy();
     expect(screen.getByTestId('gem-section-visit_gently')).toBeTruthy();
-    expect(screen.getByText('This small spot is getting busy — consider another time.')).toBeTruthy();
+    expect(screen.getByText('This small spot is getting busy. Consider another time.')).toBeTruthy();
     // Every gem gets the §46.1 marker; no card prints a count.
     expect(screen.getAllByTestId('hidden-gem-marker')).toHaveLength(4);
     for (const id of ['a', 'b', 'c', 'd']) {
@@ -129,7 +129,11 @@ describe('HiddenGemsMediaScreen', () => {
     await render(<HiddenGemsMediaScreen mode="visual" city="Da Nang" />);
     await waitFor(() => expect(screen.getByTestId('gem-lens-visual')).toBeTruthy());
     expect(screen.getByTestId('img-https://cdn.example.test/a.jpg')).toBeTruthy();
-    expect(screen.getAllByTestId('hidden-gem-marker')).toHaveLength(1);
+    // The gem without a picture: its marker stands where the picture would, and no picture of another gem does.
+    const without = within(screen.getByTestId('hidden-gem-card-b'));
+    expect(without.getAllByTestId('hidden-gem-marker')).toHaveLength(1);
+    expect(without.queryByTestId(/^img-/)).toBeNull();
+    expect(within(screen.getByTestId('hidden-gem-card-a')).getAllByTestId(/^img-/)).toHaveLength(1);
     expect(screen.queryByTestId('gem-lens-overview')).toBeNull();
   });
 
@@ -157,8 +161,8 @@ describe('HiddenGemsMediaScreen', () => {
   it('an UNREADABLE gem list is an error that says it is not the same as "none here"', async () => {
     mockFetchGems.mockResolvedValue(lensResult([], { determined: false, undetermined: ['gems'] }));
     await render(<HiddenGemsMediaScreen mode="overview" city="Da Nang" />);
-    await waitFor(() => expect(screen.getByText('Hidden gems could not be read')).toBeTruthy());
-    expect(screen.queryByText('No hidden gems here yet')).toBeNull();
+    await waitFor(() => expect(screen.getByLabelText('Hidden gems could not be read')).toBeTruthy());
+    expect(screen.queryByLabelText('No hidden gems here yet')).toBeNull();
   });
 
   it('a partially-read lens renders the gems AND says the states may be incomplete', async () => {

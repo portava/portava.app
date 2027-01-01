@@ -362,7 +362,8 @@ describe('DiscoveryHub — back-nav closes place detail sheet (web guard)', () =
   async function openSheet() {
     const view = await render(<DiscoveryHub />);
     await act(async () => {});
-    expect(view.getByText('Discover')).toBeTruthy();
+    // In a category the list is the page, so the headline makes room and the search bar stands for the screen.
+    expect(view.getByTestId('discovery-hero')).toBeTruthy();
     expect(typeof capturedOnSelectPlace).toBe('function');
     // Layover FAB visible ⇒ sheet not open yet.
     expect(capturedSheetVisible).toBe(false);
@@ -388,7 +389,7 @@ describe('DiscoveryHub — back-nav closes place detail sheet (web guard)', () =
     expect(view.queryByTestId('place-detail-sheet')).toBeNull();
     expect(capturedSheetVisible).toBe(false);
     // Back on the results, not navigated away.
-    expect(view.getByText('Discover')).toBeTruthy();
+    expect(view.getByTestId('discovery-hero')).toBeTruthy();
     const { router } = require('expo-router') as { router: { push: jest.Mock } };
     expect(router.push).not.toHaveBeenCalled();
 
@@ -477,7 +478,7 @@ describe('DiscoveryHub — back-nav closes place detail sheet (web guard)', () =
     // router owns it.
     await act(async () => { (window as any).dispatchEvent({ type: 'popstate' }); });
 
-    expect(view.getByText('Discover')).toBeTruthy();
+    expect(view.getByTestId('discovery-hero')).toBeTruthy();
     expect(view.queryByTestId('place-detail-sheet')).toBeNull();
   });
 });

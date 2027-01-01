@@ -63,7 +63,7 @@ describe('Compass preferences — rent_buddy_enabled gate', () => {
     expect(new Set(names).size).toBe(names.length);
     expect(screen.queryByText('Rent a Buddy')).toBeNull();
     expect(screen.queryByText('Show my Buddy profile in recommendations')).toBeNull();
-    expect(screen.queryByText('Edit Buddy profile & pricing →')).toBeNull();
+    expect(screen.queryByText('Edit Buddy profile & pricing')).toBeNull();
   });
 
   it('R2: flag on → the section, and its link opens the Buddy dashboard', async () => {
@@ -71,7 +71,7 @@ describe('Compass preferences — rent_buddy_enabled gate', () => {
     await render(<CompassPreferencesScreen />);
     expect(screen.getByText('Rent a Buddy')).toBeTruthy();
     expect(screen.getByText('Show my Buddy profile in recommendations')).toBeTruthy();
-    await fireEvent.press(screen.getByText('Edit Buddy profile & pricing →'));
+    await fireEvent.press(screen.getByText('Edit Buddy profile & pricing'));
     expect(mockPush).toHaveBeenCalledWith('/(rent-a-buddy)/buddy-dashboard');
   });
 });

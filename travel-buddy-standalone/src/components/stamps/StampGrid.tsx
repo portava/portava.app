@@ -5,12 +5,14 @@
  */
 import React from 'react';
 import {
-  View, Text, FlatList, Pressable, StyleSheet, ActivityIndicator, useWindowDimensions,
+  View, Text, FlatList, StyleSheet, ActivityIndicator, useWindowDimensions,
 } from 'react-native';
-import { AlertCircle } from 'lucide-react-native';
+import { RotateCcw, Stamp, TriangleAlert } from 'lucide-react-native';
 import { StampCard } from './StampCard.tsx';
 import type { PassportStampNew } from '../../services/passportStamps.ts';
-import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
+import { brand, TILT_DEG, voice } from '../../theme/brand.ts';
+import { ShimmerBox } from '../ui/ShimmerBox.tsx';
+import { PassportEmpty } from '../passport/PassportEmpty.tsx';
 
 interface Props {
   stamps: PassportStampNew[];
@@ -45,9 +47,8 @@ function PageEnd({ measured }: { measured: React.MutableRefObject<boolean> }) {
 function SkeletonCard() {
   return (
     <View style={sk.card}>
-      <View style={sk.artwork} />
-      <View style={sk.line1} />
-      <View style={sk.line2} />
+      <View style={sk.artwork}><ShimmerBox width={92} height={92} borderRadius={14} /></View>
+      <ShimmerBox width={70} height={14} borderRadius={7} />
     </View>
   );
 }
@@ -69,21 +70,16 @@ export function StampGrid({
 
   if (error) {
     return (
-      <View style={styles.center}>
-        <AlertCircle size={28} color={color.mute} />
-        <Text style={styles.errorText}>{error}</Text>
-        <Pressable accessibilityRole="button" style={styles.retryBtn} onPress={onRetry}>
-          <Text style={styles.retryText}>Try again</Text>
-        </Pressable>
+      <View style={styles.message}>
+        <PassportEmpty icon={TriangleAlert} title={error} action={{ label: 'Try again', onPress: onRetry, icon: RotateCcw }} />
       </View>
     );
   }
 
   if (stamps.length === 0) {
     return (
-      <View style={styles.center}>
-        <Text style={styles.emptyTitle}>{emptyTitle}</Text>
-        <Text style={styles.emptySub}>{emptySub}</Text>
+      <View style={styles.message}>
+        <PassportEmpty icon={Stamp} scene="wing" title={emptyTitle} body={emptySub} />
       </View>
     );
   }
@@ -99,9 +95,8 @@ export function StampGrid({
       style={styles.list}
       ListHeaderComponent={
         <View style={styles.album}>
-          <Text style={styles.heading}>TRAVEL STAMPS</Text>
-          <View style={styles.rule} />
-          <Text style={styles.heading}>{String(stamps.length).padStart(2, '0')}{loading ? '…' : ''}</Text>
+          <Text accessibilityRole="header" style={styles.heading}>Travel stamps</Text>
+          <Text style={[styles.heading, styles.count]}>{stamps.length}{loading ? '…' : ''}</Text>
         </View>
       }
       initialNumToRender={4}
@@ -110,64 +105,34 @@ export function StampGrid({
       updateCellsBatchingPeriod={16}
       renderItem={({ item, index }) => (
         <>
-          <StampCard
-            stamp={item}
-            isOwner={isOwner}
-            onPress={() => onStampPress(item)}
-          />
+          <View style={{ width: `${100 / columns}%` }}>
+            <StampCard
+              stamp={item}
+              isOwner={isOwner}
+              onPress={() => onStampPress(item)}
+            />
+          </View>
           {endMeasured && index === stamps.length - 1 && <PageEnd measured={endMeasured} />}
         </>
       )}
-      ListFooterComponent={loading ? <ActivityIndicator size="small" color={color.signal} style={{ marginVertical: space.md }} /> : null}
+      ListFooterComponent={loading ? <ActivityIndicator size="small" color={brand.strong} style={styles.more} /> : null}
     />
   );
 }
 
 const styles = StyleSheet.create({
-  album: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.md },
-  heading: { fontSize: 10, fontWeight: '700', letterSpacing: 1.6, color: color.mute },
-  rule: { height: 1, backgroundColor: color.haze, flex: 1 },
-  list:         { paddingHorizontal: space.md, paddingBottom: space.xl },
-  row:          { flex: 1 },
-  skeletonGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    paddingHorizontal: space.md,
-    gap: 0,
-  },
-  center: {
-    alignItems: 'center',
-    paddingVertical: space.xxl,
-    paddingHorizontal: space.xl,
-    gap: space.sm,
-  },
-  errorText:  { ...t.body, color: color.mute, textAlign: 'center' },
-  retryBtn: {
-    marginTop: space.sm,
-    paddingHorizontal: space.xl,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.signal,
-  },
-  retryText:  { ...t.bodyStrong, color: color.signal },
-  emptyTitle: { ...t.bodyStrong, color: color.ink, textAlign: 'center' },
-  emptySub:   { ...t.small, color: color.mute, textAlign: 'center', lineHeight: 18 },
+  album: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, paddingHorizontal: 8, paddingBottom: 10 },
+  heading: { ...voice.section, color: brand.ink },
+  count: { color: brand.strong, fontVariant: ['tabular-nums'] },
+  // As tall as its stamps: a list grows by itself, and what follows it on the page was pushed to the foot of the screen.
+  list: { flexGrow: 0, paddingHorizontal: 12, paddingTop: 28, paddingBottom: 8 },
+  row: { alignItems: 'stretch' },
+  skeletonGrid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 12, paddingTop: 28 },
+  message: { paddingTop: 22 },
+  more: { marginVertical: 12 },
 });
 
 const sk = StyleSheet.create({
-  card: {
-    width: '33.333%',
-    alignItems: 'center',
-    paddingVertical: space.md,
-    paddingHorizontal: space.xs,
-    gap: 6,
-  },
-  artwork: {
-    width: avatar.s64, height: avatar.s64, borderRadius: avatar.s64 / 2,
-    backgroundColor: color.haze,
-    marginBottom: 4,
-  },
-  line1: { width: 54, height: 10, borderRadius: 5, backgroundColor: color.haze },
-  line2: { width: 40, height: 8,  borderRadius: 4, backgroundColor: color.haze, opacity: 0.6 },
+  card: { width: '33.333%', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 4, gap: 14 },
+  artwork: { transform: [{ rotate: TILT_DEG }] },
 });

@@ -39,9 +39,9 @@ beforeEach(() => { mockParams = {}; jest.clearAllMocks(); canGoBack.mockReturnVa
 afterEach(() => { Platform.OS = own; });
 
 /** The room above a text: what the boxes around it ask for on top. */
-function roomAbove(title: string) {
+function roomAbove(title: string, found: unknown = screen.getByText(title)) {
   let room = 0;
-  for (let n: any = screen.getByText(title); n; n = n.parent) { const s = StyleSheet.flatten(n.props.style) as any; room += Number(s?.paddingTop ?? 0); }
+  for (let n: any = found; n; n = n.parent) { const s = StyleSheet.flatten(n.props.style) as any; room += Number(s?.paddingTop ?? 0); }
   return room;
 }
 
@@ -59,7 +59,8 @@ it.each([['a review of an event', 'event'], ['a review of a place that is still 
   mockParams = { entityType, entityId: 'e1', entityName: 'Lab' };
   await render(<Review />);
   expect(screen.queryByText('Submit Review') === null).toBe(entityType === 'place');
-  expect(roomAbove('Leave a Review')).toBeGreaterThanOrEqual(CLOCK);
+  // Its headline is drawn in two parts and spoken as one.
+  expect(roomAbove('Leave a Review', screen.getByRole('header', { name: 'Leave a Review' }))).toBeGreaterThanOrEqual(CLOCK);
   await fireEvent.press(screen.getByLabelText('Back'));
   expect(router.back).toHaveBeenCalledTimes(1);
 });

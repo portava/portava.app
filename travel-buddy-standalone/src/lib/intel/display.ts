@@ -232,7 +232,7 @@ export function formatClaimValue(claimType: string, value: unknown): string {
     const max = r?.maxMinutes;
     if (min == null) return '—';
     if (max == null) return `${min}+ min`;
-    if (typeof max === 'number') return min === 0 && max === 0 ? 'No wait' : `${min}–${max} min`;
+    if (typeof max === 'number') return min === 0 && max === 0 ? 'No wait' : `${min} to ${max} min`;
     return `${min} min`;
   }
   if (claimType === 'access.walk_in') {
@@ -280,7 +280,7 @@ export function whyExplanation(claim: LiveIntelClaim): string {
     case 'firsthand_unverified':
       return `Reported by ${reports}. Not presence-verified, so treat it as a fresh tip.`;
     case 'official_signed':
-      return 'Posted by the venue or an official source — not independent traveler consensus.';
+      return 'Posted by the venue or an official source, not independent traveler consensus.';
     case 'historical_pattern':
       return 'A typical pattern for this time, not a live observation.';
     case 'portava_prediction':

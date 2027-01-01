@@ -3,11 +3,11 @@
  * Rent-a-Buddy surfacing (booking stays in the marketplace flow).
  */
 import React from 'react';
-import { View, Text, StyleSheet, Pressable, Switch, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, Pressable, ScrollView } from 'react-native';
 import { Avatar } from '../ui/Avatar.tsx';
 import { CachedImage } from '../CachedImage.tsx';
-import { Users, Star, BadgeCheck } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { LayoverPresenceIntents } from './LayoverPresenceIntents.tsx';
+import { Star, BadgeCheck } from 'lucide-react-native';
+import { brand, corner, displayText, voice } from '../../theme/brand.ts'; import { SettingsSwitch } from '../settings/SettingsUI.tsx'; import { lay, press } from './layoverKit.tsx'; import { LayoverPresenceIntents } from './LayoverPresenceIntents.tsx';
 import type { LayoverBuddiesAnswer, LayoverBuddy, LayoverBuddySafetyGate, LayoverBuddyTrustRequirement, LayoverPresenceAnswer } from '../../services/layover.ts';
 import { primaryIdentityText } from '../../lib/displayIdentity.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import { dollarsText } from '../../lib/currencyDigits.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
@@ -93,26 +93,22 @@ export function LayoverPeopleSection({
   const rosterShown = !aggregateOnly && travelers.length > 0; const locked = shareBusy || !(canEdit || canStop && shareEnabled); // on the way back it can be turned off, and not on again
   return (
     <View style={styles.card}>
-      <View style={styles.headRow}>
-        <Users size={18} color={color.ink} />
-        <Text style={styles.heading}>People{city ? ` in ${city}` : ''}</Text>
-      </View>
+      <Text accessibilityRole="header" style={lay.chapter}>People{city ? ` in ${city}` : ''}</Text>
 
       {/* Opt-in presence */}
       <View style={styles.shareRow}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.shareTitle}>Show me to other layover travelers</Text>
+        <View style={styles.words}>
+          <Text style={lay.lead}>Show me to other layover travelers</Text>
           <Text style={styles.shareDesc}>
-            City-level only — never your exact location. You are counted with other travellers here; nobody sees your profile, and you see nobody's, unless you BOTH agree (Travellers you agreed to see).
+            City-level only, never your exact location. You are counted with other travelers here; nobody sees your profile, and you see nobody's, unless you BOTH agree (Travelers you agreed to see).
           </Text>
         </View>
-        <Switch
+        <SettingsSwitch
           accessibilityState={{ checked: shareEnabled, disabled: locked }}
           accessibilityLabel="Show me to other layover travelers"
           value={shareEnabled}
           disabled={locked}
           onValueChange={onToggleShare}
-          trackColor={{ true: color.deep, false: color.haze }}
         />
       </View>
 
@@ -124,26 +120,26 @@ export function LayoverPeopleSection({
                 <View style={styles.avatarRow} testID="layover-presence-travelers">
                   {travelers.slice(0, 6).map((p) => (
                     <View key={p.id} style={styles.avatarWrap}>
-                      <Avatar uri={p.avatarUrl} name={primaryIdentityText(p)} size={32} style={styles.avatarRing} />
+                      <Avatar uri={p.avatarUrl} name={primaryIdentityText(p)} size={40} style={styles.avatarRing} />
                     </View>
                   ))}
                 </View>
               )}
-              <Text style={styles.presenceText}>
+              <Text style={lay.lead}>
                 {presenceCount > 0
                   ? `${presenceCount} ${presenceCount === 1 ? 'traveler is' : 'travelers are'} also on a layover here`
                   : 'Also on a layover here'}
               </Text>
               {aggregateOnly && (
                 <Text style={styles.presenceUnknown} testID="layover-presence-aggregate-only">
-                  Only the number is shared here — not who they are.
+                  Only the number is shared here, not who they are.
                 </Text>
               )}
             </>
           ) : unmeasured ? (
             <Text style={styles.presenceUnknown} testID="layover-presence-unmeasured">
               We couldn't check who else is here right now. This isn't a count of
-              zero — it's an answer we didn't get.
+              zero. It's an answer we didn't get.
             </Text>
           ) : withheldByChoice ? (
             <Text style={styles.presenceUnknown} testID="layover-presence-withheld">
@@ -159,7 +155,7 @@ export function LayoverPeopleSection({
               The number of travelers here isn't shown while people you're connected with here are listed by name.
             </Text>
           ) : (
-            <Text style={styles.presenceText}>No other shared layovers here right now — you're the first.</Text>
+            <Text style={lay.lead}>No other shared layovers here right now. You're the first.</Text>
           )}
         </View>
       )}
@@ -168,10 +164,10 @@ export function LayoverPeopleSection({
       {buddies?.ok && buddies.buddies.length > 0 && (
         <>
           <Text style={styles.buddyHead}>Layover specialists</Text>
-          <Text style={styles.buddySub}>Your booking must finish before your certified return deadline. The chosen slot is checked at checkout.</Text>
+          <Text style={styles.buddySub}>Your booking must end before the confirmed time to be back. The time you choose is checked at checkout.</Text>
           <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.buddyRow}>
             {buddies.buddies.map((b) => (
-              <Pressable key={b.id} style={styles.buddyCard} accessibilityRole="button" accessibilityLabel={`Book ${primaryIdentityText(b)} for this layover`} accessibilityValue={spokenValue([b.availableDuringLayover === true && 'available that day', b.verified && 'Verified', b.averageRating != null && `Rated ${Number(b.averageRating).toFixed(1)} (${b.reviewCount})`, b.hourlyRateUsd != null && `${dollarsText(b.hourlyRateUsd)}/hr`].filter(Boolean).join(', '))} disabled={!sessionId || !buddies.safetyGate?.passed || !buddies.safetyGate?.bookingStartsAt || !buddies.safetyGate?.bookingEndsBy || !buddies.safetyGate?.timezone} onPress={() => { const gate = buddies.safetyGate; if (sessionId && gate?.passed && gate.bookingStartsAt && gate.bookingEndsBy && gate.timezone) onOpenBuddy(b, { layoverSessionId: sessionId, bookingStartsAt: gate.bookingStartsAt, bookingEndsBy: gate.bookingEndsBy, timezone: gate.timezone }); }}>
+              <Pressable key={b.id} style={press(styles.buddyCard)} accessibilityRole="button" accessibilityLabel={`Book ${primaryIdentityText(b)} for this layover`} accessibilityValue={spokenValue([b.availableDuringLayover === true && 'available that day', b.verified && 'Verified', b.averageRating != null && `Rated ${Number(b.averageRating).toFixed(1)} (${b.reviewCount})`, b.hourlyRateUsd != null && `${dollarsText(b.hourlyRateUsd)}/hr`].filter(Boolean).join(', '))} disabled={!sessionId || !buddies.safetyGate?.passed || !buddies.safetyGate?.bookingStartsAt || !buddies.safetyGate?.bookingEndsBy || !buddies.safetyGate?.timezone} onPress={() => { const gate = buddies.safetyGate; if (sessionId && gate?.passed && gate.bookingStartsAt && gate.bookingEndsBy && gate.timezone) onOpenBuddy(b, { layoverSessionId: sessionId, bookingStartsAt: gate.bookingStartsAt, bookingEndsBy: gate.bookingEndsBy, timezone: gate.timezone }); }}>
                 {b.coverPhotoUrl
                   ? <CachedImage source={{ uri: b.coverPhotoUrl }} style={styles.buddyPhoto} />
                   : <View style={[styles.buddyPhoto, styles.buddyPhotoFallback]}>
@@ -182,13 +178,13 @@ export function LayoverPeopleSection({
                 )}
                 <View style={styles.buddyBody}>
                   <View style={styles.buddyNameRow}>
-                    <Text style={styles.buddyName} numberOfLines={1}>{primaryIdentityText(b)}</Text>
-                    {b.verified && <BadgeCheck size={13} color={color.deep} />}
+                    <Text style={styles.buddyName} numberOfLines={2}>{primaryIdentityText(b)}</Text>
+                    {b.verified && <BadgeCheck size={20} strokeWidth={2.3} color={brand.ink} />}
                   </View>
                   <View style={styles.buddyMeta}>
                     {b.averageRating != null && (
                       <View style={styles.ratingRow}>
-                        <Star size={11} color={color.warn} fill={color.warn} />
+                        <Star size={16} strokeWidth={0} fill={brand.orange} />
                         <Text style={styles.metaStamp}>{Number(b.averageRating).toFixed(1)} ({b.reviewCount})</Text>
                       </View>
                     )}
@@ -218,7 +214,7 @@ function gateSentence(gate: LayoverBuddySafetyGate | null): string {
     return "Leaving the airport is not on for this layover, so local buddies aren't offered. The answer at the top of this page says why.";
   }
   if (gate?.verdict === 'stay_airside') {
-    return "You're staying airside this time, so local buddies aren't offered.";
+    return "You're staying inside the airport this time, so local buddies aren't offered.";
   }
   return "Local buddies aren't offered for this layover right now.";
 }
@@ -285,9 +281,9 @@ export function verifiedOnlyCaption(req: LayoverBuddyTrustRequirement | null | u
   const reasons = req.reasons ?? (req.reason ? [req.reason] : []);
   const tight = reasons.includes('tight_window');
   const night = reasons.includes('night_window');
-  if (tight && night) return 'Your window is tight and it\u2019s night, so only verified buddies are shown.';
+  if (tight && night) return 'Your time is tight and it\u2019s night, so only verified buddies are shown.';
   if (night) return 'It\u2019s a night layover, so only verified buddies are shown.';
-  if (tight) return 'Your window is tight, so only verified buddies are shown.';
+  if (tight) return 'Your time is tight, so only verified buddies are shown.';
   return 'Only verified buddies are shown for this layover.';
 }
 
@@ -312,37 +308,33 @@ function BuddiesCaptions({ answer }: { answer: LayoverBuddiesAnswer | null }) {
 }
 
 const styles = StyleSheet.create({
-  card:      { backgroundColor: color.paperRaised, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, padding: space.lg, gap: space.sm },
-  headRow:   { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  heading:   { ...t.heading, color: color.ink },
+  card:      { gap: 14 },
+  words:     { flex: 1, minWidth: 0, gap: 5 },
+  shareRow:  { ...lay.panel, flexDirection: 'row', alignItems: 'flex-start', gap: 16 },
+  shareDesc: lay.quiet,
 
-  shareRow:  { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  shareTitle:{ ...t.bodyStrong, color: color.ink },
-  shareDesc: { ...t.small, color: color.mute, marginTop: 2 },
-
-  presenceBox: { backgroundColor: color.paper, borderRadius: radius.md, padding: space.md, gap: space.sm },
+  presenceBox: { gap: 10, paddingHorizontal: 4 },
   avatarRow: { flexDirection: 'row' },
-  avatarWrap:{ marginRight: -8 },
+  avatarWrap:{ marginRight: -10 },
   // Sizing/shape come from <Avatar size>; this is the separation ring only.
-  avatarRing: { borderWidth: 2, borderColor: color.paperRaised },
-  presenceText: { ...t.small, color: color.mute },
+  avatarRing: { borderWidth: 3, borderColor: brand.paper },
   // Deliberately NOT the warning colour: neither state is an error the
   // traveller caused, and neither is a safety signal.
-  presenceUnknown: { ...t.small, color: color.mute },
+  presenceUnknown: lay.body,
 
-  buddyHead: { ...t.bodyStrong, color: color.ink, marginTop: space.sm },
-  buddySub:  { ...t.small, color: color.mute, marginTop: -4 },
-  buddyRow:  { gap: space.md, paddingVertical: space.xs },
-  buddyCard: { width: 150, backgroundColor: color.paper, borderRadius: radius.md, overflow: 'hidden', borderWidth: 1, borderColor: color.haze },
-  buddyPhoto:{ width: '100%', height: 84 },
-  buddyPhotoFallback: { backgroundColor: color.deep, alignItems: 'center', justifyContent: 'center' },
-  buddyPhotoInitials: { ...t.title, color: color.onInk },
-  availTag:  { position: 'absolute', top: 6, left: 6, backgroundColor: color.success, borderRadius: 999, paddingHorizontal: 7, paddingVertical: 2 },
-  availTagText: { fontSize: 9, fontWeight: '700', color: color.onInk, letterSpacing: 0.3 },
-  buddyBody: { padding: space.sm, gap: 4 },
-  buddyNameRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  buddyName: { ...t.small, fontWeight: '700', color: color.ink, flexShrink: 1 },
-  buddyMeta: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  metaStamp: { ...t.stamp, color: color.mute },
+  buddyHead: { ...lay.title, flex: undefined, marginTop: 10 },
+  buddySub:  lay.quiet,
+  buddyRow:  { gap: 12, paddingVertical: 4 },
+  buddyCard: { width: 208, backgroundColor: brand.soft, borderRadius: corner.tile, overflow: 'hidden' },
+  buddyPhoto:{ width: '100%', height: 148 },
+  buddyPhotoFallback: { backgroundColor: brand.ink, alignItems: 'center', justifyContent: 'center' },
+  buddyPhotoInitials: { ...displayText(46), color: brand.paper },
+  availTag:  { position: 'absolute', top: 10, left: 10, backgroundColor: brand.paper, borderRadius: 14, paddingHorizontal: 11, paddingVertical: 5 },
+  availTagText: { ...voice.print, fontSize: 14, lineHeight: 18, color: brand.ink },
+  buddyBody: { padding: 14, gap: 6 },
+  buddyNameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  buddyName: { ...lay.lead, flexShrink: 1 },
+  buddyMeta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 4 },
+  ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  metaStamp: { ...lay.label, fontVariant: ['tabular-nums'] },
 });

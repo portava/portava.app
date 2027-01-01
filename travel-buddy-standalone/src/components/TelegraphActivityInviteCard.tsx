@@ -31,7 +31,7 @@ export function TelegraphActivityInviteCard({
           {activityTime ? (
             <Text style={styles.time}>
               {new Date(activityTime).toLocaleDateString(undefined, {
-                weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+                weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
               })}
             </Text>
           ) : null}
@@ -78,7 +78,7 @@ const styles = StyleSheet.create({
   },
   cardMine: { alignSelf: 'flex-end' },
   row: { flexDirection: 'row', gap: space.md, alignItems: 'flex-start' },
-  label: { ...t.small, color: color.signal, fontWeight: '700', fontSize: 10, fontFamily: 'Courier', letterSpacing: 0.5 },
+  label: { ...t.small, color: color.signal, fontWeight: '700', fontSize: 10, fontVariant: ['tabular-nums'], letterSpacing: 0.5 },
   title: { ...t.bodyStrong, color: color.ink, marginTop: 2 },
   time: { ...t.small, color: color.mute, marginTop: 4 },
   actions: { flexDirection: 'row', gap: space.sm },
@@ -88,7 +88,7 @@ const styles = StyleSheet.create({
   declineTxt: { ...t.small, color: color.mute, fontWeight: '700' },
   acceptTxt: { ...t.small, color: color.onInk, fontWeight: '700' },
   statusRow: { alignItems: 'flex-start' },
-  statusText: { ...t.small, fontFamily: 'Courier', fontWeight: '700' },
+  statusText: { ...t.small, fontVariant: ['tabular-nums'], fontWeight: '700' },
   accepted: { color: '#2E7D5B' },
   declined: { color: color.mute },
 });

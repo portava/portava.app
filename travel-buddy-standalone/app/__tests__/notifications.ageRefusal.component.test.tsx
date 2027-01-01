@@ -73,6 +73,7 @@ jest.mock('../../src/components/interaction/UserNameButton', () => {
 // NOTE: displayIdentity may import native modules via the locale utils.
 jest.mock('../../src/lib/displayIdentity', () => ({
   secondaryIdentityText: () => null,
+  primaryIdentityText: (who: { name?: string | null; handle?: string | null }, fallback: string) => who.name ?? who.handle ?? fallback,
 }));
 
 import { useNotifications } from '../../src/hooks/useNotifications.ts';
@@ -115,6 +116,9 @@ async function acceptTheInvite() {
   await waitFor(() => expect(screen.getByText('Requests')).toBeTruthy());
   await fireEvent.press(screen.getByText('Requests'));
   await waitFor(() => expect(screen.getByText('Accept')).toBeTruthy());
+  // Several requests stand on one page: each button names the person it answers.
+  expect(screen.getByLabelText('Accept circle invite from Circle Owner')).toBeTruthy();
+  expect(screen.getByLabelText('Decline circle invite from Circle Owner')).toBeTruthy();
   await fireEvent.press(screen.getByText('Accept'));
   await waitFor(() => expect(mockAccept).toHaveBeenCalledWith('circle_invite', 'inv-1'));
 }
@@ -164,7 +168,7 @@ describe('Requests — census-trust §31 (TV-5b): circle-invite age refusals are
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     mockAccept.mockResolvedValue({ ok: false, data: null, errorKind: 'db_error', message: 'Invite expired' });
     await acceptTheInvite();
-    await waitFor(() => expect(alert).toHaveBeenCalledWith('Error', 'Invite expired'));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith('There was a problem', 'Invite expired'));
   });
 });
 

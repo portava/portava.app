@@ -47,15 +47,17 @@
  */
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { radius, space, type as t, maxTextScale } from '../../theme/tokens.ts';
+import { radius, maxTextScale } from '../../theme/tokens.ts';
 import { mapChrome } from '../../theme/mapChrome.ts';
+import { MAP_EDGE, MAP_GAP, mapInk, mapLook } from './mapLook.ts';
 import {
   HOME_FILTERS,
   type HomeFilterId,
 } from '../../features/map/home/homeFilters.ts';
+import { webState } from '../../lib/spokenOnWeb.ts';
 
 /** The row's own height, so the screen can stack whatever floats beneath it. */
-export const MAP_FILTER_CHIPS_HEIGHT = 36;
+export const MAP_FILTER_CHIPS_HEIGHT = 44;
 
 export interface MapFilterChipsProps {
   /** The one active chip. Single-select by construction. */
@@ -79,6 +81,8 @@ export interface MapFilterChipsProps {
    * without collapsing the row, so the chips do not jump when data lands.
    */
   loading?: boolean;
+  /** Leaves the start of the row to the round "Open filters" button of MapTopControls. */
+  besideFilters?: boolean;
 }
 
 function Chip({
@@ -99,24 +103,22 @@ function Chip({
       onPress={onPress}
       hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
       accessibilityRole="button"
-      accessibilityState={{ selected: isActive }}
+      accessibilityState={{ selected: isActive }} {...webState({ selected: isActive })}
       accessibilityLabel={count == null ? label : `${label}, ${count}`}
       accessibilityHint={hint}
       style={({ pressed }) => [
         s.chip,
         isActive && s.chipActive,
-        pressed && !isActive && s.chipPressed,
+        pressed && !isActive && mapLook.pressed,
       ]}
     >
       <Text style={[s.chipLabel, isActive && s.chipLabelActive]} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.control}>
         {label}
       </Text>
       {count != null ? (
-        <View style={[s.badge, isActive && s.badgeActive]}>
-          <Text style={[s.badgeText, isActive && s.badgeTextActive]} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.control}>
-            {count > 99 ? '99+' : String(count)}
-          </Text>
-        </View>
+        <Text style={[s.count, isActive && s.countActive]} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.control}>
+          {count > 99 ? '99+' : String(count)}
+        </Text>
       ) : null}
     </Pressable>
   );
@@ -128,9 +130,10 @@ export function MapFilterChips({
   onSelect,
   topInset = 0,
   loading = false,
+  besideFilters = false,
 }: MapFilterChipsProps) {
   return (
-    <View style={[s.container, { top: topInset }]} pointerEvents="box-none">
+    <View style={[s.container, besideFilters && s.besideFilters, { top: topInset }]} pointerEvents="box-none">
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -171,60 +174,47 @@ const s = StyleSheet.create({
     // header cluster, but the header itself must win any overlap.
     zIndex: 25,
   },
+  besideFilters: { left: MAP_EDGE + MAP_FILTER_CHIPS_HEIGHT },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
-    paddingHorizontal: space.md,
+    gap: MAP_GAP,
+    paddingLeft: MAP_GAP,
+    paddingRight: MAP_EDGE,
+    height: MAP_FILTER_CHIPS_HEIGHT,
   },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.xs,
+    gap: 6,
     height: MAP_FILTER_CHIPS_HEIGHT - 4,
-    paddingHorizontal: space.md,
+    paddingHorizontal: 15,
     borderRadius: radius.pill,
-    backgroundColor: mapChrome.surfaceTranslucent,
-    borderWidth: StyleSheet.hairlineWidth,
+    backgroundColor: mapChrome.surface,
+    borderWidth: 1,
     borderColor: mapChrome.hairlineStrong,
-  },
-  chipPressed: {
-    borderColor: mapChrome.textOnDarkMute,
   },
   chipActive: {
     backgroundColor: mapChrome.textOnDark,
     borderColor: mapChrome.textOnDark,
   },
   chipLabel: {
-    ...t.small,
-    fontWeight: '600',
-    color: mapChrome.textOnDark,
-  },
-  chipLabelActive: {
-    color: mapChrome.surface,
+    fontSize: 15,
+    lineHeight: 20,
     fontWeight: '700',
+    letterSpacing: -0.3,
+    color: mapInk.words,
   },
-  badge: {
-    minWidth: 20,
-    paddingHorizontal: space.xs,
-    paddingVertical: 1,
-    borderRadius: radius.pill,
-    backgroundColor: mapChrome.hairline,
-    alignItems: 'center',
-    justifyContent: 'center',
+  chipLabelActive: { color: mapChrome.surface },
+  // The number belongs to the word and stands beside it, quieter.
+  count: {
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+    letterSpacing: -0.3,
+    color: mapInk.quiet,
   },
-  badgeActive: {
-    // The active chip inverts to a light fill, so its badge needs a DARK
-    // translucent well. Every `hairline*` token in mapChrome is white-on-dark
-    // and would vanish here — this is the one value the shared palette has no
-    // token for, because nothing else in the map chrome inverts.
-    backgroundColor: 'rgba(14,18,22,0.12)',
-  },
-  badgeText: {
-    ...t.stamp,
-    color: mapChrome.textOnDarkMute,
-  },
-  badgeTextActive: {
-    color: mapChrome.surface,
-  },
+  // 6:1 on the white of the chosen chip.
+  countActive: { color: '#53585F' },
 });

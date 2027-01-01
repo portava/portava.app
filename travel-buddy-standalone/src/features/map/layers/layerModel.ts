@@ -362,7 +362,7 @@ function resolveContextual(
       // and a city→city edge belong to exactly those two bands and are
       // meaningless below them — a district viewport is smaller than one cell.
       if (ctx.zoomBand === 'world') return { visible: true, reason: 'Zoomed out to the world view' };
-      if (ctx.zoomBand === 'city') return { visible: true, reason: 'City view — city rhythm and movement' };
+      if (ctx.zoomBand === 'city') return { visible: true, reason: 'City view: city rhythm and movement' };
       return { visible: false, reason: 'Zoom out to see world activity' };
     }
 
@@ -581,7 +581,7 @@ export const LAYER_META: Record<MapLayerId, LayerMeta> = {
   people: {
     id: 'people',
     label: 'People',
-    description: 'Permitted presence — approximate unless shared precisely',
+    description: 'Permitted presence, approximate unless shared precisely',
     accent: '#22C55E',
     glyphs: ['group_icon', 'avatar', 'ring'],
   },
@@ -630,7 +630,7 @@ export const LAYER_META: Record<MapLayerId, LayerMeta> = {
   safety: {
     id: 'safety',
     label: 'Safety',
-    description: 'Safety and access context — always shown',
+    description: 'Safety and access context, always shown',
     accent: '#F87171',
     glyphs: ['shield'],
   },
@@ -658,14 +658,14 @@ export const LAYER_META: Record<MapLayerId, LayerMeta> = {
   world_intelligence: {
     id: 'world_intelligence',
     label: 'World Pulse',
-    description: 'Where the world is active, how travellers move between cities, and a city\u2019s rhythm \u2014 aggregate only',
+    description: 'Where the world is active, how travelers move between cities, and a city\u2019s rhythm. Aggregate only',
     accent: '#38BDF8',
     glyphs: ['soft_fill', 'arrows'],
   },
   my_cities: {
     id: 'my_cities',
     label: 'My Cities',
-    description: 'Your own history in the cities you have been to \u2014 only you can see this',
+    description: 'Your own history in the cities you have been to. Only you can see this',
     accent: '#FBBF24',
     glyphs: ['gold_marker'],
   },

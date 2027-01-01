@@ -18,22 +18,20 @@
  * Accessible from: Compass Preferences → Memory → "Memory Intelligence".
  */
 import React, { useCallback, useRef, useState } from 'react';
-import {
-  View, Text, ScrollView, StyleSheet, Alert, Pressable,
-  ActivityIndicator, Share,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { forThisAccount } from '../src/services/forThisAccount.ts';
+import { View, Text, StyleSheet, Alert, Pressable, ActivityIndicator, Share } from 'react-native';
+import { forThisAccount } from '../src/services/forThisAccount.ts';
 import { useFocusEffect } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
-import {
-  ArrowLeft, Brain, EyeOff, ThumbsDown, Check, XCircle, Trash2,
-  Download, RotateCcw,
-} from 'lucide-react-native';
-import { color, space, radius, type as t } from '../src/theme/tokens';
+import { EyeOff, ThumbsDown, Check, XCircle, Trash2, Download, RotateCcw, type LucideIcon } from 'lucide-react-native';
+import { radius, space } from '../src/theme/tokens';
+import { brand } from '../src/theme/brand';
+import { DANGER } from '../src/components/ui/formKit';
+import { CompassPage, RowsWaiting } from '../src/components/compass/CompassPage';
+import { SettingsButton, SettingsDivider, SettingsNote, SettingsRow, SettingsSection } from '../src/components/settings/SettingsUI';
 import {
   fetchProjectedMemories, postMemoryFeedback, fetchMemoryExport, postMemoryReset,
   type ProjectedMemory, type MemoryFeedbackKind,
 } from '../src/services/compass';
-import { PlainBottomFiller } from '../src/hooks/useBottomInset'; import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey';
+import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey';
 
 // The five feedback actions, in the order they read most naturally on a card.
 // Every kind removes the memory from what Compass serves, so any of them drops
@@ -41,7 +39,7 @@ import { PlainBottomFiller } from '../src/hooks/useBottomInset'; import { usePri
 const FEEDBACK_ACTIONS: Array<{
   kind: MemoryFeedbackKind;
   label: string;
-  Icon: React.ComponentType<{ size: number; color: string }>;
+  Icon: LucideIcon;
 }> = [
   { kind: 'hide',           label: 'Hide',          Icon: EyeOff },
   { kind: 'not_interested', label: 'Not for me',    Icon: ThumbsDown },
@@ -60,13 +58,12 @@ const MEMORY_TYPE_LABELS: Record<string, string> = {
 
 /** One person's memories: another account, or signing out, starts the screen again. */
 export default function CompassMemoryScreen() { return <ViewerMemories key={usePrivateSurfaceKey()} />; } function ViewerMemories() {
-  const insets = useSafeAreaInsets();
   const [memories, setMemories] = useState<ProjectedMemory[]>([]);
   const [loading, setLoading]   = useState(true);
   const [error, setError]       = useState(false);
   const [exporting, setExporting] = useState(false);
   const [resetting, setResetting] = useState(false);
-  // Transient confirmation banner (e.g. "Reset — cleared 4 memories").
+  // Transient confirmation banner (e.g. "Reset. Cleared 4 memories.").
   const [notice, setNotice] = useState<string | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loadSeq = useRef(0);
@@ -105,10 +102,10 @@ export default function CompassMemoryScreen() { return <ViewerMemories key={useP
     if (!r.ok) {
       // Put it back and tell the user; nothing was recorded.
       setMemories((prev) => [m, ...prev.filter((x) => x.id !== m.id)]);
-      Alert.alert('Could not save', 'That feedback could not be recorded — try again shortly.');
+      Alert.alert('Could not save', 'That feedback could not be recorded. Try again shortly.');
       return;
     }
-    flashNotice(kind === 'forget' ? 'Forgotten' : 'Thanks — Compass updated');
+    flashNotice(kind === 'forget' ? 'Forgotten' : 'Thanks. Compass is updated.');
   }
 
   async function handleExport() {
@@ -117,7 +114,7 @@ export default function CompassMemoryScreen() { return <ViewerMemories key={useP
     const r = await fetchMemoryExport();
     setExporting(false);
     if (!r.ok) {
-      Alert.alert('Export failed', 'Your memory data could not be exported right now — try again shortly.');
+      Alert.alert('Export failed', 'Your memory data could not be exported right now. Try again shortly.');
       return;
     }
     const rows = r.data ?? [];
@@ -151,15 +148,15 @@ export default function CompassMemoryScreen() { return <ViewerMemories key={useP
             const r = await postMemoryReset();
             setResetting(false);
             if (!r.ok || !r.data) {
-              Alert.alert('Reset failed', 'Personalization could not be reset right now — try again shortly.');
+              Alert.alert('Reset failed', 'Personalization could not be reset right now. Try again shortly.');
               return;
             }
             setMemories([]);
             const n = r.data.projectionsCleared;
             flashNotice(
               n > 0
-                ? `Reset — cleared ${n} ${n === 1 ? 'memory' : 'memories'}`
-                : 'Reset — nothing to clear',
+                ? `Reset. Cleared ${n} ${n === 1 ? 'memory' : 'memories'}.`
+                : 'Reset. There was nothing to clear.',
             );
           }),
         },
@@ -168,140 +165,96 @@ export default function CompassMemoryScreen() { return <ViewerMemories key={useP
   }
 
   return (
-    <View testID="compass-memory-screen" style={[styles.safe, {
-      paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right,
-    }]}>
-      <View style={styles.header}>
-        <Pressable hitSlop={3} accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/compass-preferences')} style={styles.backBtn} testID="back-button">
-          <ArrowLeft size={22} color={color.ink} />
-        </Pressable>
-        <Text style={styles.title}>Memory Intelligence</Text>
-        <View style={{ width: 38 }} />
-      </View>
+    <CompassPage title="Memory Intelligence" onBack={() => returnToPreviousScreen('/compass-preferences')} testID="compass-memory-screen">
+      {notice ? <SettingsNote tone="on" icon={Check} alert testID="memory-notice">{notice}</SettingsNote> : null}
 
-      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }}>
-        <View style={styles.intro}>
-          <View style={styles.introHead}>
-            <Brain size={16} color={color.signal} />
-            <Text style={styles.introTitle}>What Compass remembers</Text>
-          </View>
-          <Text style={styles.introBody}>
-            These are the memories Compass has derived from your activity to
-            personalize what it shows you. Review them, correct anything that's
-            off, or clear them entirely — you're always in control.
-          </Text>
-        </View>
-
-        {notice ? (
-          <View style={styles.notice} testID="memory-notice">
-            <Check size={13} color={color.success} />
-            <Text style={styles.noticeText}>{notice}</Text>
-          </View>
-        ) : null}
-
+      <SettingsSection
+        title="What Compass remembers"
+        subtitle="These are the memories Compass has derived from your activity to personalize what it shows you. Review them, correct anything that's off, or clear them entirely. You're always in control."
+      >
         {loading ? (
-          <ActivityIndicator size="small" color={color.signal} style={{ marginVertical: space.lg }} testID="memory-loading" />
+          <RowsWaiting label="Loading your memories" testID="memory-loading" />
         ) : error ? (
-          <View style={styles.stateBlock} testID="memory-error">
-            <Text style={styles.stateText}>Couldn't load your memories just now.</Text>
-            <Pressable accessibilityRole="button" onPress={() => void load()} testID="memory-retry" hitSlop={8}>
-              <Text style={styles.retry}>Try again</Text>
-            </Pressable>
+          <View style={styles.message} testID="memory-error">
+            <Text accessibilityRole="alert" style={styles.messageText}>Couldn't load your memories just now.</Text>
+            <SettingsButton small tone="ink" label="Try again" onPress={() => void load()} testID="memory-retry" />
           </View>
         ) : memories.length === 0 ? (
-          <Text style={styles.stateText} testID="memory-empty">
-            No memories yet. As you explore, Compass will build a private memory
-            here that you can review, correct, or clear at any time.
-          </Text>
+          <View style={styles.message}>
+            <Text style={styles.messageText} testID="memory-empty">
+              No memories yet. As you explore, Compass will build a private memory
+              here that you can review, correct, or clear at any time.
+            </Text>
+          </View>
         ) : (
-          memories.map((m) => (
-            <View key={m.id} style={styles.memCard} testID={`memory-${m.id}`}>
-              <Text style={styles.memMeta}>
-                {(MEMORY_TYPE_LABELS[m.memory_type] ?? m.memory_type).toUpperCase()}
-                {m.subject_type ? ` · ${m.subject_type.toUpperCase()}` : ''}
-              </Text>
-              <Text style={styles.memContent}>{m.content}</Text>
-              <View style={styles.feedbackRow}>
-                {FEEDBACK_ACTIONS.map((a) => {
-                  const Icon = a.Icon;
-                  return (
-                    <Pressable
-                      key={a.kind} accessibilityRole="button"
-                      style={styles.feedbackPill}
-                      testID={`memory-${m.id}-${a.kind}`}
-                      onPress={() => handleFeedback(m, a.kind)}
-                      hitSlop={4}
-                    >
-                      <Icon size={12} color={color.mute} />
-                      <Text style={styles.feedbackLabel}>{a.label}</Text>
-                    </Pressable>
-                  );
-                })}
+          memories.map((m, i) => (
+            <View key={m.id} testID={`memory-${m.id}`}>
+              {i ? <SettingsDivider /> : null}
+              <View style={styles.memory}>
+                <Text style={styles.memoryText}>{m.content}</Text>
+                <Text style={styles.memoryNote}>
+                  {MEMORY_TYPE_LABELS[m.memory_type] ?? m.memory_type.replace(/_/g, ' ')}
+                  {m.subject_type && m.subject_type !== m.memory_type && m.subject_type !== MEMORY_TYPE_LABELS[m.memory_type]?.toLowerCase() ? ` · ${m.subject_type.replace(/_/g, ' ')}` : ''}
+                </Text>
+                <View style={styles.answers}>
+                  {FEEDBACK_ACTIONS.map((a) => {
+                    const Icon = a.Icon, forget = a.kind === 'forget';
+                    return (
+                      <Pressable
+                        key={a.kind} accessibilityRole="button"
+                        style={({ pressed }) => [styles.answer, pressed && styles.pressed]}
+                        testID={`memory-${m.id}-${a.kind}`}
+                        onPress={() => handleFeedback(m, a.kind)}
+                      >
+                        <Icon size={17} strokeWidth={2.2} color={forget ? DANGER : brand.ink} />
+                        <Text style={[styles.answerText, forget && styles.forgetText]}>{a.label}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
               </View>
             </View>
           ))
         )}
+      </SettingsSection>
 
-        {/* ── Data controls ── */}
-        <View style={styles.controls}>
-          <Text style={styles.controlsTitle}>Your data</Text>
-          <Pressable
-            style={styles.controlRow}
-            testID="memory-export"
-            onPress={handleExport}
-            disabled={exporting} accessibilityRole="button" accessibilityLabel="Export my memory data" accessibilityValue={{ text: "Everything derived about you, including what's hidden." }} accessibilityState={{ busy: exporting }}
-          >
-            <Download size={16} color={color.deep} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.controlLabel}>Export my memory data</Text>
-              <Text style={styles.controlSub}>Everything derived about you, including what's hidden.</Text>
-            </View>
-            {exporting ? <ActivityIndicator size="small" color={color.deep} /> : null}
-          </Pressable>
-          <Pressable
-            style={styles.controlRow}
-            testID="memory-reset"
-            onPress={handleReset}
-            disabled={resetting} accessibilityRole="button" accessibilityLabel="Reset personalization" accessibilityValue={{ text: 'Clear derived memory and rebuild from scratch.' }} accessibilityState={{ busy: resetting }}
-          >
-            <RotateCcw size={16} color={color.signal} />
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.controlLabel, { color: color.signal }]}>Reset personalization</Text>
-              <Text style={styles.controlSub}>Clear derived memory and rebuild from scratch.</Text>
-            </View>
-            {resetting ? <ActivityIndicator size="small" color={color.signal} /> : null}
-          </Pressable>
-        </View>
-
-        <PlainBottomFiller />
-      </ScrollView>
-    </View>
+      {/* ── Data controls ── */}
+      <SettingsSection title="Your data">
+        <SettingsRow
+          testID="memory-export"
+          icon={<Download size={19} strokeWidth={2.2} color={brand.ink} />}
+          title="Export my memory data"
+          subtitle="Everything derived about you, including what's hidden."
+          onPress={handleExport}
+          disabled={exporting} accessibilityState={{ busy: exporting }}
+          right={exporting ? <ActivityIndicator size="small" color={brand.ink} /> : undefined}
+        />
+        <SettingsDivider />
+        <SettingsRow
+          danger
+          testID="memory-reset"
+          icon={<RotateCcw size={19} strokeWidth={2.2} color={DANGER} />}
+          title="Reset personalization"
+          subtitle="Clear derived memory and rebuild from scratch."
+          onPress={handleReset}
+          disabled={resetting} accessibilityState={{ busy: resetting }}
+          right={resetting ? <ActivityIndicator size="small" color={brand.ink} /> : undefined}
+        />
+      </SettingsSection>
+    </CompassPage>
   );
 }
 
 const styles = StyleSheet.create({
-  safe:    { flex: 1, backgroundColor: color.paper },
-  header:  { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.md, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
-  backBtn: { padding: 8 },
-  title:   { ...t.heading, color: color.ink },
-  intro:      { backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.lg, padding: space.lg, gap: space.sm },
-  introHead:  { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  introTitle: { ...t.heading, color: color.ink },
-  introBody:  { ...t.small, color: color.mute, lineHeight: 19 },
-  notice:     { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  noticeText: { ...t.small, color: color.success, fontWeight: '700' },
-  stateBlock: { gap: 4 },
-  stateText:  { ...t.small, color: color.mute, lineHeight: 19 },
-  retry:      { ...t.small, fontWeight: '700', color: color.signal },
-  memCard:    { backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, gap: 6 },
-  memMeta:    { ...t.stamp, fontFamily: 'Courier', color: color.signal },
-  memContent: { ...t.body, color: color.ink },
-  feedbackRow:   { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: 4 },
-  feedbackPill:  { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.sm, paddingVertical: 5, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper },
-  feedbackLabel: { ...t.small, color: color.mute },
-  controls:      { backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.lg, padding: space.md, gap: space.sm, marginTop: space.sm },
-  controlsTitle: { ...t.stamp, fontFamily: 'Courier', color: color.mute },
-  controlRow:    { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.haze },
-  controlLabel:  { ...t.body, color: color.ink, fontWeight: '600' },
-  controlSub:    { ...t.small, color: color.mute, fontSize: 11 },
+  message: { padding: space.xl, gap: space.lg, alignItems: 'flex-start' },
+  messageText: { fontSize: 17, lineHeight: 24, fontWeight: '600', letterSpacing: -0.25, color: brand.ink },
+  memory: { padding: space.lg, gap: 3 },
+  memoryText: { fontSize: 19, lineHeight: 25, fontWeight: '700', letterSpacing: -0.45, color: brand.ink },
+  memoryNote: { fontSize: 15, lineHeight: 20, letterSpacing: -0.15, color: brand.secondary },
+  answers: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.md },
+  answer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, minHeight: 44, borderRadius: radius.pill, backgroundColor: brand.paper, paddingHorizontal: 15, paddingVertical: space.sm },
+  answerText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
+  // It works at once and nothing here brings the memory back, so it is red and not the loudest of the five.
+  forgetText: { color: DANGER },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
 });

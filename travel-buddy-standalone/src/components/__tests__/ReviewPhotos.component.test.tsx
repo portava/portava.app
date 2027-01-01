@@ -60,7 +60,7 @@ describe.each([
     listed = [review(over)];
     await render(page());
     await screen.findByText('Lovely');
-    expect([0, 1].map((n) => loadedFrom(`review-photo-${n}`))).toEqual([0, 1].map((n) => ({ uri: `${API}${address(n)}&width=288`, headers: signedIn })));
+    expect([0, 1].map((n) => loadedFrom(`review-photo-${n}`))).toEqual([0, 1].map((n) => ({ uri: `${API}${address(n)}&width=396`, headers: signedIn })));
     expect(asked.some((url) => url.includes('/api/media/sign'))).toBe(false); // the address is ready: nothing has to name the file
   });
 

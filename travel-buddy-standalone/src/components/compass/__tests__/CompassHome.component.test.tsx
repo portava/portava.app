@@ -155,6 +155,36 @@ describe('CompassHome', () => {
     });
   });
 
+  // A stock picture of strangers stood for a Buddy and behind the words of a post, and a picture made by a computer
+  // stood full size under the name of a place without a word about it.
+  describe('the ground of the best next move', () => {
+    const made = 'https://x.supabase.co/storage/v1/object/public/post-media/generated-visuals/place/p1/v1/hero.webp';
+    const open = async (move: object) => {
+      mockFetchCompassHome.mockResolvedValue({ ok: true, data: { ...FULL_HOME, bestNextMove: { ...FULL_HOME.bestNextMove, ...move } } });
+      await render(<CompassHome onAsk={jest.fn()} />);
+      await waitFor(() => expect(screen.getByText('Best next move')).toBeTruthy());
+    };
+
+    it.each([
+      ['a Buddy', { type: 'buddy', title: null, category: null }],
+      ['a traveler', { type: 'traveler', title: 'Mika' }],
+      ['a post', { type: 'post', title: 'Third morning at the same counter.' }],
+      ['a place without a photograph', { type: 'place', title: 'Bar Trench' }],
+      ['a place with a picture made by a computer', { type: 'place', title: 'Bar Trench', data: { headerImageUrl: made } }],
+      ['a hidden gem with such a picture', { type: 'hidden_gem', title: 'The stairs', data: { headerImageUrl: made } }],
+    ])('is a ticket on ink for %s', async (_what, move) => {
+      await open(move);
+      expect(screen.getByTestId('compass-home-move-ticket')).toBeTruthy();
+    });
+
+    it('is the photograph of a place that has one, and the scene of an event', async () => {
+      await open({ type: 'place', title: 'Bar Trench', data: { headerImageUrl: 'https://x.supabase.co/storage/v1/object/public/post-media/places/p1.jpg' } });
+      expect(screen.queryByTestId('compass-home-move-ticket')).toBeNull();
+      await open({});
+      expect(screen.queryByTestId('compass-home-move-ticket')).toBeNull();
+    });
+  });
+
   it('navigates to the real event screen from a starting-soon row', async () => {
     mockFetchCompassHome.mockResolvedValue({ ok: true, data: FULL_HOME });
     await render(<CompassHome onAsk={jest.fn()} />);

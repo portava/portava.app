@@ -8,9 +8,10 @@ jest.mock('@react-navigation/native', () => ({ ...jest.requireActual('@react-nav
  * 62, Dynamic Island) all three sat inside the status-bar band or under MapHeader (62–114pt, zIndex 30): the strip's
  * centred text was behind the Dynamic Island and the mode pill behind the header, so the traveller read neither.
  *
- * The stack is MapHeader (insets.top + 52, then an 8 gap: mapHeaderStackOffset), the filter chips
- * (MAP_FILTER_CHIPS_HEIGHT) and MapTopControls' card (space.sm drop, a 44pt button row in space.xs padding). The map's
- * own controls hang under the card (filter row and legend at 14pt, travelers button at 58pt, 36pt tall); the notices start a space.sm under the lowest and keep their 26pt ladder.
+ * The stack is MapHeader (insets.top + 52, then an 8 gap: mapHeaderStackOffset) and the filter chips
+ * (MAP_FILTER_CHIPS_HEIGHT). Under it, at the left, the map's row All / Picks / Venues (44pt, a space.sm below) and, at the
+ * right, the column of round buttons: Recenter beside that row, then the legend and travelers. The notices start a space.sm
+ * under the row, beside the column, on a ladder of 56pt: two lines of words.
  */
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
@@ -149,29 +150,29 @@ const textSize = (fontScale: number) => {
 };
 afterEach(() => textSize(2));
 
-// One line of 11pt, or two that have grown to 1.6 times; larger text grows no further, so the ladder stays short.
-it.each([[1, 26], [2, 58], [3.1, 58]])('at text size %s city banner, partial notice and mode pill all start under the header stack, on a ladder of %spt', async (size, rung) => {
+// Two lines of 13pt, or two that have grown to 1.6 times; larger text grows no further, so the ladder stays short.
+it.each([[1, 56], [2, 78], [3.1, 78]])('at text size %s city banner, partial notice and mode pill all start under the header stack, on a ladder of %spt', async (size, rung) => {
   textSize(size);
   await render(<FullScreenMapScreen />);
   await waitFor(() => expect(screen.getByTestId('map-view')).toBeTruthy());
   expect(await screen.findByTestId('map-places-partial', {}, { timeout: 5000 })).toBeTruthy();
 
   const headerOffset = mapHeaderStackOffset(INSETS_TOP); // 122: MapHeader's bottom + its gap
-  const stackBottom = headerOffset + MAP_FILTER_CHIPS_HEIGHT + space.sm + avatar.s44 + 2 * space.xs; // 218: MapTopControls' card
-  const city = topOf(noticeHolding('Using city location — enable location for better results'));
+  const stackBottom = headerOffset + MAP_FILTER_CHIPS_HEIGHT; // 166: the end of the row of filter chips
+  const city = topOf(noticeHolding('Using city location. Turn on location for better results'));
   const partial = topOf(screen.getByTestId('map-places-partial'));
-  const mode = topOf(noticeHolding('🗺 Passport map · your travel stamps'));
+  const mode = topOf(noticeHolding('Passport map · your travel stamps'));
 
   for (const top of [city, partial, mode]) {
     expect(top).toBeGreaterThanOrEqual(headerOffset);
     expect(top).toBeGreaterThanOrEqual(stackBottom);
   }
-  expect(screen.getByTestId('map-view').props.filterRowOffset).toBe(stackBottom); expect(screen.getByTestId('map-view').props.topInset).toBe(stackBottom); expect(city).toBe(stackBottom + 58 + 36 + space.sm); // the map's own controls hang under the card (the filter row sat behind it at 180pt; legend / travelers at 14 / 58pt behind the status bar and header), the notices under the lowest (travelers, 58 + 36)
+  expect(screen.getByTestId('map-view').props.filterRowOffset).toBe(stackBottom); expect(screen.getByTestId('map-view').props.topInset).toBe(stackBottom + space.sm + avatar.s44); expect(city).toBe(stackBottom + space.sm + avatar.s44 + space.sm); // the row All / Picks / Venues hangs under the filter chips with Recenter beside it, the legend and travelers under Recenter, and the notices under that row, beside those two
   expect(partial).toBe(city + rung);
   expect(mode).toBe(city + 2 * rung);
   // What stands on a rung is no higher than the rung.
-  const { style, numberOfLines, maxFontSizeMultiplier } = screen.getByText('Using city location — enable location for better results').props;
-  if (size > 1) expect(12 + numberOfLines * 1.25 * StyleSheet.flatten(style).fontSize * maxFontSizeMultiplier).toBeLessThanOrEqual(rung);
+  const { style, numberOfLines, maxFontSizeMultiplier } = screen.getByText('Using city location. Turn on location for better results').props;
+  expect(14 + 2 + numberOfLines * StyleSheet.flatten(style).lineHeight * Math.min(size, maxFontSizeMultiplier)).toBeLessThanOrEqual(rung);
 });
 
 // Without a connection the map shows what it kept, and says how old that is: the line lay behind the controls' card.
@@ -181,8 +182,8 @@ it.each([[null, 3], ['offline', 4]])('what is shown from the phone says so on th
   try {
     await render(<FullScreenMapScreen />);
     expect(await screen.findByTestId('map-places-partial', {}, { timeout: 5000 })).toBeTruthy();
-    const city = topOf(noticeHolding('Using city location — enable location for better results'));
-    expect(topOf(noticeHolding('Last updated 10m ago · showing saved data'))).toBe(city + rungs * 26);
+    const city = topOf(noticeHolding('Using city location. Turn on location for better results'));
+    expect(topOf(noticeHolding('Last updated 10m ago · showing saved data'))).toBe(city + rungs * 56);
   } finally { Object.assign(mockSaved, { error: null, staleness: null }); }
 });
 

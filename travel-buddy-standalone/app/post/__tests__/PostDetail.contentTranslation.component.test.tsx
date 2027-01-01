@@ -205,7 +205,7 @@ test('real detail translates the loaded canonical post with no raw-text upload a
   expect(screen.getByText(translated)).toBeTruthy();
   expect(StyleSheet.flatten(screen.getByText(translated).props.style)).toEqual(originalStyle);
   expect(screen.getByText('Translated from English')).toBeTruthy();
-  expect(screen.getByText('TRAVEL')).toBeTruthy();
+  expect(screen.getByText('Travel')).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'See original' }));
   expect(screen.getByText(original)).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'See translation' }));
@@ -238,7 +238,7 @@ test.each(['no preference', 'anonymous', 'empty description'] as const)('makes n
   if (condition === 'anonymous') mockUserId = null;
   if (condition === 'empty description') jest.mocked(getPostById).mockResolvedValue({ ok: true, data: source({ content: '' }) });
   await render(<PostDetail />);
-  await screen.findByText('TRAVEL');
+  await screen.findByText('Travel');
   if (condition !== 'empty description') expectOriginal();
   else expect(screen.queryByText(original)).toBeNull();
   expect(screen.queryByText('Translating…')).toBeNull();

@@ -56,13 +56,13 @@ const meetup = { sourceType: 'meetup' as const, dayDate: null };
 const event = { sourceType: 'event' as never, startsAt: '2031-05-10T18:30:00+00:00', endsAt: null, timeKind: 'moment', effectiveDay: '2031-05-11' };
 const elsewhere = phone === HANOI ? '' : ' · Ho Chi Minh time';
 it.each<[string, Partial<TripPlanItem>, string]>([
-  ['a written hour', {}, 'Sat, May 10, 2031, 07:00 PM'],
-  ['a copied meetup without a day', meetup, 'Sat, May 10, 2031, 07:00 PM'],
-  ['an event on the clock of the trip', event, `Sun, May 11, 2031, 01:30 AM${elsewhere}`],
+  ['a written hour', {}, 'Sat, May 10, 2031, 7:00 PM'],
+  ['a copied meetup without a day', meetup, 'Sat, May 10, 2031, 7:00 PM'],
+  ['an event on the clock of the trip', event, `Sun, May 11, 2031, 1:30 AM${elsewhere}`],
   ['a booking that names only its date', { sourceType: 'manual', startsAt: '2031-05-10T00:00:00+00:00', timeKind: 'day', timeZone: null }, 'Sat, May 10, 2031'],
-  ['an unsettled hour', { sourceType: 'manual', timeKind: 'unsettled', timeZone: null }, 'Sat, May 10, 2031, 07:00 PM'],
-  ['a private item of another member', { title: 'Private plan', sourceId: null, locationWithheld: true, sourceType: 'manual' }, 'Sat, May 10, 2031, 07:00 PM'],
-  ['an older server, which sends no kind', { ...meetup, timeKind: undefined, timeZone: undefined, effectiveDay: undefined }, 'Sat, May 10, 2031, 07:00 PM'],
+  ['an unsettled hour', { sourceType: 'manual', timeKind: 'unsettled', timeZone: null }, 'Sat, May 10, 2031, 7:00 PM'],
+  ['a private item of another member', { title: 'Private plan', sourceId: null, locationWithheld: true, sourceType: 'manual' }, 'Sat, May 10, 2031, 7:00 PM'],
+  ['an older server, which sends no kind', { ...meetup, timeKind: undefined, timeZone: undefined, effectiveDay: undefined }, 'Sat, May 10, 2031, 7:00 PM'],
 ])('shows %s', async (_name, over, text) => {
   await open(item(over));
   expect(screen.getByText(text)).toBeTruthy();
@@ -281,7 +281,7 @@ describe('removing an item', () => {
     await act(async () => { fireEvent.press(screen.getByLabelText('Close plan item')); });
     expect(onClose.mock.calls).toEqual([[true]]);
     await act(async () => refuse(new Error('Not allowed')));
-    expect(asked).toHaveBeenLastCalledWith('Error', 'Not allowed');
+    expect(asked).toHaveBeenLastCalledWith('There was a problem', 'Not allowed');
     await act(async () => { fireEvent.press(screen.getByLabelText('Close plan item')); });
     expect(onClose.mock.calls).toEqual([[true], [false]]);
     expect(onRemoved).not.toHaveBeenCalled();

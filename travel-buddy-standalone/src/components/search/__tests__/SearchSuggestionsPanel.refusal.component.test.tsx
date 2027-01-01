@@ -53,7 +53,7 @@ jest.mock('react-native-safe-area-context', () => ({
 const NO_MATCHES = 'No quick matches yet';
 // census-discovery §80 — the ratified wording lives in one module; the literal
 // is spelled out here so the suite fails if that module's text changes.
-const SEARCH_PARTIAL_NOTICE = 'These results are incomplete — part of the search couldn’t be run.';
+const SEARCH_PARTIAL_NOTICE = 'These results are incomplete. Part of the search couldn’t be run.';
 const REFUSED_LINE = 'Suggestions are unavailable';
 
 function create(el: React.ReactElement) {

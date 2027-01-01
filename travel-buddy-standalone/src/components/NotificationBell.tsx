@@ -13,7 +13,8 @@ import { useUnreadNotificationCount } from '../hooks/useNotifications.ts';
 import { markAllNotificationsRead } from '../services/notifications.ts';
 import { notifyInboxChange } from '../services/notificationEvents.ts';
 
-export function NotificationBell({ style }: { style?: StyleProp<ViewStyle> }) {
+/** `tint` is the colour of the bell on a dark ground or a photograph. */
+export function NotificationBell({ style, tint = color.ink }: { style?: StyleProp<ViewStyle>; tint?: string }) {
   const { count, scope } = useUnreadNotificationCount();
 
   const handlePress = useCallback(() => {
@@ -34,7 +35,7 @@ export function NotificationBell({ style }: { style?: StyleProp<ViewStyle> }) {
       accessibilityRole="button"
       accessibilityLabel={count > 0 ? `${count} unread notifications` : 'Notifications'}
     >
-      <Bell size={22} color={color.ink} />
+      <Bell size={22} color={tint} />
       {count > 0 && (
         <View style={styles.badge}>
           <Text style={styles.badgeText}>{count > 99 ? '99+' : String(count)}</Text>

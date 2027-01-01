@@ -25,18 +25,18 @@ it('takes the rows of the filter before away when the new filter cannot be read,
   history.mockResolvedValueOnce({ ok: true, data: page } as never).mockResolvedValueOnce({ ok: false, error: 'db_error' } as never).mockResolvedValueOnce({ ok: true, data: page } as never);
   await render(<AdminVisualsScreen />);
   await fireEvent.press(screen.getByText('History'));
-  expect(await screen.findByText('event · 11111111…')).toBeTruthy();
+  expect(await screen.findByText('Event · 11111111…')).toBeTruthy();
   expect(screen.getByText('1 total')).toBeTruthy();
 
-  await fireEvent.press(screen.getByText('blocked'));
+  await fireEvent.press(screen.getByText('Blocked'));
   expect(await screen.findByText('The history could not be loaded.')).toBeTruthy();
   expect(history).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, status: 'blocked' }));
-  expect(screen.queryByText('event · 11111111…')).toBeNull();
+  expect(screen.queryByText('Event · 11111111…')).toBeNull();
   expect(screen.queryByText('1 total')).toBeNull();
   expect(screen.queryByText('No results')).toBeNull();
 
   await fireEvent.press(screen.getByLabelText('Retry'));
-  expect(await screen.findByText('event · 11111111…')).toBeTruthy();
+  expect(await screen.findByText('Event · 11111111…')).toBeTruthy();
 });
 
 it('says above the rows that the next page could not be read, and no longer when a request worked', async () => {
@@ -45,16 +45,16 @@ it('says above the rows that the next page could not be read, and no longer when
   history.mockResolvedValueOnce(first).mockResolvedValueOnce({ ok: false, error: 'db_error' } as never).mockResolvedValueOnce(first);
   await render(<AdminVisualsScreen />);
   await fireEvent.press(screen.getByText('History'));
-  expect(await screen.findByText('event · 11111111…')).toBeTruthy();
+  expect(await screen.findByText('Event · 11111111…')).toBeTruthy();
   expect(screen.queryByText(STALE)).toBeNull();
 
   const [list] = screen.container.queryAll((el) => typeof el.props.onEndReached === 'function');
   await act(async () => { list!.props.onEndReached({ distanceFromEnd: 0 }); });
   expect(history).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }));
   expect(await screen.findByText(STALE)).toBeTruthy();
-  expect(screen.getByText('event · 11111111…')).toBeTruthy();
+  expect(screen.getByText('Event · 11111111…')).toBeTruthy();
 
-  await fireEvent.press(screen.getByLabelText('Retry'));
+  await fireEvent.press(screen.getByLabelText('Try again'));
   await waitFor(() => expect(screen.queryByText(STALE)).toBeNull());
-  expect(screen.getByText('event · 11111111…')).toBeTruthy();
+  expect(screen.getByText('Event · 11111111…')).toBeTruthy();
 });

@@ -115,7 +115,7 @@ describe('TripReadinessCard — the missing rows lead somewhere', () => {
     expect(onFix).toHaveBeenLastCalledWith('entry');
     await fireEvent.press(screen.getByRole('button', { name: /^Cancellation deadline soon/ }));
     expect(onFix).toHaveBeenLastCalledWith('reservations');
-    expect(screen.getAllByText('Fix →')).toHaveLength(2);
+    expect(screen.getAllByText('Fix')).toHaveLength(2);
   });
 
   it('F4: a critical row without any reference leads to its category too, and one that could not be checked does not', async () => {
@@ -124,14 +124,14 @@ describe('TripReadinessCard — the missing rows lead somewhere', () => {
     await mount({ onFix });
     await fireEvent.press(screen.getByRole('button', { name: /^Visa required/ }));
     expect(onFix).toHaveBeenCalledWith('entry');
-    expect(screen.getAllByText('Fix →')).toHaveLength(1);
+    expect(screen.getAllByText('Fix')).toHaveLength(1);
   });
 
   it('F4: a critical row that leads nowhere does not say Fix and is not a button', async () => {
     serve(DEADLINE, critical('entry', 'Travel passports could not be checked', null, 'unknown'));
     await mount({ onFix: jest.fn(), unavailable: { reservations: 'Optional — reservations cannot be added in the app yet.' } });
     expect(screen.getByText('Cancellation deadline soon: Hotel Azul')).toBeTruthy();
-    expect(screen.queryByText('Fix →')).toBeNull();
+    expect(screen.queryByText('Fix')).toBeNull();
     expect(screen.queryByRole('button', { name: /^(Cancellation|Travel passports)/ })).toBeNull();
   });
 });

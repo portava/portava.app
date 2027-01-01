@@ -27,6 +27,7 @@ export default function MemoryPlaceHistoryRoute() {
         title: r.title || 'Untitled memory',
         subtitle: placeLine(r.location_city, r.location_country),
         meta: [r.visit_index ? `Visit ${r.visit_index}` : null, formatMemoryDate(r.occurred_at)].filter(Boolean).join(' · ') || null,
+        date: r.occurred_at,
       })),
     };
   }, [placeId]);
@@ -34,10 +35,12 @@ export default function MemoryPlaceHistoryRoute() {
     <MemoryRowsScreen key={placeId}
       testID="memory-place-history-screen"
       title={`Your history at ${label}`}
+      statement={['Your time', 'here']}
       intro="Only you can see this."
       load={load}
       emptyTitle="No memories here yet"
       emptyBody="Memories you make at this place will show up here."
+      emptyScene="coast"
     />
   );
 }

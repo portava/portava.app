@@ -524,15 +524,15 @@ describe('TypedMessageRenderer — meaning is never carried by colour alone', ()
   const body = (kind: string, payload: unknown) =>
     JSON.stringify({ kind, envelopeVersion: '1', payload });
 
-  // §11.1 reserves the attention colour for safety, and a 2px red border is the
+  // §11.1 reserves the attention colour for safety, and the warm ground is the
   // entire visual difference between a SAFETY card and a LOCATION one. One
   // mount per case: RNTL cleans up between tests, and three mounts inside one
   // test leaves `screen` pointing at whichever tree rendered last.
   it.each([
-    ['need_help', 'NEEDS HELP'],
-    ['all_clear', 'ALL CLEAR'],
-    ['heads_up', 'HEADS UP'],
-    ['something_else', 'CHECK-IN'],
+    ['need_help', 'Needs help'],
+    ['all_clear', 'All clear'],
+    ['heads_up', 'Heads up'],
+    ['something_else', 'Check-in'],
   ])('T1. SAFETY %s states its kind in WORDS, not in the attention colour', async (kind, word) => {
     await render(
       <TypedMessageRenderer

@@ -128,7 +128,7 @@ jest.mock('../../../src/lib/safeNotifications', () => ({
 }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/lib/visuals/resolveHeaderImage', () => ({
-  resolveHeaderImage: jest.fn().mockReturnValue(null),
+  resolveHeaderImage: jest.fn().mockReturnValue(null), fallbackSlug: () => 'generic-event',
 }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/lib/visuals/fallbackAssets', () => ({
@@ -416,7 +416,7 @@ function clockTo(ms: number) { jest.setSystemTime(ms); }
 const acceptBtn = () => screen.queryByText('Accept spot offer');
 const goingRow = () => screen.queryByLabelText('Change RSVP, Going');
 const expiryText = () => screen.queryByText(/Offer expires/);
-const queueText = (n: number) => screen.queryByText(new RegExp(`Waitlisted — #${n} in queue`));
+const queueText = (n: number) => screen.queryByText(new RegExp(`Waitlisted, #${n} in queue`));
 const alerts = () => (Alert.alert as jest.Mock).mock.calls.map(c => ({ title: c[0], message: c[1], buttons: c[2] }));
 const joinSignals = () => server.signals.filter(s => s.outcome === 'join');
 const CAPACITY_WORDS = /capacity|reduc|host (lowered|cut|changed)|seats? (were )?removed/i;
@@ -610,8 +610,8 @@ describe('2 · orders and deadlines', () => {
     server.reoffer(LATER, fresh);
     await mountAs(LATER);
     expect(acceptBtn()).toBeTruthy();
-    const label = new Date(fresh).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    const old = new Date(OFFER_LATER).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const label = new Date(fresh).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const old = new Date(OFFER_LATER).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     expect(screen.getByText(new RegExp(`Offer expires ${label}`))).toBeTruthy();
     if (old !== label) expect(screen.queryByText(new RegExp(`Offer expires ${old}`))).toBeNull();
     await fireEvent.press(acceptBtn()!);

@@ -90,9 +90,9 @@ describe('TripEntrySection — the server contract', () => {
   it('names special_authorization / entry_restricted, shows the stay and the source, and a re-render does not refetch', async () => {
     mockFetchEntry.mockResolvedValue(PAYLOAD);
     const view = await render(<TripEntrySection tripId="t1" onLoad={() => {}} />);
-    await waitFor(() => expect(screen.getByText('ADDITIONAL APPROVAL')).toBeTruthy());
-    expect(screen.getByText('RESTRICTED')).toBeTruthy();
-    expect(screen.queryByText('UNKNOWN')).toBeNull();
+    await waitFor(() => expect(screen.getByText('Additional approval')).toBeTruthy());
+    expect(screen.getByText('Restricted')).toBeTruthy();
+    expect(screen.queryByText('Unknown')).toBeNull();
     expect(screen.getByText('30 days')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Official source' })).toBeTruthy();
     expect(mockFetchEntry).toHaveBeenCalledTimes(1);

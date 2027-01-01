@@ -24,11 +24,14 @@ import {
   StyleSheet,
   ActivityIndicator,
   Platform,
+  useWindowDimensions,
 } from 'react-native';
 import { Modal } from './Modal.tsx';
 import { Video, ResizeMode, type AVPlaybackStatus } from 'expo-av';
-import { RefreshCw, CheckCircle } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { RefreshCw } from 'lucide-react-native';
+import { maxTextScale, radius, space } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { choice, field, sheet } from './formKit.tsx';
 import type { ImagePickerAsset } from 'expo-image-picker';
 
 // ---------------------------------------------------------------------------
@@ -57,6 +60,9 @@ export function VideoStoryTrimSheet({
   onReject,
 }: VideoStoryTrimSheetProps) {
   const videoRef = useRef<Video>(null);
+  const { height, fontScale } = useWindowDimensions();
+  // As tall as the window leaves beside the words and the two buttons.
+  const frameHeight = Math.max(200, Math.min(FRAME_HEIGHT, height - 330 * Math.min(1.5, Math.max(1, fontScale))));
   const [loading, setLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
 
@@ -89,18 +95,15 @@ export function VideoStoryTrimSheet({
       statusBarTranslucent
     >
       <View style={s.overlay}>
-        <View style={s.sheet}>
-          {/* Handle */}
-          <View style={s.handle} />
-
-          <Text style={s.title}>Preview your story video</Text>
+        <View style={[sheet.body, s.sheet]}>
+          <Text accessibilityRole="header" style={s.title} maxFontSizeMultiplier={maxTextScale.title}>Preview your story video</Text>
           <Text style={s.subtitle}>
-            Stories display in 9:16 — your video will be cropped to fit.
+            Stories display in 9:16. Your video will be cropped to fit.
           </Text>
 
           {/* 9:16 crop frame */}
           <View style={s.frameOuter}>
-            <View style={s.frame}>
+            <View style={[s.frame, { height: frameHeight, width: Math.round((frameHeight * 9) / 16) }]}>
               {isLoadablePlaybackUri(uri) && !hasError ? ( // 2026-10-24: the one playback rule
                 <Video
                   ref={videoRef}
@@ -118,7 +121,7 @@ export function VideoStoryTrimSheet({
               {/* Loading overlay */}
               {loading && !hasError && uri !== '' && (
                 <View style={s.loadingOverlay} pointerEvents="none">
-                  <ActivityIndicator size="large" color="#fff" />
+                  <ActivityIndicator size="large" color={brand.paper} />
                 </View>
               )}
 
@@ -137,35 +140,33 @@ export function VideoStoryTrimSheet({
                   <View style={[s.corner, s.cornerBR]} />
                 </>
               )}
-            </View>
-
-            {/* 9:16 badge */}
-            <View style={s.badge}>
-              <Text style={s.badgeText}>9:16</Text>
+              {/* 9:16 badge */}
+              <View style={s.badge}>
+                <Text style={s.badgeText} maxFontSizeMultiplier={maxTextScale.tight}>9:16</Text>
+              </View>
             </View>
           </View>
 
           {/* Actions */}
           <View style={s.actions}>
             <Pressable
-              style={s.rejectBtn}
+              style={({ pressed }) => [sheet.second, pressed && choice.pressed]}
               onPress={onReject}
               accessibilityRole="button"
               accessibilityLabel="Re-pick video"
             >
-              <RefreshCw size={16} color={color.mute} />
-              <Text style={s.rejectText}>Re-pick</Text>
+              <RefreshCw size={19} strokeWidth={2.3} color={brand.ink} />
+              <Text style={sheet.secondText}>Re-pick</Text>
             </Pressable>
 
             <Pressable
-              style={[s.confirmBtn, hasError && s.confirmBtnDisabled]}
+              style={({ pressed }) => [sheet.main, s.confirm, hasError && sheet.mainOff, pressed && choice.pressed]}
               onPress={handleConfirm}
               disabled={hasError}
               accessibilityRole="button"
-              accessibilityLabel="Use this video"
+              accessibilityLabel="Use this video" accessibilityState={{ disabled: hasError }}
             >
-              <CheckCircle size={16} color="#fff" />
-              <Text style={s.confirmText}>Use this video</Text>
+              <Text style={[sheet.mainText, hasError && sheet.mainTextOff]}>Use this video</Text>
             </Pressable>
           </View>
         </View>
@@ -178,136 +179,28 @@ export function VideoStoryTrimSheet({
 // Styles
 // ---------------------------------------------------------------------------
 
-const FRAME_WIDTH = 200;
-const FRAME_HEIGHT = Math.round((FRAME_WIDTH * 16) / 9); // ≈ 356
-const CORNER = 16;
+const FRAME_HEIGHT = 440;
+const CORNER = 18;
 
 const s = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    backgroundColor: color.paperRaised,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    paddingHorizontal: space.lg,
-    paddingBottom: Platform.OS === 'ios' ? 40 : 28,
-    paddingTop: space.md,
-    alignItems: 'center',
-  },
-  handle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: color.haze,
-    marginBottom: space.md,
-  },
-  title: {
-    ...t.heading,
-    color: color.ink,
-    textAlign: 'center',
-    marginBottom: space.xs ?? 4,
-  },
-  subtitle: {
-    ...t.small,
-    color: color.mute,
-    textAlign: 'center',
-    marginBottom: space.lg,
-  },
-  frameOuter: {
-    alignItems: 'center',
-    marginBottom: space.lg,
-  },
-  frame: {
-    width: FRAME_WIDTH,
-    height: FRAME_HEIGHT,
-    borderRadius: radius.md,
-    overflow: 'hidden',
-    backgroundColor: '#000',
-    position: 'relative',
-  },
-  loadingOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.4)',
-  },
-  errorOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#111',
-  },
-  errorText: {
-    color: color.faint,
-    ...t.small,
-    textAlign: 'center',
-    paddingHorizontal: space.md,
-  },
+  overlay: { flex: 1, backgroundColor: 'rgba(20,20,22,0.6)', justifyContent: 'flex-end' },
+  sheet: { paddingHorizontal: 20, paddingBottom: Platform.OS === 'ios' ? 40 : 28 },
+  title: { ...sheet.title, flex: undefined },
+  subtitle: { ...field.hint, fontSize: 15, lineHeight: 21, marginTop: 4, marginBottom: space.lg },
+  frameOuter: { alignItems: 'center', marginBottom: space.lg },
+  frame: { borderRadius: 22, overflow: 'hidden', backgroundColor: brand.ink, position: 'relative' },
+  loadingOverlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(20,20,22,0.4)' },
+  errorOverlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.ink, paddingHorizontal: space.md },
+  errorText: { fontSize: 15, lineHeight: 20, fontWeight: '700', color: brand.paper, textAlign: 'center' },
   // Crop-guide corners
-  corner: {
-    position: 'absolute',
-    width: CORNER,
-    height: CORNER,
-    borderColor: '#fff',
-    opacity: 0.8,
-  },
-  cornerTL: { top: 8, left: 8, borderTopWidth: 2, borderLeftWidth: 2 },
-  cornerTR: { top: 8, right: 8, borderTopWidth: 2, borderRightWidth: 2 },
-  cornerBL: { bottom: 8, left: 8, borderBottomWidth: 2, borderLeftWidth: 2 },
-  cornerBR: { bottom: 8, right: 8, borderBottomWidth: 2, borderRightWidth: 2 },
-  badge: {
-    marginTop: space.sm,
-    backgroundColor: color.deep + '22',
-    borderRadius: radius.sm,
-    paddingHorizontal: space.sm,
-    paddingVertical: 2,
-  },
-  badgeText: {
-    ...t.small,
-    color: color.deep,
-    fontWeight: '700',
-  },
-  actions: {
-    flexDirection: 'row',
-    gap: space.md,
-    width: '100%',
-  },
-  rejectBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.pill,
-    paddingVertical: 13,
-  },
-  rejectText: {
-    ...t.body,
-    color: color.mute,
-    fontWeight: '500',
-  },
-  confirmBtn: {
-    flex: 2,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    backgroundColor: color.deep,
-    borderRadius: radius.pill,
-    paddingVertical: 13,
-  },
-  confirmBtnDisabled: {
-    opacity: 0.4,
-  },
-  confirmText: {
-    ...t.body,
-    color: '#fff',
-    fontWeight: '700',
-  },
+  corner: { position: 'absolute', width: CORNER, height: CORNER, borderColor: brand.paper },
+  cornerTL: { top: 12, left: 12, borderTopWidth: 3, borderLeftWidth: 3 },
+  cornerTR: { top: 12, right: 12, borderTopWidth: 3, borderRightWidth: 3 },
+  cornerBL: { bottom: 12, left: 12, borderBottomWidth: 3, borderLeftWidth: 3 },
+  cornerBR: { bottom: 12, right: 12, borderBottomWidth: 3, borderRightWidth: 3 },
+  badge: { position: 'absolute', bottom: 12, alignSelf: 'center', backgroundColor: brand.paper, borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 4 },
+  badgeText: { fontSize: 13, lineHeight: 17, fontWeight: '800', color: brand.ink, fontVariant: ['tabular-nums'] },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  confirm: { flexGrow: 1 },
 });
 import { isLoadablePlaybackUri } from '../../services/playbackUri.ts'; // 2026-10-24 video playback: the one playback rule

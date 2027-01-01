@@ -94,13 +94,20 @@ it('a deposit that is no amount is not sent as none', async () => {
 
 it.each(KEYS)('an hourly rate of %s is 12.50 dollars, and one that is no amount cannot be passed', async (typed) => {
   await render(<Apply />); await settle();
-  for (let step = 1; step < 4; step += 1) await press('Continue');
+  for (let question = 1; question < 7; question += 1) await press('Continue');
   await type('e.g. 35', `${typed}5`);
   await press('Continue');
   expect(screen.getByText('Enter your rate as an amount, for example 35 or 35.50.')).toBeTruthy();
   await fireEvent.changeText(screen.getByPlaceholderText('e.g. 35'), typed);
-  for (let step = 4; step < 7; step += 1) await press('Continue');
-  for (const box of screen.getAllByRole('checkbox')) await fireEvent.press(box);
+  for (let question = 7; question < 11; question += 1) await press('Continue');
+  // Each policy has a page of its own now, and neither can be passed without its tick.
+  await press('Continue');
+  expect(screen.queryByText('Submit application')).toBeNull();
+  await fireEvent.press(screen.getByRole('checkbox'));
+  await press('Continue');
+  await press('Submit application');
+  expect(calls('submitApplication')).toEqual([]);
+  await fireEvent.press(screen.getByRole('checkbox'));
   await press('Submit application');
   expect(calls('submitApplication')).toEqual([[expect.objectContaining({ hourlyRateUsd: 12.5 })]]);
 });

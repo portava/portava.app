@@ -1,15 +1,16 @@
 import React, { useState, useRef } from 'react';
-import {
-  View, Text, Pressable, StyleSheet, TextInput, Alert,
-} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowLeft, Star, Lock } from 'lucide-react-native';
-import { color, space, radius, type as t, shadow, layout } from '../../src/theme/tokens';
-import { Stamp } from '../../src/components/ui';
+import { Lock, Star } from 'lucide-react-native';
+import { brand, corner, voice } from '../../src/theme/brand.ts';
+import { TextField } from '../../src/components/settings/SettingsUI.tsx';
+import { TiltHeading } from '../../src/components/ui/TiltHeading.tsx';
+import { BuddyPageHeader } from '../../src/components/rentabuddy/BuddyPageHeader.tsx';
+import { Line } from '../../src/components/rentabuddy/BookingKit.tsx';
+import { DoneScene, DoneWords, FootButton, FormPage, Question } from '../../src/components/rentabuddy/BookingForm.tsx';
 import { submitReview, getReviewRight, bookingErrorCopy } from '../../src/services/rentABuddy';
 import { noReply } from '../../src/services/rentABuddyBookingErrors';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
+import { webState } from '../../src/lib/spokenOnWeb.ts';
 
 const CATEGORY_RATINGS = [
   { id: 'onTime', label: 'On time' },
@@ -23,20 +24,23 @@ const CATEGORY_RATINGS = [
   { id: 'wouldBook', label: 'Would book again' },
 ];
 
-function StarPicker({ value, onChange, size = 22 }: { value: number; onChange: (v: number) => void; size?: number }) {
+/** Every star is as high and as wide as a finger. */
+function StarPicker({ value, onChange, size = 27, on = brand.orange, off = '#8A8A92' }: { value: number; onChange: (v: number) => void; size?: number; on?: string; off?: string }) {
   return (
-    <View style={{ flexDirection: 'row', gap: 4 }}>
+    <View style={[styles.stars, size <= 40 && styles.starsSmall]}>
       {[1, 2, 3, 4, 5].map(i => (
-        <Pressable accessibilityRole="button" accessibilityLabel={`${i} ${i === 1 ? 'star' : 'stars'}`} accessibilityState={{ selected: i === value }} key={i} hitSlop={layout.hitSlop} onPress={() => onChange(i)}>
-          <Star size={size} color={color.warn} fill={i <= value ? color.warn : 'none'} />
+        <Pressable accessibilityRole="button" accessibilityLabel={`${i} ${i === 1 ? 'star' : 'stars'}`} accessibilityState={{ selected: i === value }} {...webState({ selected: i === value })} key={i} onPress={() => onChange(i)}
+          style={({ pressed }) => [styles.star, size > 40 && styles.starLarge, pressed && styles.starPressed]}>
+          <Star size={size} strokeWidth={2} color={i <= value ? on : off} fill={i <= value ? on : 'none'} />
         </Pressable>
       ))}
     </View>
   );
 }
 
+const SAYS = ['Tap to rate', 'Poor', 'Fair', 'Good', 'Great', 'Excellent'];
+
 export default function RentABuddyReview() {
-  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ bookingId?: string }>();
   const bookingId = params.bookingId ?? '';
 
@@ -83,7 +87,7 @@ export default function RentABuddyReview() {
         return;
       }
       if (!res.ok && !(unanswered.current && res.error === 'already_reviewed')) {
-        Alert.alert('Error', bookingErrorCopy(res.error));
+        Alert.alert('There was a problem', bookingErrorCopy(res.error));
         return;
       }
       setSubmitted(true);
@@ -95,184 +99,69 @@ export default function RentABuddyReview() {
 
   if (submitted) {
     return (
-      <View style={[styles.page, styles.center]}>
-        <View style={styles.successStamp}>
-          <Stamp label="Review submitted" tone="signal" rotate={-2} />
-        </View>
-        <Text style={styles.successTitle}>Thank you for your review!</Text>
-        <Text style={styles.successSub}>
+      <DoneScene scene="friends" mark="Review submitted" headline="Thank you for your review!" action="Back to Rent a Buddy" onAction={() => router.push('/(rent-a-buddy)/' as any)}>
+        <DoneWords>
           Your feedback helps build a safer, better community for all travelers. Reviews stay private until the disclosure and moderation conditions are met.
-        </Text>
-        <Pressable accessibilityRole="button"
-          style={styles.doneBtn}
-          onPress={() => router.push('/(rent-a-buddy)/' as any)}
-        >
-          <Text style={styles.doneBtnText}>Back to Rent a Buddy</Text>
-        </Pressable>
-      </View>
+        </DoneWords>
+      </DoneScene>
     );
   }
 
   return (
-    <KeyboardSafeScrollView style={styles.page}>
-      {/* Header */}
-      <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" hitSlop={4}
-          style={({ pressed }) => [styles.backBtn, pressed && { opacity: layout.pressedOpacity }]}
-          onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)}
-        >
-          <ArrowLeft size={20} color={color.ink} />
-        </Pressable>
-        <Text style={styles.headerTitle}>Leave a Review</Text>
+    <FormPage
+      header={<BuddyPageHeader inColumn title="Leave a Review" onBack={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)} />}
+      foot={<FootButton label={submitting ? 'Submitting…' : overallRating === 0 ? 'Select a rating to continue' : 'Submit review'} busy={submitting} ready={canSubmit} onPress={handleSubmit} />}
+    >
+      <View style={styles.start}>
+        <View style={styles.overall}>
+          <Text style={styles.overallTitle}>Overall rating</Text>
+          <StarPicker value={overallRating} onChange={setOverallRating} size={46} on={brand.accent} off={brand.onInk} />
+          <View style={styles.says}>
+            {overallRating === 0 ? <Text style={styles.saysNothing}>{SAYS[0]}</Text> : <TiltHeading accent={SAYS[overallRating]!} size={52} color={brand.paper} />}
+          </View>
+        </View>
+        <Line icon={Lock} words={styles.blind}>Reviews are double-blind. Publication requires moderation and the disclosure policy for this service.</Line>
       </View>
 
-      <FormScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-        {/* Double-blind notice */}
-        <View style={styles.blindNotice}>
-          <Lock size={14} color={color.deep} />
-          <Text style={styles.blindText}>
-            Reviews are double-blind. Publication requires moderation and the disclosure policy for this service.
-          </Text>
-        </View>
-
-        {/* Overall rating */}
-        <View style={styles.overallBlock}>
-          <Text style={styles.overallLabel}>OVERALL RATING</Text>
-          <StarPicker value={overallRating} onChange={setOverallRating} size={36} />
-          <Text style={styles.overallHint}>
-            {overallRating === 0 ? 'Tap to rate' :
-              overallRating === 1 ? 'Poor' :
-                overallRating === 2 ? 'Fair' :
-                  overallRating === 3 ? 'Good' :
-                    overallRating === 4 ? 'Great' : 'Excellent'}
-          </Text>
-        </View>
-
-        {/* Category ratings */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Detailed ratings</Text>
+      <Question title="Detailed ratings">
+        <View>
           {CATEGORY_RATINGS.map(cat => (
-            <View key={cat.id} style={styles.catRatingRow}>
-              <Text style={styles.catRatingLabel}>{cat.label}</Text>
-              <StarPicker
-                value={categoryRatings[cat.id] ?? 0}
-                onChange={v => setCategoryRating(cat.id, v)}
-                size={18}
-              />
+            <View key={cat.id} style={styles.detail}>
+              <Text style={styles.detailName}>{cat.label}</Text>
+              <StarPicker value={categoryRatings[cat.id] ?? 0} onChange={v => setCategoryRating(cat.id, v)} />
             </View>
           ))}
         </View>
+      </Question>
 
-        {/* Public review */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Public review</Text>
-          <Text style={styles.sectionSub}>Share your experience — other travelers can see it once it has been checked and both reviews are approved, or the waiting time is over. The other person on the booking can see that it is from you.</Text>
-          <TextInput
-            style={styles.textArea}
-            value={publicBody}
-            onChangeText={setPublicBody} maxLength={2000}
-            placeholder="What was your meetup like? What made your Buddy stand out?" accessibilityLabel="Public review"
-            placeholderTextColor={color.mute}
-            multiline
-            numberOfLines={4}
-          />
-        </View>
+      <Question title="Public review" hint="Share your experience. Other travelers can see it once it has been checked and both reviews are approved, or the waiting time is over. The other person on the booking can see that it is from you.">
+        <TextField style={styles.many} value={publicBody} onChangeText={setPublicBody} maxLength={2000} multiline numberOfLines={4} textAlignVertical="top"
+          placeholder="What was your meetup like? What made your Buddy stand out?" accessibilityLabel="Public review" />
+      </Question>
 
-        {/* Private note */}
-        <View style={styles.section}>
-          <View style={styles.privateHeader}>
-            <Lock size={13} color={color.deep} />
-            <Text style={styles.sectionTitle}>Private note</Text>
-          </View>
-          <Text style={styles.sectionSub}>Admin-only — never shared with your Buddy. Use this to flag safety concerns or provide additional context.</Text>
-          <TextInput
-            style={[styles.textArea, { borderColor: color.deep, borderWidth: 1.5 }]}
-            value={privateNote}
-            onChangeText={setPrivateNote}
-            placeholder="Any concerns or feedback for the Rumazi team only…" accessibilityLabel="Private note"
-            placeholderTextColor={color.mute}
-            multiline
-            numberOfLines={3}
-          />
-        </View>
-
-        <View style={{ height: 120 + insets.bottom }} />
-      </FormScrollView>
-
-      {/* Submit */}
-      <View style={[styles.stickyBottom, { paddingBottom: insets.bottom + space.md }]}>
-        <Pressable accessibilityRole="button"
-          style={({ pressed }) => [
-            styles.submitBtn,
-            !canSubmit && styles.submitBtnDisabled,
-            pressed && canSubmit && { opacity: layout.pressedOpacity },
-          ]}
-          onPress={handleSubmit}
-          disabled={!canSubmit}
-        >
-          <Text style={[styles.submitBtnText, !canSubmit && { color: color.mute }]}>
-            {submitting ? 'Submitting…' : overallRating === 0 ? 'Select a rating to continue' : 'Submit review'}
-          </Text>
-        </Pressable>
-      </View>
-    </KeyboardSafeScrollView>
+      <Question title="Private note" right={<Lock size={20} strokeWidth={2.4} color={brand.ink} />} hint="Admin-only, never shared with your Buddy. Use this to flag safety concerns or provide additional context.">
+        <TextField style={styles.many} value={privateNote} onChangeText={setPrivateNote} multiline numberOfLines={3} textAlignVertical="top"
+          placeholder="Any concerns or feedback for the Rumazi team only…" accessibilityLabel="Private note" />
+      </Question>
+    </FormPage>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: color.paper },
-  center: { alignItems: 'center', justifyContent: 'center', padding: space.xl, gap: space.lg },
-  header: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    paddingHorizontal: space.lg, paddingBottom: space.md,
-    backgroundColor: color.paper, borderBottomWidth: 1, borderBottomColor: color.haze,
-  },
-  backBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { ...t.heading, color: color.ink },
-  scroll: { paddingBottom: 20 },
-  blindNotice: {
-    flexDirection: 'row', alignItems: 'flex-start', gap: space.sm,
-    marginHorizontal: space.lg, marginTop: space.lg,
-    backgroundColor: '#EAF2F5', borderRadius: radius.md, padding: space.md,
-    borderWidth: 1, borderColor: color.deep,
-  },
-  blindText: { ...t.small, color: color.deep, flex: 1, lineHeight: 18 },
-  overallBlock: {
-    alignItems: 'center', paddingVertical: space.xxl,
-    borderBottomWidth: 1, borderBottomColor: color.haze, gap: space.md,
-  },
-  overallLabel: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.mute, letterSpacing: 2 },
-  overallHint: { ...t.body, color: color.mute, height: 22 },
-  section: { paddingHorizontal: space.lg, marginTop: space.xl, gap: space.sm },
-  sectionTitle: { ...t.bodyStrong, color: color.ink },
-  sectionSub: { ...t.small, color: color.mute, lineHeight: 18 },
-  catRatingRow: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze,
-  },
-  catRatingLabel: { ...t.body, color: color.ink, flex: 1 },
-  textArea: {
-    backgroundColor: color.paperRaised, borderRadius: radius.md,
-    borderWidth: 1, borderColor: color.haze,
-    padding: space.md, ...t.body, color: color.ink,
-    height: 100, textAlignVertical: 'top',
-  },
-  privateHeader: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  stickyBottom: {
-    position: 'absolute', bottom: 0, left: 0, right: 0,
-    backgroundColor: color.paperRaised, borderTopWidth: 1, borderTopColor: color.haze,
-    paddingHorizontal: space.lg, paddingTop: space.md,
-    ...shadow.float,
-  },
-  submitBtn: {
-    backgroundColor: color.signal, borderRadius: radius.md,
-    paddingVertical: space.md, alignItems: 'center',
-  },
-  submitBtnDisabled: { backgroundColor: color.haze },
-  submitBtnText: { ...t.bodyStrong, color: color.onInk },
-  successStamp: { marginBottom: space.sm },
-  successTitle: { ...t.title, color: color.ink, textAlign: 'center' },
-  successSub: { ...t.body, color: color.mute, textAlign: 'center', lineHeight: 22 },
-  doneBtn: { backgroundColor: color.ink, borderRadius: radius.md, paddingHorizontal: space.xl, paddingVertical: space.md },
-  doneBtnText: { ...t.bodyStrong, color: color.onInk },
+  start: { gap: 18 },
+  overall: { borderRadius: corner.card, paddingHorizontal: 18, paddingTop: 24, paddingBottom: 20, gap: 14, backgroundColor: brand.ink },
+  overallTitle: { ...voice.section, color: brand.paper, paddingHorizontal: 4 },
+  says: { minHeight: 92, justifyContent: 'center', paddingHorizontal: 4 },
+  saysNothing: { fontSize: 19, lineHeight: 26, fontWeight: '600', letterSpacing: -0.4, color: brand.onInk },
+  stars: { flexDirection: 'row' },
+  // The drawings, not the room for the finger, end at the margin of the page.
+  starsSmall: { marginHorizontal: -8 },
+  star: { width: 44, height: 48, alignItems: 'center', justifyContent: 'center' },
+  // Five of them share the width of a small phone, and stand close together on a large one.
+  starLarge: { width: undefined, flex: 1, maxWidth: 66, height: 60 },
+  starPressed: { transform: [{ scale: 0.88 }] },
+  blind: { fontSize: 16, lineHeight: 23, fontWeight: '500', letterSpacing: -0.25 },
+  detail: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', minHeight: 60 },
+  detailName: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.35, color: brand.ink, flexGrow: 1, flexBasis: 104, flexShrink: 1 },
+  many: { minHeight: 124 },
 });

@@ -120,6 +120,16 @@ beforeEach(() => {
   mockGetPassportProjection.mockResolvedValue(projectionWithMakePlan(true));
 });
 
+/** Every word on the page and every word it speaks. The drawings of the cover are full of decimals of their own, so a number is looked for in these. */
+function words(node: unknown): string {
+  if (typeof node === 'string') return node;
+  if (Array.isArray(node)) return node.map(words).join('\n');
+  if (!node || typeof node !== 'object') return '';
+  const { props = {}, children } = node as { props?: Record<string, unknown>; children?: unknown };
+  const value = props.accessibilityValue as { text?: string } | undefined;
+  return [props.accessibilityLabel, props.accessibilityHint, value?.text, props.placeholder, words(children)].filter(Boolean).join('\n');
+}
+
 describe('SharedContextScreen', () => {
   it('renders explainable overlap facts and the qualitative summary label', async () => {
 
@@ -143,7 +153,7 @@ describe('SharedContextScreen', () => {
     await render(<SharedContextScreen userId="them" otherName="Mai" />);
     await waitFor(() => expect(screen.getByText('Strong travel overlap')).toBeTruthy());
 
-    const treeText = JSON.stringify(screen.toJSON());
+    const treeText = words(screen.toJSON());
     // No percentage, no "/100", no "N% match" compatibility number anywhere.
     expect(treeText).not.toMatch(/\d+\s*%/);
     expect(treeText).not.toContain('/100');

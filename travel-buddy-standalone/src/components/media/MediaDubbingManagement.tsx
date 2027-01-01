@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, Pressable, Text, View } from 'react-native';
 import { useSession } from '../../context/SessionContext.tsx';
-import { color, radius, space } from '../../theme/tokens.ts';
 import type { CaptionSource } from '../../services/media/captions.ts';
 import { DubbingRequestError, getDubbingOptions, revokeDubbing, subscribeDubbingAuth } from '../../services/media/dubbing.ts';
+import { look } from './consentSheetLook.tsx';
 
 export interface MediaDubbingManagementProps {
   source: Pick<CaptionSource, 'assetId' | 'version' | 'canEdit'>;
@@ -101,20 +101,12 @@ function OpenManagement({ source, userId, onClose, onWithdrawn }: MediaDubbingMa
   }, []);
 
   const removing = phase === 'revoking';
-  return <View style={styles.container}>
-    <Text accessibilityRole="header" style={styles.title}>Manage AI audio</Text>
-    <Text style={styles.help}>Withdraw permission for all AI-generated audio on this video. Original audio and captions are unchanged. This does not enable generation or load a voice model.</Text>
-    <Text accessibilityLiveRegion="polite" style={styles.help}>{message}</Text>
-    {phase === 'ready' || removing || phase === 'retry_cleanup' ? <Pressable accessibilityRole="button" accessibilityLabel={phase === 'retry_cleanup' ? 'Retry audio cleanup' : 'Remove AI audio'} accessibilityState={{ disabled: removing, busy: removing }} disabled={removing} style={styles.button} onPress={() => { void withdraw(); }}><Text style={styles.text}>{phase === 'retry_cleanup' ? 'Retry audio cleanup' : 'Remove AI audio'}</Text></Pressable> : null}
-    {phase === 'unavailable' ? <Pressable accessibilityRole="button" accessibilityLabel="Reload AI audio permissions" style={styles.button} onPress={() => { void load(); }}><Text style={styles.text}>Reload permissions</Text></Pressable> : null}
-    <Pressable accessibilityRole="button" accessibilityLabel="Close AI audio management" style={styles.button} onPress={() => { invalidate(); onClose(); }}><Text style={styles.text}>Close</Text></Pressable>
+  return <View style={{ gap: 14 }}>
+    <Text accessibilityRole="header" style={look.title}>Manage AI audio</Text>
+    <Text style={look.help}>Withdraw permission for all AI-generated audio on this video. Original audio and captions are unchanged. This does not enable generation or load a voice model.</Text>
+    <Text accessibilityLiveRegion="polite" style={look.help}>{message}</Text>
+    {phase === 'ready' || removing || phase === 'retry_cleanup' ? <Pressable accessibilityRole="button" accessibilityLabel={phase === 'retry_cleanup' ? 'Retry audio cleanup' : 'Remove AI audio'} accessibilityState={{ disabled: removing, busy: removing }} disabled={removing} style={[look.quiet, (removing) && look.off]} onPress={() => { void withdraw(); }}><Text style={look.dangerText}>{phase === 'retry_cleanup' ? 'Retry audio cleanup' : 'Remove AI audio'}</Text></Pressable> : null}
+    {phase === 'unavailable' ? <Pressable accessibilityRole="button" accessibilityLabel="Reload AI audio permissions" style={look.quiet} onPress={() => { void load(); }}><Text style={look.quietText}>Reload permissions</Text></Pressable> : null}
+    <Pressable accessibilityRole="button" accessibilityLabel="Close AI audio management" style={look.quiet} onPress={() => { invalidate(); onClose(); }}><Text style={look.quietText}>Close</Text></Pressable>
   </View>;
 }
-
-const styles = StyleSheet.create({
-  container: { backgroundColor: color.paper, borderRadius: radius.md, padding: space.md, gap: space.sm },
-  title: { color: color.ink, fontSize: 15, fontWeight: '600' },
-  help: { color: color.mute, fontSize: 13, lineHeight: 19 },
-  text: { color: color.ink, fontSize: 14 },
-  button: { minHeight: 44, justifyContent: 'center', padding: space.sm, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm },
-});

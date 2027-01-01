@@ -3,6 +3,7 @@ import { Linking } from 'react-native';
 import { render, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import AccountAccessScreen from '../account-access.tsx';
+import { moveTo, photoIsThere } from './photoGoesUp.ts';
 import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
 
 let mockAuthed = false;
@@ -12,14 +13,8 @@ const mockSignOut = jest.fn(async () => { setDiscoveryViewerFromSession(null); }
 jest.mock('../../../src/context/SessionContext', () => ({ useSession: () => ({ isAuthed: mockAuthed, signOut: mockSignOut }) }));
 jest.mock('expo-router', () => ({ ...jest.requireActual('expo-router'), router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() } }));
 // NOTE: layout/native inset behavior is outside the public account-access flow being exercised.
-jest.mock('../../../src/components/settings/SettingsUI', () => {
-  const R = require('react'); const { Text, View, Pressable } = require('react-native');
-  return {
-    SettingsScreen: ({ children }: any) => R.createElement(View, null, children),
-    SettingsSection: ({ children }: any) => R.createElement(View, null, children),
-    SettingsRow: ({ title, onPress, disabled }: any) => R.createElement(Pressable, { onPress, disabled }, R.createElement(Text, null, title)),
-  };
-});
+// NOTE: intentionally exhaustive: the page reads only the insets, and they are not under test.
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 const oldUrl = process.env.EXPO_PUBLIC_ACCOUNT_APPEAL_URL;
 beforeEach(() => { mockAuthed = false; setDiscoveryViewerFromSession('first'); jest.clearAllMocks(); delete process.env.EXPO_PUBLIC_ACCOUNT_APPEAL_URL; });
 afterEach(() => { jest.restoreAllMocks(); if (oldUrl === undefined) delete process.env.EXPO_PUBLIC_ACCOUNT_APPEAL_URL; else process.env.EXPO_PUBLIC_ACCOUNT_APPEAL_URL = oldUrl; });
@@ -98,4 +93,14 @@ it('asks about a running location share first, and signs out only on a yes', asy
   expect(router.replace).not.toHaveBeenCalled();
   fireEvent.press(screen.getByText('Sign out of this device'));
   await waitFor(() => expect(mockSignOut).toHaveBeenCalledTimes(1));
+});
+
+it('puts paper and a dark clock over the words once the photograph has gone up', async () => {
+  const ui = await render(<AccountAccessScreen />);
+  await photoIsThere(ui);
+  const words = screen.getByText('If your account is restricted');
+  await moveTo(words, 300);
+  expect(screen.queryByTestId('clock-ground')).toBeNull();
+  await moveTo(words, 301);
+  expect(screen.getByTestId('clock-ground')).toBeTruthy();
 });

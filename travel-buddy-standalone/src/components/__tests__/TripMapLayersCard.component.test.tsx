@@ -82,7 +82,7 @@ describe('TripMapLayersCard', () => {
       />,
     );
     expect(await findByTestId('trip-map-layers-unread')).toBeTruthy();
-    expect(await findByText(/stages, saved places could not be read/)).toBeTruthy();
+    expect(await findByText(/Stages, saved places could not be read/)).toBeTruthy();
     expect(await findByText(/showing less than this trip has/)).toBeTruthy();
   });
 
@@ -189,7 +189,7 @@ describe('TripMapLayersCard — stages the map draws coarsely or not at all', ()
     );
     expect(await findByText(/1 thing on this trip's map/)).toBeTruthy();
     expect(await findByTestId('trip-map-stages-coarse')).toBeTruthy();
-    expect(await findByText(/drawn at its city's centre, not at an exact spot/)).toBeTruthy();
+    expect(await findByText(/drawn at its city's center, not at an exact spot/)).toBeTruthy();
   });
 
   it('a place-anchored stage is drawn at its place, and is not called coarse', async () => {

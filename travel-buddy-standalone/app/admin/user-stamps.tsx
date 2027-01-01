@@ -13,11 +13,9 @@
  * Campaigns stay API-only (docs/ops/testing-mode-flows.md).
  */
 import React, { useRef, useState } from 'react';
-import { ActivityIndicator, Text, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Text, View } from 'react-native';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
-import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView';
 import { useSession } from '../../src/context/SessionContext';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { lookupUser } from '../../src/services/adminUsers'; import { staffErrorCopy } from '../../src/lib/errorCopy.ts';
@@ -30,14 +28,12 @@ import {
   type AdminApiResult,
   type AdminUserStamp,
 } from '../../src/services/adminConsole';
+import { ConsolePage } from '../../src/components/admin/AdminConsoleParts';
 import {
-  AdminButton,
-  AdminEmpty,
-  AdminError,
-  AdminHeader,
-  AdminLoading,
-  adminStyles as a,
-} from '../../src/components/admin/AdminConsoleParts';
+  AdminActions, AdminButton, AdminChecking, AdminEmpty, AdminError, AdminField, AdminLoading, AdminNotice, AdminPanel, AdminRow, AdminRowHead, AdminScroll, AdminSection, StatusWord, adminLook,
+} from '../../src/components/admin/AdminKit'; import { dayOnly } from '../../src/lib/dateTime/dayTime.ts';
+
+const STAMP_COLUMNS = [{ label: 'Kind' }, { label: 'Place' }, { label: 'Earned', share: 0.8 }];
 
 type Load = { state: 'idle' } | { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; rows: AdminUserStamp[]; total: number };
 
@@ -45,15 +41,14 @@ export default function AdminUserStampsScreen() {
   'use no memo'; const pending = useRequireAdmin();
   const { isAuthed, role, userId } = useSession();
   const scope = usePrivateSurfaceKey();
-  if (pending) return <ActivityIndicator accessible accessibilityLabel="Checking admin access" />;
+  if (pending) return <AdminChecking />;
   if (!isAuthed || role !== 'admin') return null;
   const operator = captureMessagingOwnerRequest();
-  if (!operator || operator.ownerId !== userId) return <AdminHeader title="Reopen the stamp search" />;
+  if (!operator || operator.ownerId !== userId) return <ConsolePage title="Reopen the stamp search">{null}</ConsolePage>;
   return <StampSearch key={scope} operator={operator} />;
 }
 
 function StampSearch({ operator }: { operator: MessagingOwnerRequest }) {
-  const insets = useSafeAreaInsets();
   const [query, setQuery] = useState('');
   const [finding, setFinding] = useState(false);
   const [findError, setFindError] = useState<string | null>(null);
@@ -171,42 +166,35 @@ function StampSearch({ operator }: { operator: MessagingOwnerRequest }) {
   }
 
   return (
-    <View style={[a.screen, { paddingTop: insets.top }]}>
-      <AdminHeader title="User stamps" subtitle="Award, revoke and restore a person's stamps" />
-      <KeyboardSafeView contentContainerStyle={a.body}>
-        <View style={a.card}>
-          <Text style={a.label}>Person (@handle or user id)</Text>
-          <TextInput style={a.input} value={query} editable={!busy} onChangeText={text => {
+    <ConsolePage title="User stamps" subtitle="Award, revoke and restore a person's stamps">
+      <AdminScroll>
+        <AdminPanel>
+          <AdminField label="Person" hint="A @handle or a user id" value={query} editable={!busy} onChangeText={text => {
             if (saving.current) return;
             clearSelection();
             setQuery(text);
           }} autoCapitalize="none" autoCorrect={false}
             onSubmitEditing={() => void find()} accessibilityLabel="Handle or user id" testID="stamps-query" />
-          <View style={a.row}>
-            <AdminButton label={finding ? 'Finding…' : 'Find'} tone="primary" disabled={finding || !!busy} onPress={() => void find()} testID="stamps-find" />
-          </View>
-          {!!findError && <Text style={a.formError} accessibilityRole="alert" testID="stamps-find-error">{findError}</Text>}
-        </View>
+          <AdminActions>
+            <AdminButton label={finding ? 'Finding…' : 'Find'} tone="primary" busy={finding} disabled={finding || !!busy} onPress={() => void find()} testID="stamps-find" />
+          </AdminActions>
+          {!!findError && <Text style={adminLook.error} accessibilityRole="alert" testID="stamps-find-error">{findError}</Text>}
+        </AdminPanel>
 
         {!!target && (
-          <>
-            <Text style={a.sectionTitle}>{target.label}</Text>
-            {!!busy && <Text style={a.meta} accessibilityLiveRegion="polite">Checking stamp change…</Text>}
-            <View style={a.card}>
-              <Text style={a.label}>Reason (recorded with every action)</Text>
-              <TextInput style={a.input} value={reason} editable={!busy} onChangeText={setReason} maxLength={500} accessibilityLabel="Reason" testID="stamps-reason" />
-              <Text style={a.label}>Award a stamp by definition slug</Text>
-              <TextInput style={a.input} value={slug} editable={!busy} onChangeText={setSlug} autoCapitalize="none" placeholder="e.g. hidden_gem_explorer" accessibilityLabel="Definition slug" testID="stamps-slug" />
-              <View style={a.row}>
-                <AdminButton label="Award" tone="primary" disabled={!!busy || data.state !== 'ready' || !slug.trim()} testID="stamps-award"
-                  onPress={() => void run('award', active => awardStamp(target.id, slug, reason, active),
-                    d => d?.awarded === true && typeof d.userStampId === 'string' && isUuid(d.userStampId)
-                      ? `Awarded ${slug.trim()}.`
-                      : d?.awarded === false && typeof d.reason === 'string' ? `!Not awarded: ${d.reason.replace(/_/g, ' ')}.` : null)} />
-              </View>
-              {!!notice && <Text style={a.notice} accessibilityLiveRegion="polite" testID="stamps-notice">{notice}</Text>}
-              {!!actionError && <Text style={a.formError} accessibilityRole="alert" testID="stamps-action-error">{actionError}</Text>}
-            </View>
+          <AdminSection title={target.label}>
+            {!!busy && <Text style={adminLook.strong} accessibilityLiveRegion="polite">Checking stamp change…</Text>}
+            <AdminField label="Reason" hint="Recorded with every action" value={reason} editable={!busy} onChangeText={setReason} maxLength={500} testID="stamps-reason" />
+            <AdminField label="Award a stamp" hint="By its definition slug" value={slug} editable={!busy} onChangeText={setSlug} autoCapitalize="none" placeholder="e.g. hidden_gem_explorer" accessibilityLabel="Definition slug" testID="stamps-slug" />
+            <AdminActions>
+              <AdminButton label="Award" tone="primary" disabled={!!busy || data.state !== 'ready' || !slug.trim()} testID="stamps-award"
+                onPress={() => void run('award', active => awardStamp(target.id, slug, reason, active),
+                  d => d?.awarded === true && typeof d.userStampId === 'string' && isUuid(d.userStampId)
+                    ? `Awarded ${slug.trim()}.`
+                    : d?.awarded === false && typeof d.reason === 'string' ? `!Not awarded: ${d.reason.replace(/_/g, ' ')}.` : null)} />
+            </AdminActions>
+            {!!notice && <AdminNotice tone="good" polite testID="stamps-notice">{notice}</AdminNotice>}
+            {!!actionError && <Text style={adminLook.error} accessibilityRole="alert" testID="stamps-action-error">{actionError}</Text>}
 
             {data.state === 'loading' && <AdminLoading testID="stamps-loading" />}
             {data.state === 'error' && (
@@ -216,28 +204,36 @@ function StampSearch({ operator }: { operator: MessagingOwnerRequest }) {
             )}
             {data.state === 'ready' && data.rows.length === 0 && <AdminEmpty message="This person holds no stamps." testID="stamps-empty" />}
             {data.state === 'ready' && data.rows.length > 0 && (
-              <Text style={a.meta}>{data.total > data.rows.length ? `Newest ${data.rows.length} of ${data.total}` : `${data.total} stamp${data.total === 1 ? '' : 's'}`}</Text>
+              <Text style={adminLook.strong}>{data.total > data.rows.length ? `Newest ${data.rows.length} of ${data.total}` : `${data.total} stamp${data.total === 1 ? '' : 's'}`}</Text>
             )}
-            {data.state === 'ready' && data.rows.map((st) => (
-              <View key={st.id} style={a.card} testID={`stamp-${st.id}`}>
-                <Text style={a.cardTitle}>{st.stamp_definitions?.name ?? st.stamp_definitions?.slug ?? 'Unknown stamp'}{st.is_revoked ? ' — revoked' : ''}</Text>
-                <Text style={a.meta}>{[st.stamp_definitions?.stamp_type, [st.city, st.country].filter(Boolean).join(', '), new Date(st.earned_at).toLocaleDateString()].filter(Boolean).join(' · ')}</Text>
-                {st.is_revoked && !!st.revoked_reason && <Text style={a.meta}>Revoked: {st.revoked_reason}</Text>}
-                <Text style={a.mono} selectable>{st.id}</Text>
-                <View style={a.row}>
-                  {st.is_revoked ? (
-                    <AdminButton label="Restore" disabled={!!busy} testID={`stamp-restore-${st.id}`}
-                      onPress={() => void run(st.id, active => restoreUserStamp(st.id, reason, active), d => d?.restored === true ? 'Restored.' : null)} />
-                  ) : (
-                    <AdminButton label="Revoke" tone="danger" disabled={!!busy} testID={`stamp-revoke-${st.id}`}
-                      onPress={() => void run(st.id, active => revokeUserStamp(st.id, reason, active), d => d?.revoked === true ? 'Revoked.' : null)} />
-                  )}
-                </View>
+            {data.state === 'ready' && data.rows.length > 0 && (
+              <View>
+                <AdminRowHead title="Stamp" cells={STAMP_COLUMNS} status="State" />
+                {data.rows.map((st) => (
+                  <AdminRow
+                    key={st.id} testID={`stamp-${st.id}`} title={st.stamp_definitions?.name ?? st.stamp_definitions?.slug ?? 'Unknown stamp'} sub={<Text style={adminLook.code} selectable>{st.id}</Text>}
+                    status={<StatusWord state={st.is_revoked ? 'revoked' : 'active'} label={st.is_revoked ? 'Revoked' : 'Held'} />}
+                    cells={[
+                      { label: 'Kind', value: st.stamp_definitions?.stamp_type ?? 'Unknown' },
+                      { label: 'Place', value: [st.city, st.country].filter(Boolean).join(', ') || 'No place' },
+                      { label: 'Earned', value: dayOnly(st.earned_at), share: 0.8 },
+                    ]}
+                    right={st.is_revoked ? (
+                      <AdminButton label="Restore" disabled={!!busy} testID={`stamp-restore-${st.id}`}
+                        onPress={() => void run(st.id, active => restoreUserStamp(st.id, reason, active), d => d?.restored === true ? 'Restored.' : null)} />
+                    ) : (
+                      <AdminButton label="Revoke" tone="danger" disabled={!!busy} testID={`stamp-revoke-${st.id}`}
+                        onPress={() => void run(st.id, active => revokeUserStamp(st.id, reason, active), d => d?.revoked === true ? 'Revoked.' : null)} />
+                    )}
+                  >
+                    {st.is_revoked && !!st.revoked_reason ? <Text style={adminLook.meta}>Revoked: {st.revoked_reason}</Text> : null}
+                  </AdminRow>
+                ))}
               </View>
-            ))}
-          </>
+            )}
+          </AdminSection>
         )}
-      </KeyboardSafeView>
-    </View>
+      </AdminScroll>
+    </ConsolePage>
   );
 }

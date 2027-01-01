@@ -73,6 +73,6 @@ const s = StyleSheet.create({
   body: { flex: 1, gap: 3 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   name: { flex: 1 },
-  handle: { fontSize: 12, color: color.mute, fontFamily: 'Courier' },
+  handle: { fontSize: 12, color: color.mute, fontVariant: ['tabular-nums'] },
   bio: { fontSize: 13, color: color.mute, lineHeight: 18 },
 });

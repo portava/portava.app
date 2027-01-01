@@ -223,6 +223,7 @@ beforeEach(() => {
   mockParams = { id: 'place-uuid-1' };
 });
 
+// The name stands on the photograph in two pieces, its last word hanging, and is spoken as one: it is found by its label.
 it.each(['node/42', 'legacy-favourite'])('reopens %s from the current library without an invented canonical request', async id => {
   const synced = id === 'legacy-favourite';
   mockParams = { id, savedPlaceId: id };
@@ -233,7 +234,7 @@ it.each(['node/42', 'legacy-favourite'])('reopens %s from the current library wi
       city: 'Lima', country: 'Peru', latitude: 0, longitude: -77, savedAt: null, sources: synced ? ['collections'] : ['wishlist'],
       listIds: synced ? [] : ['global'], collectionIds: synced ? ['mine'] : [] }] });
   const view = await render(<PlaceDetailScreen />);
-  expect(await view.findByText('Pier market')).toBeTruthy();
+  expect(await view.findByLabelText('Pier market')).toBeTruthy();
   expect(view.getByText('0.0000, -77.0000')).toBeTruthy();
   expect(getPlaceLiveStatus).not.toHaveBeenCalled();
   expect(checkSaved).not.toHaveBeenCalled();
@@ -252,7 +253,7 @@ it.each(['mismatch', 'duplicate', 'gem', 'signed out'])('refuses a saved preview
   if (scenario === 'signed out') mockViewer = '';
   const view = await render(<PlaceDetailScreen />);
   expect(await view.findByText('Place not available')).toBeTruthy();
-  expect(view.queryByText('Private title')).toBeNull();
+  expect(view.queryByLabelText('Private title')).toBeNull();
   if (scenario === 'signed out') expect(loadSavedPlaces).not.toHaveBeenCalled();
 });
 
@@ -271,7 +272,7 @@ it('discards a late library response after switching accounts', async () => {
   await view.rerender(<PlaceDetailScreen />);
   await act(async () => { finish(); });
   expect(await view.findByText('Place not available')).toBeTruthy();
-  expect(view.queryByText('Previous owner')).toBeNull();
+  expect(view.queryByLabelText('Previous owner')).toBeNull();
 });
 
 it('does not replace a refused library read with a place supplied in the link', async () => {
@@ -282,7 +283,7 @@ it('does not replace a refused library read with a place supplied in the link', 
   jest.mocked(loadSavedPlaces).mockResolvedValueOnce({ state: 'unavailable', unavailableSources: ['wishlist'], places: [] });
   const view = await render(<PlaceDetailScreen />);
   expect(await view.findByText('Place not available')).toBeTruthy();
-  expect(view.queryByText('Stale title')).toBeNull();
+  expect(view.queryByLabelText('Stale title')).toBeNull();
 });
 
 describe('PlaceDetailScreen — living endpoint unavailable (null)', () => {
@@ -307,6 +308,19 @@ describe('PlaceDetailScreen — living endpoint unavailable (null)', () => {
       expect(queryByTestId('living-destination-page-stub')).toBeNull();
     });
   });
+});
+
+it('says that a picture was generated only while it is there: when it does not load, the words go with it', async () => {
+  mockGetCanonicalPlace.mockResolvedValue(makePlace({ headerImageUrl: 'https://example.com/drawn.jpg', headerImageSource: 'ai_generated' }));
+  mockGetPlaceLiving.mockResolvedValue(null);
+  const view = await render(<PlaceDetailScreen />);
+  expect(await view.findByTestId('canonical-place-ai-label')).toBeTruthy();
+  const picture = () => view.container.queryAll(el => JSON.stringify(el.props.source ?? null).includes('https://example.com/drawn.jpg'));
+  expect(picture().length).toBeGreaterThan(0);
+  await act(async () => { fireEvent(picture()[0], 'error'); });
+  expect(picture()).toHaveLength(0);
+  expect(view.queryByTestId('canonical-place-ai-label')).toBeNull();
+  expect(view.getByLabelText('Test Waterfall')).toBeTruthy();
 });
 
 describe('PlaceDetailScreen — living endpoint returns valid payload', () => {
@@ -431,16 +445,16 @@ it('rechecks a community mention, retries on the same ID and never substitutes a
   try {
     const view = await render(<PlaceDetailScreen />);
     await fireEvent.press(await view.findByRole('button', { name: 'Try again' }));
-    expect(await view.findByText('Pier gallery')).toBeTruthy();
+    expect(await view.findByLabelText('Pier gallery')).toBeTruthy();
     expect(read.mock.calls.map(([key]) => key)).toEqual([id, id]);
     mockViewer = '';
     await view.rerender(<PlaceDetailScreen />);
-    expect(view.queryByText('Pier gallery')).toBeNull();
+    expect(view.queryByLabelText('Pier gallery')).toBeNull();
     expect(view.getByText('Place not available')).toBeTruthy();
     mockViewer = 'other';
     mockParams = { id, mention: '1', placeJson: JSON.stringify({ id, name: 'Fake preview' }) };
     await view.rerender(<PlaceDetailScreen />);
-    expect(view.queryByText('Fake preview')).toBeNull();
+    expect(view.queryByLabelText('Fake preview')).toBeNull();
     expect(read).toHaveBeenCalledTimes(2);
     expect(loadSavedPlaces).not.toHaveBeenCalled();
     expect(mockGetCanonicalPlace).not.toHaveBeenCalled();
@@ -467,7 +481,7 @@ describe('a saved place that the registry has no page for', () => {
       expect(path).toBe(`/place/${uuid}`);
       mockParams = { id: path.slice('/place/'.length) };
       const view = await render(<PlaceDetailScreen />);
-      expect(await view.findByText('Pier market')).toBeTruthy();
+      expect(await view.findByLabelText('Pier market')).toBeTruthy();
       expect(view.getByText('Lima, Peru')).toBeTruthy();
       expect(view.queryByText('Place not available')).toBeNull();
       // What somebody keeps for themselves is asked nowhere else.
@@ -482,7 +496,7 @@ describe('a saved place that the registry has no page for', () => {
     mockParams = { id: uuid };
     const view = await render(<PlaceDetailScreen />);
     expect(await view.findByText('Place not available')).toBeTruthy();
-    expect(view.queryByText('Pier market')).toBeNull();
+    expect(view.queryByLabelText('Pier market')).toBeNull();
     if (scenario === 'signed out') expect(loadSavedPlaces).not.toHaveBeenCalled();
   });
 

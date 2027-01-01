@@ -18,7 +18,6 @@ const REVIEWED: Record<string, [number, string]> = {
   'app/(rent-a-buddy)/buddy-dashboard/offer-create.tsx': [2, 'after the offer was sent, or the request had closed; the page opens from a request inside the app'],
   'app/(rent-a-buddy)/buddy-dashboard/safety.tsx': [1, 'after a session was ended there; the page opens from the buddy dashboard'],
   'app/memory/edit.tsx': [2, 'after a save; the page opens from the Memory'],
-  'app/post/edit/[id].tsx': [1, 'after a save; the page opens from the post'],
   'app/profile/change-password.tsx': [1, 'after the password was changed; the page opens from Settings'],
   'app/trip/edit.tsx': [1, 'only when the page below is that trip; else it opens the trip'],
 };

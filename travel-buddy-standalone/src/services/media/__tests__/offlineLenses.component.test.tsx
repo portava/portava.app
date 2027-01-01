@@ -60,7 +60,7 @@ describe('§39 — every offline lens labels cached content with its age', () =>
   it('People lens: cached → the label, and it says the offline view is the Trip Crew only', async () => {
     mockOffline = CACHED;
     const view = await render(<MediaPeopleScreen />);
-    await waitFor(() => expect(view.getByText('Cached · updated 2h ago — your Trip Crew only')).toBeTruthy());
+    await waitFor(() => expect(view.getByText('Cached · updated 2h ago, your Trip Crew only')).toBeTruthy());
   });
 
   it('People lens: a live answer carries no cached label', async () => {

@@ -1,11 +1,13 @@
 /** The way on from "could not be loaded", for a page or sheet that says so in its own words. (A whole empty page: ErrorState.) */
 import React from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
-import { avatar, color, layout, radius, space, typography } from '../../theme/tokens.ts';
+import { radius, space } from '../../theme/tokens.ts';
+import { brand, voice } from '../../theme/brand.ts';
+import { choice } from './formKit.tsx';
 
 export function TryAgain({ onPress }: { onPress: () => void }) {
   return (
-    <Pressable style={({ pressed }) => [s.button, pressed && { opacity: layout.pressedOpacity }]} onPress={onPress} accessibilityRole="button">
+    <Pressable style={({ pressed }) => [s.button, pressed && choice.pressed]} onPress={onPress} accessibilityRole="button">
       <Text style={s.text}>Try again</Text>
     </Pressable>
   );
@@ -13,8 +15,8 @@ export function TryAgain({ onPress }: { onPress: () => void }) {
 
 const s = StyleSheet.create({
   button: {
-    alignSelf: 'center', minHeight: avatar.s44, justifyContent: 'center',
-    borderWidth: 1.5, borderColor: color.ink, borderRadius: radius.pill, paddingHorizontal: space.xl,
+    alignSelf: 'center', minHeight: 50, justifyContent: 'center',
+    backgroundColor: brand.ink, borderRadius: radius.pill, paddingHorizontal: space.xl, paddingVertical: space.md,
   },
-  text: { ...typography.button, color: color.ink },
+  text: { ...voice.button, color: brand.paper },
 });

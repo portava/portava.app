@@ -8,22 +8,14 @@
  * Requires admin role (enforced server-side by requireAdmin middleware).
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { RefreshControl, Text } from 'react-native';
 import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
-import { ArrowLeft, CheckCircle2, Database, RefreshCw, TriangleAlert } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Database, RefreshCw } from 'lucide-react-native';
+import { AdminActions, AdminButton, AdminLoading, AdminNotice, AdminPage, AdminRecord, AdminScroll, AdminSection, StatusWord, adminLook } from '../../src/components/admin/AdminKit';
+import { brand } from '../../src/theme/brand';
 import { adminGet } from '../../src/services/adminApi'; import { PROVIDER_ANSWER_MS } from '../../src/lib/answerWithin';
 import { useSession } from '../../src/context/SessionContext';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
-import { color, space, radius, type as t } from '../../src/theme/tokens';
 import {
   applyDriftLoadResult,
   driftCount,
@@ -34,7 +26,7 @@ function formatDateTime(iso: string): string {
   if (!iso) return '';
   const d = new Date(iso);
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) +
-    ' ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    ' ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 }
 
 // ── Pieces ────────────────────────────────────────────────────────────────────
@@ -43,46 +35,26 @@ function StatusCard({ report }: { report: SchemaDriftReport }) {
   const ok = report.status === 'ok';
   const n = driftCount(report);
   return (
-    <View style={[s.statusCard, ok ? s.statusOk : s.statusDrift]}>
-      {ok
-        ? <CheckCircle2 size={28} color={color.success} />
-        : <TriangleAlert size={28} color={color.warn} />}
-      <View style={s.statusText}>
-        <Text style={[s.statusTitle, { color: ok ? color.success : color.warn }]}>
-          {ok ? 'Schema OK' : `Schema drift detected`}
-        </Text>
-        <Text style={s.statusSub}>
-          {ok
-            ? 'All critical columns and functions exist on the live database.'
-            : `${n} missing object${n === 1 ? '' : 's'} — apply the listed migration${n === 1 ? '' : 's'}.`}
-        </Text>
-        {!!report.checkedAt && (
-          <Text style={s.statusMeta}>
-            Checked {formatDateTime(report.checkedAt)}{report.cached ? ' (cached)' : ''}
-          </Text>
-        )}
-      </View>
-    </View>
+    <AdminNotice tone={ok ? 'good' : 'stop'} icon={ok ? undefined : Database} title={ok ? 'Schema OK' : `Schema drift detected`}>
+      {`${ok
+        ? 'All critical columns and functions exist on the live database.'
+        : `${n} missing object${n === 1 ? '' : 's'}. Apply the listed migration${n === 1 ? '' : 's'}.`}${report.checkedAt ? `\nChecked ${formatDateTime(report.checkedAt)}${report.cached ? ' (cached)' : ''}` : ''}`}
+    </AdminNotice>
   );
 }
 
 function DriftItem({ name, migration, impact }: { name: string; migration: string; impact: string }) {
   return (
-    <View style={s.item}>
-      <Text style={s.itemName}>{name}</Text>
-      <Text style={s.itemImpact}>{impact}</Text>
-      <View style={s.migrationPill}>
-        <Database size={12} color={color.mute} />
-        <Text style={s.migrationText} numberOfLines={2}>{migration}</Text>
-      </View>
-    </View>
+    <AdminRecord title={name} status={<StatusWord tone="bad" label="Missing" />}>
+      <Text style={adminLook.body}>{impact}</Text>
+      <Text style={adminLook.code} selectable>{migration}</Text>
+    </AdminRecord>
   );
 }
 
 // ── Screen ────────────────────────────────────────────────────────────────────
 
 export default function SchemaDriftScreen() {
-  const insets = useSafeAreaInsets();
   const { isAuthed, loading: sessionLoading } = useSession();
   useRequireAdmin();
 
@@ -126,62 +98,25 @@ export default function SchemaDriftScreen() {
   }, [load]);
 
   return (
-    <View style={[s.screen, { paddingTop: insets.top }]}>
-      {/* Header */}
-      <View style={s.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back"
-          onPress={() => returnToPreviousScreen('/profile/edit/connected')}
-          style={({ pressed }) => [s.backBtn, pressed && { opacity: 0.6 }]}
-          hitSlop={8}
-        >
-          <ArrowLeft size={22} color={color.ink} />
-        </Pressable>
-        <Text style={s.title}>Schema Drift</Text>
-        <View style={{ width: 36 }} />
-      </View>
-
-      {loading ? (
-        <View style={s.center}>
-          <ActivityIndicator color={color.signal} size="large" />
-        </View>
-      ) : (
-        <ScrollView
-          contentContainerStyle={s.body}
+    <AdminPage title="Schema drift" onBack={() => returnToPreviousScreen('/profile/edit/connected')}>
+      {loading ? <AdminLoading label="Loading the last check" /> : (
+        <AdminScroll
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onPullRefresh} tintColor={color.signal} />
+            <RefreshControl refreshing={refreshing} onRefresh={onPullRefresh} tintColor={brand.orange} />
           }
           showsVerticalScrollIndicator={false}
         >
-          {!!error && (
-            <View
-              style={s.errorBox}
-              testID="schema-drift-error"
-              accessibilityRole="alert"
-              accessibilityLiveRegion="assertive"
-            >
-              <Text style={s.errorText}>{error}</Text>
-            </View>
-          )}
+          {!!error && <AdminNotice tone="bad" alert testID="schema-drift-error">{error}</AdminNotice>}
 
           {report && <StatusCard report={report} />}
 
           {/* Refresh (re-probe) button */}
-          <Pressable
-            style={({ pressed }) => [s.reprobeBtn, (pressed || reprobing) && { opacity: 0.7 }]}
-            onPress={onReprobe}
-            disabled={reprobing || refreshing}
-            accessibilityRole="button"
-            accessibilityLabel="Re-check the live schema now" accessibilityState={{ busy: reprobing }}
-          >
-            {reprobing
-              ? <ActivityIndicator size="small" color={color.ink} />
-              : <RefreshCw size={16} color={color.ink} />}
-            <Text style={s.reprobeText}>Re-check now</Text>
-          </Pressable>
+          <AdminActions>
+            <AdminButton large tone="primary" icon={RefreshCw} label="Re-check now" accessibilityLabel="Re-check the live schema now" busy={reprobing} onPress={onReprobe} disabled={reprobing || refreshing} />
+          </AdminActions>
 
           {report && report.missingColumns.length > 0 && (
-            <View style={s.section}>
-              <Text style={s.sectionTitle}>Missing columns</Text>
+            <AdminSection title="Missing columns" count={report.missingColumns.length}>
               {report.missingColumns.map((c) => (
                 <DriftItem
                   key={`${c.table}.${c.column}`}
@@ -190,12 +125,11 @@ export default function SchemaDriftScreen() {
                   impact={c.impact}
                 />
               ))}
-            </View>
+            </AdminSection>
           )}
 
           {report && report.missingFunctions.length > 0 && (
-            <View style={s.section}>
-              <Text style={s.sectionTitle}>Missing functions</Text>
+            <AdminSection title="Missing functions" count={report.missingFunctions.length}>
               {report.missingFunctions.map((f) => (
                 <DriftItem
                   key={f.fn}
@@ -204,86 +138,10 @@ export default function SchemaDriftScreen() {
                   impact={f.impact}
                 />
               ))}
-            </View>
+            </AdminSection>
           )}
-        </ScrollView>
+        </AdminScroll>
       )}
-    </View>
+    </AdminPage>
   );
 }
-
-// ── Styles ────────────────────────────────────────────────────────────────────
-
-const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: color.paper },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-  },
-  backBtn: {
-    width: 36, height: 36, borderRadius: radius.pill,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  title: { ...t.title, color: color.ink },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  body: { paddingHorizontal: space.lg, paddingBottom: space.xxl, gap: space.md },
-
-  errorBox: {
-    backgroundColor: '#FDECEA',
-    borderRadius: radius.md,
-    padding: space.md,
-  },
-  errorText: { ...t.body, color: color.signalDim },
-
-  statusCard: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.md,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    padding: space.lg,
-    borderWidth: 1,
-  },
-  statusOk:    { borderColor: color.success },
-  statusDrift: { borderColor: color.warn },
-  statusText:  { flex: 1, gap: 2 },
-  statusTitle: { ...t.body, fontWeight: '800' },
-  statusSub:   { ...t.body, color: color.mute },
-  statusMeta:  { ...t.small, color: color.mute, marginTop: space.xs },
-
-  reprobeBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.sm,
-    backgroundColor: color.paperRaised,
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    paddingVertical: space.md,
-  },
-  reprobeText: { ...t.body, fontWeight: '700', color: color.ink },
-
-  section: { gap: space.sm, marginTop: space.sm },
-  sectionTitle: { ...t.small, color: color.mute, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.6 },
-  item: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-    gap: space.xs,
-  },
-  itemName:   { ...t.body, fontWeight: '700', color: color.ink },
-  itemImpact: { ...t.small, color: color.mute },
-  migrationPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: space.xs,
-  },
-  migrationText: { ...t.small, color: color.mute, flex: 1 },
-});

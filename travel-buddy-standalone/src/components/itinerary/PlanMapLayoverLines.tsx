@@ -4,7 +4,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { LayoverNotOnMap, LayoverOnMap, LayoverUnread } from '../../features/trips/map/LayoverOnMap.tsx';
 import type { PlanMapLayovers } from '../../features/trips/map/usePlanMapLayovers.ts';
-import { color, radius } from '../../theme/tokens.ts';
+import { brand, corner } from '../../theme/brand.ts';
 
 /** `drawn` is false on the web, where there is no map to look at. */
 export function PlanMapLayoverLines({ own, open, drawn = true }: { own: Omit<PlanMapLayovers, 'stops'>; open: (sessionId: string) => void; drawn?: boolean }) {
@@ -19,5 +19,5 @@ export function PlanMapLayoverLines({ own, open, drawn = true }: { own: Omit<Pla
 }
 
 const s = StyleSheet.create({
-  lines: { backgroundColor: '#fff', borderRadius: radius.md, borderWidth: 1, borderColor: color.haze },
+  lines: { paddingVertical: 8, borderRadius: corner.card, backgroundColor: brand.soft },
 });

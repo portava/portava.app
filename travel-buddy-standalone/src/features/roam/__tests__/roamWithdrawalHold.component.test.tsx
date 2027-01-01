@@ -263,7 +263,7 @@ describe("Outing page", () => {
   });
   it("offers no withdrawal to someone without a request", async () => {
     await detail(ok({ ...outing, mine: null }));
-    expect(screen.getByText("Meeting place · Lake")).toBeTruthy();
+    expect(screen.getByText("Lake")).toBeTruthy();
     expect(screen.queryByText(/Withdraw|Your party/)).toBeNull();
   });
   it("reads again when the hold lapses while the page is open, and the booker can still close the request", async () => {
@@ -369,10 +369,10 @@ describe("Outing page", () => {
     server[resolve] = [new Promise(done => { finish = done; })];
     const check = screen.getByRole("button", { name: "Check interrupted request" });
     await act(async () => { fireEvent.press(check); fireEvent.press(check); });
-    expect(screen.queryByText(/still unavailable/)).toBeNull();
+    expect(screen.queryByText(/still no answer/)).toBeNull();
     expect(count(resolve)).toBe(1);
     await act(async () => finish(ok({ receipt: { outcome: "closed_without_effect" }, current: outing })));
-    expect(screen.getByText("Lake. The interrupted action had no effect. Your party of 2 is approved.")).toBeTruthy();
+    expect(screen.getByText("Lake. It did not go through, and nothing was changed. Your party of 2 is approved.")).toBeTruthy();
     expect(screen.queryByText(lost)).toBeNull();
     expect(screen.getByText(withdraw)).toBeTruthy();
   });
@@ -380,7 +380,7 @@ describe("Outing page", () => {
     await detail(ok(outing));
     server[ACT] = [{ status: 409, body: { error: "x" } }];
     await press(withdraw);
-    expect(screen.getByText("The outing changed. Refresh to check the current state.")).toBeTruthy();
+    expect(screen.getByText("The outing may have changed. Refresh to see how it is now.")).toBeTruthy();
     expect(screen.queryByText(lost)).toBeNull();
   });
   it("checks a lost answer about an approval against the list", async () => {

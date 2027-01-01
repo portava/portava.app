@@ -1,18 +1,19 @@
 /**
  * StampButton's optional `tone` (census-media §31.13).
  *
- * Without the prop, StampButton must render exactly as it always has: the idle
- * icon and count in `mute`, the stamped icon and count in `signal`. Seven
- * non-Media screens rely on that. With `tone="onDark"` (the four Media
- * surfaces, each on a dark backing) the idle icon and the count draw in onInk,
- * because `mute` text cannot reach 4.5:1 on any dark ground; the stamped icon
- * stays `signal`.
+ * Without the prop, StampButton stands on a light page: the idle icon and count
+ * in ink, the stamped ones in the orange that carries small words (signalStrong,
+ * 4.5:1). Seven non-Media screens rely on that. With `tone="onDark"` (the four
+ * Media surfaces, each on a dark backing) the idle icon and the count draw in
+ * onInk, because no light-page ink can be read there; the stamped icon keeps its
+ * colour.
  *
  * Run with:  pnpm test:component
  */
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { render } from '@testing-library/react-native';
+import { brand } from '../../../theme/brand.ts';
 import { color } from '../../../theme/tokens.ts';
 
 // NOTE: intentionally exhaustive — react-native-reanimated initialises native
@@ -51,9 +52,9 @@ async function renderStamp(props: { initialCount: number; initialIsStamped: bool
 }
 
 describe('StampButton tone', () => {
-  it('without a tone, the idle count is `mute` and the stamped count `signal` (unchanged)', async () => {
-    expect((await renderStamp({ initialCount: 3, initialIsStamped: false })).countColor).toBe(color.mute);
-    expect((await renderStamp({ initialCount: 4, initialIsStamped: true })).countColor).toBe(color.signal);
+  it('without a tone, the idle count is ink and the stamped count the dark orange', async () => {
+    expect((await renderStamp({ initialCount: 3, initialIsStamped: false })).countColor).toBe(brand.ink);
+    expect((await renderStamp({ initialCount: 4, initialIsStamped: true })).countColor).toBe(color.signalStrong);
   });
 
   it('tone="default" renders exactly as no tone', async () => {

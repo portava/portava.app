@@ -46,6 +46,17 @@ export function filterItems(items: LivePulseItem[], chip: RailFilter): LivePulse
   return items;
 }
 
+/** Whether this event also moves at the top of the page. */
+export function isAbove(item: LivePulseItem, above: ReadonlySet<string> | undefined): boolean {
+  return item.item_type === 'event' && !!above?.has(item.item_id);
+}
+
+/** What the page has not shown yet comes first: requests, trips, gems, Buddies. The order within both parts stays. */
+export function newFirst(items: LivePulseItem[], above: ReadonlySet<string> | undefined): LivePulseItem[] {
+  if (!above?.size) return items;
+  return [...items.filter(item => !isAbove(item, above)), ...items.filter(item => isAbove(item, above))];
+}
+
 // ── Rail state machine ────────────────────────────────────────────────────────
 
 export type RailState =

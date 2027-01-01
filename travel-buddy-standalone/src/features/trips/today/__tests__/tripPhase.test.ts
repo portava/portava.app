@@ -56,6 +56,11 @@ describe('§3.2 — each phase leads with its own thing', () => {
   it('FREE_TIME leads with the windows, then what could be done, then who is around', () => {
     assert.deepEqual(keys(base()), ['windows', 'opportunities', 'crew']);
   });
+  it('the next fixed plan is not said to be the very next one while the repeating plans could not be read', () => {
+    const next = (status?: string) => phaseView(base({ nowState: { phase: 'ACTIVE_PLAN', reason: 'r', primaryFocus: null }, ...(status ? { routineSource: { status, reason: null } } : {}) } as Partial<TripToday>)).sections.find((s) => s.key === 'commitment')!.detail;
+    assert.match(next('unread'), /Something else may come before it/);
+    for (const status of ['ok', 'no_source', undefined]) assert.doesNotMatch(next(status), /may come before it/);
+  });
   it('ACTIVE_PLAN leads with the plan and the next constraint', () => {
     assert.deepEqual(keys(base({ nowState: { phase: 'ACTIVE_PLAN', reason: 'r', primaryFocus: null } })), ['plan', 'commitment', 'crew']);
   });

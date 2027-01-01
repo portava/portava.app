@@ -5,10 +5,9 @@ import {
   Pressable,
   StyleSheet,
   Text,
-  TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
+import { Star } from 'lucide-react-native';
 import { KeyboardSafeView } from '../../../src/components/ui/KeyboardSafeView'; import { AppHeader } from '../../../src/components/ui/AppHeader.tsx';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Redirect, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
@@ -32,7 +31,9 @@ import { NavBarFiller } from '../../../src/hooks/useNavBarCollapse';
 import { useMediaComposer } from '../../../src/hooks/useMediaComposer';
 import { MediaPickerButton } from '../../../src/components/ui/MediaPickerButton';
 import { MediaAttachmentTray } from '../../../src/components/ui/MediaAttachmentTray';
-import { icon } from '../../../src/theme/tokens'; import { errorCopy } from '../../../src/lib/errorCopy';
+import { FieldInput, SwitchMark, choice, field, sheet } from '../../../src/components/ui/formKit';
+import { maxTextScale, space } from '../../../src/theme/tokens';
+import { brand, displayText, voice } from '../../../src/theme/brand'; import { errorCopy } from '../../../src/lib/errorCopy'; import { webState } from '../../../src/lib/spokenOnWeb';
 
 // ── Star rating ───────────────────────────────────────────────────────────────
 
@@ -53,17 +54,17 @@ function StarRating({
   return (
     <View style={s.stars} accessibilityRole="radiogroup" accessibilityLabel="Overall rating, required">
       {[1, 2, 3, 4, 5].map((star) => (
-        <TouchableOpacity
+        <Pressable
           key={star}
           onPress={() => onChange(star)}
           disabled={disabled}
-          style={s.starBtn}
+          style={({ pressed }) => [s.starBtn, pressed && s.starPressed]}
           accessibilityRole="radio"
           accessibilityLabel={STAR_NAMES[star - 1]}
-          accessibilityState={{ checked: star === value, disabled }}
+          accessibilityState={{ checked: star === value, disabled }} {...webState({ checked: star === value }, 'radio')}
         >
-          <Text style={[s.star, star <= value && s.starFilled]}>{star <= value ? '★' : '☆'}</Text>
-        </TouchableOpacity>
+          <Star size={46} strokeWidth={2} color={star <= value ? brand.orange : brand.secondary} fill={star <= value ? brand.orange : 'transparent'} />
+        </Pressable>
       ))}
     </View>
   );
@@ -81,14 +82,14 @@ function TagChip({
   onPress: () => void;
 }) {
   return (
-    <TouchableOpacity
+    <Pressable
       accessibilityRole="button"
-      accessibilityState={{ selected: Boolean(selected) }}
-      style={[s.chip, selected && s.chipSelected]}
+      accessibilityState={{ selected: Boolean(selected) }} {...webState({ selected: Boolean(selected) })}
+      style={({ pressed }) => [choice.chip, selected && choice.on, pressed && choice.pressed]}
       onPress={onPress}
     >
-      <Text style={[s.chipText, selected && s.chipTextSelected]}>{label}</Text>
-    </TouchableOpacity>
+      <Text style={[choice.text, selected && choice.textOn]}>{label}</Text>
+    </Pressable>
   );
 }
 
@@ -206,7 +207,7 @@ export default function ReviewComposerScreen() {
 
     const validType = ['event', 'trip', 'place'].includes(entityType ?? '');
     if (!validType || !entityId) {
-      Alert.alert('Error', 'Invalid review target. Please go back and try again.');
+      Alert.alert('There was a problem', 'Invalid review target. Please go back and try again.');
       return;
     }
 
@@ -316,7 +317,7 @@ export default function ReviewComposerScreen() {
         } else if (code === 'review_not_eligible') {
           Alert.alert('Not eligible', entityType === 'trip' ? 'You can review a trip once it is over, if you are on it. A cancelled or archived trip cannot be reviewed.' : 'You need confirmed attendance to leave a review.');
         } else {
-          Alert.alert('Error', errorCopy(e, 'Could not submit review. Please try again.'));
+          Alert.alert('There was a problem', errorCopy(e, 'Could not submit review. Please try again.'));
         }
       }
     } finally {
@@ -338,14 +339,14 @@ export default function ReviewComposerScreen() {
       : 'Booking';
 
   // The bar stands clear of the clock and leads back, also while the review is read.
-  const header = <AppHeader variant="detail" title={isEditing ? 'Edit Your Review' : 'Leave a Review'} onBack={() => returnToPreviousScreen('/')} />;
+  const header = <View style={s.head}><AppHeader variant="detail" title={isEditing ? 'Edit Your Review' : 'Leave a Review'} onBack={() => returnToPreviousScreen('/')} /></View>;
 
   if (loading) {
     return (
       <View style={s.container}>
         {header}
         <View style={s.loadingContainer}>
-          <ActivityIndicator size="large" color="#11110F" />
+          <ActivityIndicator size="large" color={brand.ink} />
         </View>
       </View>
     );
@@ -357,8 +358,8 @@ export default function ReviewComposerScreen() {
     <KeyboardSafeView scrollViewProps={{ style: s.container, onScroll: navBarScrollHandler, scrollEventThrottle: 16 }} contentContainerStyle={s.content}>
 
       <View style={s.header}>
-        <Text style={s.subtitle} numberOfLines={2}>
-          {entityLabel}: {displayName}
+        <Text style={s.subject} numberOfLines={3} maxFontSizeMultiplier={maxTextScale.title}>
+          <Text style={s.subjectKind}>{entityLabel}: </Text>{displayName}
         </Text>
         {isEditing && (
           <Text style={s.editNote}>
@@ -371,26 +372,26 @@ export default function ReviewComposerScreen() {
       {hasDraft && (
         <View style={s.draftBanner}>
           <Text style={s.draftBannerText}>
-            Saved as draft — tap Submit to retry
+            Saved as draft. Tap Submit to retry.
           </Text>
         </View>
       )}
 
       {/* Star rating */}
       <View style={s.section}>
-        <Text style={s.label}>Overall Rating *</Text>
+        <Text style={field.label}>Overall Rating *</Text>
         <StarRating value={rating} onChange={setRating} disabled={saving} />
-        {rating > 0 && (
-          <Text style={s.ratingHint}>
+        {rating > 0 ? (
+          <Text style={s.ratingWord} maxFontSizeMultiplier={maxTextScale.tight} accessibilityLiveRegion="polite">
             {['', 'Poor', 'Fair', 'Good', 'Great', 'Excellent'][rating]}
           </Text>
-        )}
+        ) : null}
       </View>
 
       {/* Written review */}
       <View style={s.section}>
-        <Text style={s.label}>Your Review (optional)</Text>
-        <TextInput
+        <Text style={field.label}>Your Review (optional)</Text>
+        <FieldInput
           style={s.textArea}
           value={body}
           onChangeText={setBody}
@@ -398,8 +399,6 @@ export default function ReviewComposerScreen() {
           numberOfLines={5}
           maxLength={2000}
           placeholder="Share what made this experience memorable…" accessibilityLabel="Your Review (optional)"
-          placeholderTextColor="#9CA3AF"
-          textAlignVertical="top"
         />
         <Text style={s.charCount}>{body.length}/2000</Text>
       </View>
@@ -407,8 +406,8 @@ export default function ReviewComposerScreen() {
       {/* Tags (not shown for events) */}
       {entityType !== 'event' && (
         <View style={s.section}>
-          <Text style={s.label}>Tags (optional)</Text>
-          <View style={s.chipRow}>
+          <Text style={field.label}>Tags (optional)</Text>
+          <View style={choice.row}>
             {REVIEW_TAGS.map((tag) => (
               <TagChip
                 key={tag.value}
@@ -424,39 +423,35 @@ export default function ReviewComposerScreen() {
       {/* Photo attachments (not shown for events) */}
       {entityType !== 'event' && (
         <View style={s.section}>
-          <Text style={s.label}>Photos (optional, up to 3)</Text>
-          <Text style={s.photoNote}>Everyone who can read your review can see its photos.</Text>
+          <Text style={field.label}>Photos (optional, up to 3)</Text>
+          <Text style={field.hint}>Everyone who can read your review can see its photos.</Text>
           {mediaComposer.items.length > 0 && (
             <MediaAttachmentTray composer={mediaComposer} />
           )}
           {mediaComposer.canAddMore && (
-            <View style={s.photoPickerBtn}>
-              <MediaPickerButton composer={mediaComposer} />
-            </View>
+            <MediaPickerButton composer={mediaComposer} label="Add photo" />
           )}
         </View>
       )}
 
       {/* Anonymous toggle */}
       <View style={s.section}>
-        <Pressable accessibilityRole="switch" accessibilityLabel="Post anonymously" accessibilityHint={anonymous && entityType !== 'event' ? "Your name won't appear on the review or its photos. What a photo shows can still give you away." : "Your name won't appear on the review"} accessibilityState={{ checked: anonymous }} style={s.toggleRow} onPress={() => setAnonymous((v) => !v)}>
-          <View style={[s.toggle, anonymous && s.toggleOn]}>
-            <View style={[s.toggleThumb, anonymous && s.toggleThumbOn]} />
-          </View>
+        <Pressable accessibilityRole="switch" accessibilityLabel="Post anonymously" accessibilityHint={anonymous && entityType !== 'event' ? "Your name won't appear on the review or its photos. What a photo shows can still give you away." : "Your name won't appear on the review"} accessibilityState={{ checked: anonymous }} {...webState({ checked: anonymous }, 'switch')} style={({ pressed }) => [choice.tile, s.toggleRow, pressed && choice.pressed]} onPress={() => setAnonymous((v) => !v)}>
           <View style={{ flex: 1 }}>
             <Text style={s.toggleLabel}>Post anonymously</Text>
-            <Text style={s.toggleSub}>
+            <Text style={field.hint}>
               {anonymous && entityType !== 'event'
                 ? "Your name won't appear on the review or its photos. What a photo shows can still give you away."
                 : "Your name won't appear on the review"}
             </Text>
           </View>
+          <SwitchMark on={anonymous} />
         </Pressable>
       </View>
 
       {/* Submit */}
-      <TouchableOpacity
-        style={[s.submitBtn, (saving || rating === 0) && s.submitBtnDisabled]}
+      <Pressable
+        style={({ pressed }) => [sheet.main, rating === 0 && sheet.mainOff, pressed && choice.pressed]}
         onPress={submit}
         disabled={saving || rating === 0}
         accessibilityRole="button"
@@ -464,17 +459,17 @@ export default function ReviewComposerScreen() {
         accessibilityState={{ disabled: saving || rating === 0, busy: saving }}
       >
         {saving ? (
-          <ActivityIndicator color="#fff" />
+          <ActivityIndicator color={brand.ink} />
         ) : (
-          <Text style={s.submitBtnText}>
+          <Text style={[sheet.mainText, rating === 0 && sheet.mainTextOff]}>
             {isEditing ? 'Update Review' : 'Submit Review'}
           </Text>
         )}
-      </TouchableOpacity>
+      </Pressable>
 
-      <TouchableOpacity accessibilityRole="button" style={s.cancelBtn} onPress={() => returnToPreviousScreen('/')}>
-        <Text style={s.cancelBtnText}>Go back</Text>
-      </TouchableOpacity>
+      <Pressable accessibilityRole="button" style={({ pressed }) => [s.cancelBtn, pressed && choice.pressed]} onPress={() => returnToPreviousScreen('/')}>
+        <Text style={choice.text}>Go back</Text>
+      </Pressable>
 
       <NavBarFiller />
 
@@ -484,112 +479,35 @@ export default function ReviewComposerScreen() {
 }
 
 const s = StyleSheet.create({
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#FAF9F6',
-  },
+  loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: brand.paper },
 
-  container:    { flex: 1, backgroundColor: '#FAF9F6' },
-  content:      { padding: 20, paddingBottom: 48 },
+  container: { flex: 1, backgroundColor: brand.paper },
+  // On a wide screen the form keeps the width of a page.
+  /** On a wide screen the headline stands over the column it names, not in the far corner. */
+  head: { width: '100%', maxWidth: 720, alignSelf: 'center' },
+  content: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 20, paddingTop: space.md, paddingBottom: space.xxxl },
 
-  header:   { marginBottom: 16 },
-  subtitle: { fontSize: 14, color: '#6B7280' },
-  editNote: {
-    fontSize: 13,
-    color: '#1D4ED8',
-    backgroundColor: '#EFF6FF',
-    borderRadius: 8,
-    padding: 10,
-    marginTop: 10,
-    lineHeight: 18,
-  },
+  header: { marginBottom: space.xl, gap: space.md },
+  subject: { ...voice.section, fontSize: 29, lineHeight: 33, color: brand.ink },
+  subjectKind: { color: brand.secondary },
+  editNote: { ...field.hint, fontSize: 15, lineHeight: 21 },
 
-  draftBanner: {
-    backgroundColor: '#FEF3C7',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    marginBottom: 16,
-  },
-  draftBannerText: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: '#92400E',
-  },
+  draftBanner: { backgroundColor: brand.tint, borderRadius: 18, paddingHorizontal: space.lg, paddingVertical: 14, marginBottom: space.xl },
+  draftBannerText: { ...field.label, fontSize: 16, lineHeight: 21 },
 
-  section:  { marginBottom: 20 },
-  label:    { fontSize: 14, fontWeight: '600', color: '#374151', marginBottom: 8 },
+  section: { marginBottom: 30, gap: 10 },
 
-  stars:      { flexDirection: 'row', gap: 6 },
-  starBtn:    { padding: 4 },
-  star:       { fontSize: 36, color: '#6B6862' },
-  starFilled: { color: '#F59E0B' },
-  ratingHint: { fontSize: 13, color: '#6B7280', marginTop: 6 },
+  // Five equal fields for the thumb, from edge to edge of a phone, and no further than one hand reaches.
+  stars: { flexDirection: 'row', maxWidth: 380, marginHorizontal: -6 },
+  starBtn: { flex: 1, minHeight: 60, alignItems: 'center', justifyContent: 'center' },
+  starPressed: { transform: [{ scale: 0.92 }] },
+  ratingWord: { ...displayText(52), color: brand.ink },
 
-  textArea: {
-    borderWidth: 1,
-    borderColor: '#E8E5DE',
-    borderRadius: 10,
-    padding: 12,
-    fontSize: 14,
-    color: '#11110F',
-    minHeight: 120,
-    backgroundColor: '#fff',
-  },
-  charCount: { fontSize: 11, color: '#9CA3AF', textAlign: 'right', marginTop: 4 },
+  textArea: { minHeight: 156 },
+  charCount: { ...field.hint, fontSize: 13, textAlign: 'right', fontVariant: ['tabular-nums'] },
 
-  chipRow:          { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip:             {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: '#E8E5DE',
-    backgroundColor: '#fff',
-  },
-  chipSelected:     { borderColor: '#11110F', backgroundColor: '#11110F' },
-  chipText:         { fontSize: 13, color: '#374151' },
-  chipTextSelected: { color: '#fff', fontWeight: '600' },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  toggleLabel: { ...field.label, fontSize: 17, lineHeight: 22, marginBottom: 2 },
 
-  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  toggle:    {
-    width: 44,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: '#E8E5DE',
-    justifyContent: 'center',
-    padding: 2,
-  },
-  toggleOn:      { backgroundColor: '#11110F' },
-  toggleThumb:   {
-    width: icon.s20, height: icon.s20,
-    borderRadius: icon.s20 / 2,
-    backgroundColor: '#fff',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.15,
-    shadowRadius: 2,
-    elevation: 2,
-  },
-  toggleThumbOn:  { alignSelf: 'flex-end' },
-  toggleLabel:    { fontSize: 14, color: '#11110F', fontWeight: '600' },
-  toggleSub:      { fontSize: 12, color: '#6B7280', marginTop: 1 },
-
-  submitBtn:         {
-    backgroundColor: '#11110F',
-    borderRadius: 12,
-    paddingVertical: 15,
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  submitBtnDisabled: { opacity: 0.4 },
-  submitBtnText:     { color: '#FAF9F6', fontSize: 16, fontWeight: '700' },
-
-  cancelBtn:     { alignItems: 'center', paddingVertical: 10 },
-  cancelBtnText: { fontSize: 15, color: '#6B7280' },
-
-  photoPickerBtn: { marginTop: 8 },
-  photoNote: { fontSize: 13, color: '#6B7280', marginBottom: 8 },
+  cancelBtn: { alignItems: 'center', justifyContent: 'center', minHeight: 48, marginTop: space.sm },
 });

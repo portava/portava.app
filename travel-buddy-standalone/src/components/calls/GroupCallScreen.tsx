@@ -8,10 +8,10 @@ import {
   View, Text, StyleSheet, ActivityIndicator, FlatList,
 } from 'react-native';
 import { AboveSheets } from '../AboveSheets.tsx';
-import { CallAvatar } from './CallAvatar.tsx';
+import { CallAvatar } from './CallAvatar.tsx'; import { FrontStatusBar } from '../ui/FrontStatusBar.tsx';
 import type { CallPhase } from '../../context/CallContext.tsx';
 import type { CallParticipantDto } from '../../services/calls.ts';
-import { CallControls } from './CallControls.tsx';
+import { CallControls } from './CallControls.tsx'; import { CALL, call } from './callLook.ts';
 
 function fmtElapsed(sec: number): string {
   const m = Math.floor(sec / 60), s = sec % 60;
@@ -50,36 +50,36 @@ export function GroupCallScreen({
 
   return (
     <AboveSheets visible={visible} animationType="slide" onRequestClose={onMinimize}>
-      <View style={s.root}>
-        <View style={s.top}>
-          <Text style={s.title}>Crew Call</Text>
-          <Text style={s.count}>{count} {count === 1 ? 'person' : 'people'}</Text>
-          <View style={s.statusRow}>
+      <View style={call.root}><FrontStatusBar style="light" />
+        <View style={[call.column, s.top]}>
+          <Text style={call.room} accessibilityRole="header">Crew Call</Text>
+          <Text style={call.quiet}>{count} {count === 1 ? 'person' : 'people'}</Text>
+          <View style={call.statusRow}>
             {(phase === 'connecting' || phase === 'reconnecting') ? (
-              <ActivityIndicator size="small" color="#D1D5DB" />
+              <ActivityIndicator size="small" color={CALL.words} />
             ) : null}
-            <Text style={s.status}>{statusLine}</Text>
+            <Text style={call.status}>{statusLine}</Text>
           </View>
         </View>
 
         <FlatList
           data={participants}
           keyExtractor={(p) => p.userId}
-          style={s.list}
-          contentContainerStyle={s.listContent}
+          style={call.list}
+          contentContainerStyle={[call.column, call.listContent]}
           renderItem={({ item }) => {
             const isSpeaking = speaking.has(item.userId);
             return (
-              <View style={s.row} accessibilityLabel={`${participantLabel(item)}${isSpeaking ? ', speaking' : ''}`}>
-                <View style={[s.avatarWrap, isSpeaking && s.avatarSpeaking]}>
-                  <CallAvatar uri={item.avatarUrl} name={participantLabel(item)} size={46} initialsSize={16} />
+              <View style={call.person} accessibilityLabel={`${participantLabel(item)}${isSpeaking ? ', speaking' : ''}`}>
+                <View style={[call.ring, isSpeaking && call.ringOn]}>
+                  <CallAvatar uri={item.avatarUrl} name={participantLabel(item)} size={52} initialsSize={18} />
                 </View>
-                <Text style={s.rowName} numberOfLines={1}>{participantLabel(item)}</Text>
-                {isSpeaking ? <Text style={s.speakingTag}>Speaking</Text> : null}
+                <Text style={call.personName} numberOfLines={1}>{participantLabel(item)}</Text>
+                {isSpeaking ? <Text style={call.speaking}>Speaking</Text> : null}
               </View>
             );
           }}
-          ListEmptyComponent={<Text style={s.empty}>Connecting to the room…</Text>}
+          ListEmptyComponent={<Text style={call.empty}>Connecting to the room…</Text>}
         />
 
         <CallControls
@@ -100,21 +100,5 @@ export function GroupCallScreen({
 }
 
 const s = StyleSheet.create({
-  root: {
-    flex: 1, backgroundColor: '#101828',
-    justifyContent: 'space-between', paddingTop: 84, paddingBottom: 46,
-  },
-  top: { alignItems: 'center', gap: 4 },
-  title: { fontSize: 24, fontWeight: '800', color: '#fff' },
-  count: { fontSize: 14.5, color: '#9CA3AF', fontWeight: '600' },
-  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 24 },
-  status: { fontSize: 15, color: '#D1D5DB', fontVariant: ['tabular-nums'] },
-  list: { flex: 1, marginTop: 18 },
-  listContent: { paddingHorizontal: 24, gap: 14 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  avatarWrap: { borderRadius: 27, borderWidth: 2, borderColor: 'transparent', padding: 2 },
-  avatarSpeaking: { borderColor: '#34D399' },
-  rowName: { flex: 1, fontSize: 16, fontWeight: '600', color: '#F3F4F6' },
-  speakingTag: { fontSize: 12, fontWeight: '700', color: '#34D399' },
-  empty: { textAlign: 'center', color: '#6B7280', fontSize: 14, marginTop: 30 },
+  top: { gap: 4, paddingHorizontal: 24 },
 });

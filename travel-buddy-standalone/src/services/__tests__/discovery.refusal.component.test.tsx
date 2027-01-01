@@ -50,6 +50,7 @@ import {
   getCommunityPlaces,
   searchUnified,
   getSearchSuggestions,
+  getSearchHistory,
   _resetDiscoveryClientCache,
 } from '../discovery.ts';
 
@@ -556,6 +557,29 @@ describe('the remaining Discovery collection routes', () => {
     const empty = await getSearchSuggestions('kopitiam');
     if (!empty.ok) throw new Error('unreachable');
     expect(empty.refusal).toBeUndefined();
+  });
+
+  it('getSearchSuggestions tells a read that failed on the way like a refused one, and a superseded one not at all', async () => {
+    const unread = { ok: true, groups: [], refusal: { coverage: 'nothing', route: 'GET /discovery/suggest' } };
+    nextResponse = { status: 503, body: {} };
+    expect(await getSearchSuggestions('kopitiam')).toMatchObject(unread);
+    global.fetch = jest.fn(() => Promise.reject(new TypeError('Failed to fetch'))) as unknown as typeof fetch;
+    expect(await getSearchSuggestions('kopitiam')).toMatchObject(unread);
+    global.fetch = jest.fn(() => Promise.reject(Object.assign(new Error('x'), { name: 'AbortError' }))) as unknown as typeof fetch;
+    expect(await getSearchSuggestions('kopitiam')).toMatchObject({ ok: false, aborted: true });
+    mockFreshToken.mockResolvedValueOnce(null);
+    expect(await getSearchSuggestions('kopitiam')).toMatchObject(unread);
+  });
+
+  it('getSearchHistory says null when it could not be read, and an empty list only when there is none', async () => {
+    nextResponse = { status: 200, body: { history: [] } };
+    expect(await getSearchHistory()).toEqual([]);
+    nextResponse = { status: 500, body: { error: 'db_error' } };
+    expect(await getSearchHistory()).toBeNull();
+    nextResponse = { status: 200, body: {} };
+    expect(await getSearchHistory()).toBeNull();
+    global.fetch = jest.fn(() => Promise.reject(new TypeError('Failed to fetch'))) as unknown as typeof fetch;
+    expect(await getSearchHistory()).toBeNull();
   });
 });
 

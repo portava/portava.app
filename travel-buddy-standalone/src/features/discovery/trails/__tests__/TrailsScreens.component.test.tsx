@@ -10,6 +10,9 @@ import { TrailsBrowser } from '../TrailsBrowser.tsx';
 import { TrailDetailView } from '../TrailDetailView.tsx';
 import { TrailCreateForm } from '../TrailCreateForm.tsx';
 
+// The library's own stand-in, with every other export kept.
+jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
+
 const T = { id: 't1', slug: 's', title: 'Bangkok After Dark', description: 'Night markets and rooftops', destination: 'bangkok', parentTrailId: null, lifecycle: 'active', createdAt: '2026-09-01T00:00:00Z' };
 const ok = <D,>(data: D) => ({ state: 'ok' as const, data });
 const noneMine = jest.fn().mockResolvedValue({ state: 'ok', data: [] });

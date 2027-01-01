@@ -147,7 +147,7 @@ describe('COMP-F14 daily brief actions', () => {
     serve((_, method) => method === 'GET' ? GET_OK() : {status: 200, body: {ok: true, tripId, actionId}});
     const view = await render(<DailyBriefCard tripId={TRIP} onQuickAction={handle} />);
     await fireEvent.press(await view.findByTestId('daily-brief-action-view_plan'));
-    expect((await view.findByTestId('daily-brief-note')).props.children).toMatch(/try again/);
+    expect((await view.findByTestId('daily-brief-note')).props.children).toMatch(/Try again\.$/);
     expect(handle).not.toHaveBeenCalled();
     expect(router.push).not.toHaveBeenCalled();
   });
@@ -272,7 +272,7 @@ it('explicit loss of membership on refresh retires prior suggestions and actions
   serve((url,method)=>method==='GET'?GET_OK(brief({isStale:true})):{status:200,body:{access:'access_denied',brief:null}});
   const ui=await render(<DailyBriefCard tripId={TRIP}/>);
   expect(await ui.findByText('Old Town walk')).toBeTruthy();
-  await fireEvent.press(ui.getByText('May be outdated — tap to refresh'));
+  await fireEvent.press(ui.getByText('May be outdated. Tap to refresh'));
   await waitFor(()=>expect(calls.some(x=>x.method==='POST'&&x.url.includes('/refresh'))).toBe(true));
   expect({priorSuggestion:!!ui.queryByText('Old Town walk'),priorAction:!!ui.queryByTestId('daily-brief-action-view_plan')})
     .toEqual({priorSuggestion:false,priorAction:false});
@@ -599,7 +599,7 @@ describe('access', () => {
     serve((_url, method) => (method === 'GET' ? GET_OK() : { status: 503, body: { error: 'degraded_unavailable' } }));
     const ui = await render(<DailyBriefCard tripId={TRIP} />);
     await fireEvent.press(await ui.findByTestId('daily-brief-action-view_plan'));
-    expect((await ui.findByTestId('daily-brief-note')).props.children).toMatch(/try again/);
+    expect((await ui.findByTestId('daily-brief-note')).props.children).toMatch(/Try again\.$/);
     expect(ui.getByText('Old Town walk')).toBeTruthy();
   });
 

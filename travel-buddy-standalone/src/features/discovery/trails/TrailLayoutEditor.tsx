@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native'; import { ArrowDown, ArrowUp, ListOrdered, MapPin, Plus, Search, X, type LucideIcon } from 'lucide-react-native';
 import { uuid } from 'expo-modules-core';
 import { z } from 'zod';
 import { useInputAccountEpoch } from '../../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
-import { ds } from '../shared/discoveryStyles.ts';
+import { brand, corner, voice } from '../../../theme/brand.ts'; import { FieldInput } from '../../../components/ui/formKit.tsx'; import { PhotoButton, PillButton } from '../../../components/place/PhotoPage.tsx';
 
 const stop = z.object({ id: z.string().uuid(), name: z.string() });
 const layout = z.object({
@@ -16,10 +16,8 @@ const layout = z.object({
 type Layout = z.infer<typeof layout>;
 type Stop = z.infer<typeof stop>;
 
-function Action({ label, run, disabled = false }: { label: string; run: () => void; disabled?: boolean }) {
-  return <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={run} style={ds.ghost}>
-    <Text style={ds.ghostText}>{label}</Text>
-  </Pressable>;
+function Action({ label, run, disabled = false, icon, tone }: { label: string; run: () => void; disabled?: boolean; icon?: LucideIcon; tone?: 'soft' | 'ink' | 'main' | 'paper' }) {
+  return <PillButton label={label} onPress={run} disabled={disabled} icon={icon} tone={tone} />;
 }
 
 const foundStops = z.object({ stops: z.array(stop.extend({ city: z.string().nullable() })).max(20) });
@@ -48,13 +46,15 @@ function StopSearch({ path, owner, choose, close }: {
       if (isCurrent()) setMessage('Could not read the public places. Try again.');
     }
   }
-  return <View>
-    <TextInput style={ds.input} accessibilityLabel="Public place name" placeholder="Public place name" maxLength={100} value={query}
+  return <View style={s.search}>
+    <FieldInput style={s.onSoft} accessibilityLabel="Public place name" placeholder="Public place name" maxLength={100} value={query}
       onChangeText={value => { generation.current++; setHits([]); setMessage(''); setQuery(value); }}/>
-    <Action label="Find public places" disabled={query.trim().length < 2} run={() => void search()}/>
-    {!!message && <Text accessibilityLiveRegion="polite" style={ds.detail}>{message}</Text>}
-    {hits.map(hit => <Action key={hit.id} label={hit.city ? hit.name + ', ' + hit.city : hit.name} run={() => choose(hit)}/>)}
-    <Action label="Cancel place search" run={close}/>
+    <View style={s.actions}>
+      <Action label="Find public places" icon={Search} tone="ink" disabled={query.trim().length < 2} run={() => void search()}/>
+      <Action label="Cancel place search" tone="paper" run={close}/>
+    </View>
+    {!!message && <Text accessibilityLiveRegion="polite" style={s.quiet}>{message}</Text>}
+    {hits.length > 0 && <View style={s.hits}>{hits.map(hit => <Action key={hit.id} icon={MapPin} tone="paper" label={hit.city ? hit.name + ', ' + hit.city : hit.name} run={() => choose(hit)}/>)}</View>}
   </View>;
 }
 
@@ -130,32 +130,48 @@ function Editor({ trailId, onPublished }: { trailId: string; onPublished: () => 
       return next;
     });
   }
-  if (!head) return notice ? <View><Text accessibilityLiveRegion="polite">{notice}</Text>
+  if (!head) return notice ? <View style={s.closed}><Text style={s.words} accessibilityLiveRegion="polite">{notice}</Text>
     {!working.current && <Action label="Reload Trail itinerary" run={() => setRefresh(value => value + 1)}/>}
   </View> : null;
-  return <View>
-    {!!notice && <Text style={ds.detail} accessibilityLiveRegion="polite">{notice}</Text>}
-    {draft === null ? <Action label="Edit Trail stops" run={() => { setDraft(head.editable_stops ?? []); setNotice(''); }}/> : <>
-      <Text style={ds.title}>Trail stops in visit order</Text>
-      {!!head.layout && head.editable_stops === null && <Text style={ds.detail}>The previous itinerary needs a new selection of public places.</Text>}
-      {draft.map((s, i) => <View key={i + '/' + s.id}>
-        <Text style={ds.body}>{i + 1}. {s.name}</Text>
-        <View style={ds.chips}>
-          {i > 0 && <Action label={'Move stop ' + (i + 1) + ' earlier'} run={() => move(i, -1)}/>}
-          {i + 1 < draft.length && <Action label={'Move stop ' + (i + 1) + ' later'} run={() => move(i, 1)}/>}
-          <Action label={'Remove stop ' + (i + 1)} run={() => setDraft(old => old?.filter((_, n) => n !== i) ?? null)}/>
-        </View>
-      </View>)}
-      {draft.length < 16 && <Action label="Add a public place" run={() => setPicking(true)}/>}
-      <Action label="Publish Trail stops" disabled={draft.length < 2} run={() => void publish()}/>
-      <Action label="Discard edits" run={() => { setPicking(false); setDraft(null); setNotice(''); }}/>
-      {picking && owner.current && <StopSearch path={path} owner={owner.current} close={() => setPicking(false)}
-        choose={place => {
-          if (!owner.current?.isCurrent()) return;
-          setPicking(false);
-          setDraft(old => old && old.length < 16 ? [...old, place] : old);
-          setNotice('');
-        }}/>}
-    </>}
+  if (draft === null) return <View style={s.closed}>
+    {!!notice && <Text style={s.words} accessibilityLiveRegion="polite">{notice}</Text>}
+    <Action label="Edit Trail stops" icon={ListOrdered} run={() => { setDraft(head.editable_stops ?? []); setNotice(''); }}/>
+  </View>;
+  return <View style={s.open}>
+    {!!notice && <Text style={s.words} accessibilityLiveRegion="polite">{notice}</Text>}
+    <Text accessibilityRole="header" style={s.title}>Trail stops in visit order</Text>
+    {!!head.layout && head.editable_stops === null && <Text style={s.quiet}>The previous itinerary needs a new selection of public places.</Text>}
+    {draft.map((stop, i) => <View key={i + '/' + stop.id} style={s.stop}>
+      <Text style={s.name}>{i + 1}. {stop.name}</Text>
+      {i > 0 && <PhotoButton icon={ArrowUp} label={'Move stop ' + (i + 1) + ' earlier'} onPress={() => move(i, -1)}/>}
+      {i + 1 < draft.length && <PhotoButton icon={ArrowDown} label={'Move stop ' + (i + 1) + ' later'} onPress={() => move(i, 1)}/>}
+      <PhotoButton icon={X} label={'Remove stop ' + (i + 1)} onPress={() => setDraft(old => old?.filter((_, n) => n !== i) ?? null)}/>
+    </View>)}
+    {picking && owner.current ? <StopSearch path={path} owner={owner.current} close={() => setPicking(false)}
+      choose={place => {
+        if (!owner.current?.isCurrent()) return;
+        setPicking(false);
+        setDraft(old => old && old.length < 16 ? [...old, place] : old);
+        setNotice('');
+      }}/> : null}
+    <View style={s.actions}>
+      {draft.length < 16 && <Action label="Add a public place" icon={Plus} tone="paper" run={() => setPicking(true)}/>}
+      <Action label="Publish Trail stops" tone="ink" disabled={draft.length < 2} run={() => void publish()}/>
+      <Action label="Discard edits" tone="paper" run={() => { setPicking(false); setDraft(null); setNotice(''); }}/>
+    </View>
   </View>;
 }
+
+const s = StyleSheet.create({
+  closed: { alignItems: 'flex-start', gap: 12, marginTop: 24 },
+  open: { gap: 14, marginTop: 26, borderRadius: corner.card, padding: 18, backgroundColor: brand.soft },
+  title: { ...voice.card, color: brand.ink },
+  words: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.25, color: brand.ink },
+  quiet: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary },
+  stop: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  name: { flex: 1, minWidth: 0, fontSize: 18, lineHeight: 23, fontWeight: '700', letterSpacing: -0.4, color: brand.ink, fontVariant: ['tabular-nums'] },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  search: { gap: 12 },
+  onSoft: { backgroundColor: brand.paper },
+  hits: { alignItems: 'flex-start', gap: 8 },
+});

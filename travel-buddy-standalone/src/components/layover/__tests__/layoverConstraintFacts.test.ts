@@ -168,7 +168,7 @@ test('the plan meter has ONE green answer, and a plan the gate holds back says w
 
   const over = describePlanFit(planFit({ fit: 'over', overflowMin: 30 }), TWO, fmt);
   assert.equal(over.tone, 'over');
-  assert.match(over.text, /Over by 30m — trim a stop/);
+  assert.match(over.text, /Over by 30m\. Trim a stop/);
 
   const unknown = describePlanFit(planFit({ fit: 'unknown', unstatedTravelStops: 1, neededMinIsLowerBound: true }), CITY, fmt);
   assert.equal(unknown.tone, 'unknown');

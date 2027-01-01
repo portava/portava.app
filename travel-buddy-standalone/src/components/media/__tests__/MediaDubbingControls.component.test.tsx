@@ -1,5 +1,6 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { MediaDubbingControls } from '../MediaDubbingControls.tsx';
 import * as service from '../../../services/media/dubbing.ts';
 
@@ -165,4 +166,18 @@ it('reports failed persistence without checking the preference or implying conse
   expect(screen.getByLabelText(label).props.accessibilityState.checked).toBe(false);
   expect(service.requestDubbing).not.toHaveBeenCalled();
   expect(input.playback.selectDubbed).not.toHaveBeenCalled();
+});
+
+it('the chosen language can be read on its own ground, and it can be seen which sound plays', async () => {
+  const input = props();
+  const mounted = await render(<MediaDubbingControls {...input} />);
+  const look = (name: string) => {
+    const button = screen.getByLabelText(name);
+    return { ground: StyleSheet.flatten(button.props.style).backgroundColor, words: StyleSheet.flatten(within(button).getByText(/./).props.style).color };
+  };
+  expect(look('French').words).not.toBe(look('French').ground);
+  expect(look('French')).not.toEqual(look('English'));
+  expect(look('Original audio')).toEqual(look('French'));
+  await mounted.rerender(<MediaDubbingControls {...input} playback={{ ...input.playback, status: 'ready', language: 'fr' }} />);
+  expect(look('Play AI audio')).toEqual(look('French'));
 });

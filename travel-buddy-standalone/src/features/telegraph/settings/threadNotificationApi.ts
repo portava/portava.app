@@ -11,7 +11,9 @@
  * here, and the sheet says so.
  */
 import { isSupabaseConfigured } from '../../../lib/supabase.ts';
+import { answeredRequest } from '../../../services/answeredRequest.ts';
 import { freshToken } from '../../../services/apiToken.ts';
+import { requestNotSent } from '../../../services/ownedApiRequest.ts';
 
 export type ThreadNotificationLevel = 'ALL' | 'MENTIONS' | 'IMPORTANT' | 'MUTED';
 
@@ -36,23 +38,22 @@ function apiBase(): string {
 
 async function call(path: string, init?: RequestInit): Promise<PolicyResult> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, error: 'unconfigured' };
-  const token = await freshToken();
-  if (!token) return { ok: false, error: 'unauthenticated' };
+  let signedOut = false;
   try {
-    const res = await fetch(`${apiBase()}${path}`, {
-      ...init,
-      headers: {
-        ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
-        Authorization: `Bearer ${token}`,
-      },
-    });
+    const res = await answeredRequest(async () => {
+      const token = await freshToken();
+      if (!token) { signedOut = true; throw new Error('Nobody is signed in.'); }
+      return token;
+    }, `${apiBase()}${path}`, init);
     const body = await res.json().catch(() => ({}) as Record<string, unknown>);
     if (!res.ok) {
       return { ok: false, error: String(body?.error ?? res.status), message: typeof body?.message === 'string' ? body.message : undefined };
     }
     return { ok: true, data: body as ThreadNotificationPolicy };
   } catch (e) {
-    return { ok: false, error: 'network', message: e instanceof Error ? e.message : undefined };
+    if (signedOut) return { ok: false, error: 'unauthenticated' };
+    // What never left the phone changed nothing: the page says so in its own words. Anything else is a missing answer.
+    return { ok: false, error: 'network', message: requestNotSent(e) ? undefined : 'Network request failed' };
   }
 }
 
@@ -75,7 +76,7 @@ export function setThreadNotificationPolicy(
 export const LEVEL_COPY: Record<ThreadNotificationLevel, { label: string; sub: string }> = {
   ALL: { label: 'All activity', sub: 'Mentions, plan changes, calls and messages.' },
   MENTIONS: { label: 'Mentions only', sub: 'Only when someone @mentions you.' },
-  IMPORTANT: { label: 'Important only', sub: 'Mentions, plan changes, coordination and calls — not ordinary messages.' },
+  IMPORTANT: { label: 'Important only', sub: 'Mentions, plan changes, coordination and calls, not ordinary messages.' },
   MUTED: { label: 'Muted', sub: 'Nothing from this conversation.' },
 };
 

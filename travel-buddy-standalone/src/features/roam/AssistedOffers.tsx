@@ -4,6 +4,9 @@ import { useMediaSurfaceActivity } from "../../hooks/useMediaSurfaceActivity.ts"
 import { VenueChoice } from "./PublicHosting.tsx"; import { errorCopy } from "../../lib/errorCopy.ts";
 import React, { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
+import { Clock, RefreshCw, SlidersHorizontal, Ticket } from "lucide-react-native";
+import { OutingTicket, RoamNotice, RoamSwitch, places, roam } from "./roamLook.tsx"; import { releaseLabel, releaseResult } from "./assistedWords.ts"; import { datedOutingName } from "./outingNames.ts";
+import { brand } from "../../theme/brand.ts";
 import { uuid } from "expo-modules-core";
 import { MinutesInput, WhenInput } from "../trips/shared/PlainInputs.tsx";
 import {
@@ -26,7 +29,7 @@ function useAction() {
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState("");
   const { isCurrent } = useMediaSurfaceActivity(() => setMessage(""));
-  async function run(work: () => Promise<string | void>, pending = "") {
+  async function run(work: () => Promise<string | void>, pending = "", lost = "We could not confirm this. Open the offers again to see how they stand.") {
     if (lock.current || !isCurrent()) return;
     lock.current = true;
     setBusy(true);
@@ -36,7 +39,7 @@ function useAction() {
       if (isCurrent()) setMessage(answer || "");
     } catch (err) {
       if (isCurrent()) setMessage(
-        errorCopy(err, "Refresh to check this offer."),
+        errorCopy(err, lost),
       );
     } finally {
       lock.current = false;
@@ -45,7 +48,7 @@ function useAction() {
   }
   return { run, busy, message };
 }
-const label = (lane: AssistanceLane) =>
+const UNREAD = "The offers could not be loaded. Please try again."; const label = (lane: AssistanceLane) =>
   lane === "early" ? "early backup" : "last-call offers";
 export function AssistancePanel() {
   const scope = usePrivateSurfaceKey();
@@ -74,18 +77,20 @@ function ViewerOffers() {
     setDenials(history.denials);
   }
   return (
-    <View>
+    <View style={{ gap: 12 }}>
       <Button
+        icon={Ticket}
         label="Review backup and last-call offers"
         disabled={busy}
-        run={() => void run(refresh)}
+        run={() => void run(refresh, "", UNREAD)}
       />
       {prefs && (
         <>
           {(["early", "last"] as const).map((lane) => (
-            <Button
+            <RoamSwitch
               key={lane}
-              label={`${prefs[lane] ? "Turn off" : "Opt in to"} ${label(lane)}`}
+              on={prefs[lane]}
+              label={`Opt in to ${label(lane)}`}
               disabled={busy}
               run={() =>
                 void run(async () => {
@@ -100,7 +105,7 @@ function ViewerOffers() {
             />
           ))}
           {!denials.length && (
-            <Text>No ended outing has a capacity denial for your party.</Text>
+            <Text style={[roam.text, roam.words]}>No past outing had too few places for your party.</Text>
           )}
           {denials.length > 0 && (
             <VenueChoice
@@ -123,16 +128,17 @@ function ViewerOffers() {
             />
           )}
           {denials.map((d) => (
-            <View key={d.denial}>
-              <Text>
-                {d.meeting} · capacity denial for {d.party}
+            <View key={d.denial} style={roam.panel}>
+              <Text style={roam.title}>
+                {d.meeting} · too few places for {d.party}
               </Text>
               {(["early", "last"] as const)
                 .filter((l) => prefs[l])
                 .map((lane) => (
                   <Button
                     key={lane}
-                    label={`Check ${label(lane)} for ${d.party}`}
+                    tone="paper"
+                    label={`Check ${label(lane)} for ${d.party}`} spoken={d.meeting}
                     disabled={busy}
                     run={() =>
                       void run(async () => {
@@ -151,7 +157,7 @@ function ViewerOffers() {
                         if (stamp !== generation.current) return;
                         setCards(result.cards);
                         if (!result.cards.length)
-                          return "No eligible offer for this party and venue.";
+                          return "There is no offer for your party at this venue right now.";
                       })
                     }
                   />
@@ -161,13 +167,17 @@ function ViewerOffers() {
         </>
       )}
       {cards.map((c) => (
-        <View key={c.token}>
-          <Text>
-            {c.meeting} · party of {c.party} · offer ends{" "}
-            {dayTime(c.expires)}
-          </Text>
+        <OutingTicket
+          key={c.token}
+          paper="ahead"
+          over="Meet at"
+          title={c.meeting}
+          facts={[{ icon: Clock, strong: true, text: `Party of ${c.party}, offer ends ${dayTime(c.expires)}` }]}
+        >
           <DeadlineButton
-            label={`Apply for ${c.party} places`}
+            tone="main"
+            closedStyle={{ color: brand.paper }}
+            label={`Apply for ${places(c.party)}`} spoken={`${c.meeting}, offer ends ${dayTime(c.expires)}`}
             closedLabel="Offer expired"
             until={Date.parse(c.expires)}
             busy={busy}
@@ -176,17 +186,18 @@ function ViewerOffers() {
                 setCards([]);
                 file({ token: c.token, party: c.party });
                 return offerApplication("file", c.token, c.party);
-              }, "Submitting application…")
+              }, "Sending your application…")
             }
           />
-        </View>
+        </OutingTicket>
       ))}
       {filed && <Button
+        icon={RefreshCw}
         label="Check application status"
         disabled={busy}
         run={() => void run(() => offerApplication("status", filed.token, filed.party, () => over(filed)), "Checking application status…")}
       />}
-      {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
+      {!!message && <RoamNotice><Text style={roam.strong} accessibilityLiveRegion="polite">{message}</Text></RoamNotice>}
     </View>
   );
 }
@@ -206,11 +217,11 @@ const emptyWindow = {
 const fields = {
   opens: "Applications open",
   closes: "Applications close",
-  releaseAt: "Earliest host release",
-  releaseUntil: "Host release window closes",
-  cutoff: "Check-in cutoff",
-  publicClose: "Final public request cutoff",
-  marginUntil: "Protect the walk-up seat until",
+  releaseAt: "You can approve applications from",
+  releaseUntil: "You can approve applications until",
+  cutoff: "Check-in ends",
+  publicClose: "Last moment for public requests",
+  marginUntil: "Keep the walk-up place free until",
   pendingSeconds: "Minutes an application may wait",
   delaySeconds: "Minutes to wait before an application can be approved",
   entrySeconds: "Minutes a guest needs to arrive",
@@ -227,7 +238,7 @@ export function HostAssistance({ row }: { row: RoamOuting }) {
     } | null>(null),
     [accepted, setAccepted] = useState<string[]>([]);
   const intent = useRef({ fingerprint: "", id: "" });
-  const scope = { outing: row.id, checkpoint: row.checkpoint };
+  const scope = { outing: row.id, checkpoint: row.checkpoint }, name = datedOutingName(row); // a host can have several on one page
   async function refresh() {
     setBatch(null);
     setAccepted([]);
@@ -258,14 +269,15 @@ export function HostAssistance({ row }: { row: RoamOuting }) {
     await assistance({ ...body, id: intent.current.id });
     setLane(null);
     await refresh();
-    return "Host window saved.";
+    return "The times are saved.";
   }
   return (
-    <View>
+    <View style={{ gap: 12 }}>
       <Button
-        label="Manage assisted admission windows"
+        icon={SlidersHorizontal}
+        label="Manage backup and last-call offers" spoken={name}
         disabled={busy}
-        run={() => void run(refresh)}
+        run={() => void run(refresh, "", UNREAD)}
       />
       {grants && (
         <>
@@ -274,7 +286,7 @@ export function HostAssistance({ row }: { row: RoamOuting }) {
             .map((l) => (
               <Button
                 key={l}
-                label={`Set ${label(l)} window`}
+                label={`Set the times for ${label(l)}`} spoken={name}
                 disabled={busy}
                 run={() => {
                   setLane(l);
@@ -299,21 +311,23 @@ export function HostAssistance({ row }: { row: RoamOuting }) {
                 />
               ))}
               <Button
-                label="Confirm host window"
+                tone="ink"
+                label="Save these times" spoken={name}
                 disabled={busy || Object.values(form).some((v) => !v.trim())}
                 run={() => void run(save)}
               />
             </>
           )}
           {grants.map((g) => (
-            <View key={g.id}>
-              <Text>
-                {label(g.lane)} · host release{" "}
-                {dayTime(g.releaseAt)} · cutoff{" "}
-                {dayTime(g.cutoff)}
+            <View key={g.id} style={roam.panel}>
+              <Text style={roam.strong}>
+                {g.lane === "early" ? "Early backup" : "Last-call offers"}:{" "}
+                {g.released ? "you have answered the parties that applied" : `you can approve applications from ${dayTime(g.releaseAt)}`}.{" "}
+                Check-in ends {dayTime(g.cutoff)}.
               </Text>
               <Button
-                label={`Revoke ${label(g.lane)} window`}
+                tone="paper"
+                label={`Stop ${label(g.lane)}`} spoken={name}
                 disabled={busy}
                 run={() =>
                   void run(async () => {
@@ -328,7 +342,8 @@ export function HostAssistance({ row }: { row: RoamOuting }) {
               />
               {g.lane === "early" && !g.released && (
                 <Button
-                  label="Review filed backup parties"
+                  tone="paper"
+                  label="See the parties that applied" spoken={name}
                   disabled={busy}
                   run={() =>
                     void run(async () => {
@@ -354,15 +369,16 @@ export function HostAssistance({ row }: { row: RoamOuting }) {
       )}
       {batch && (
         <>
-          <Text>
-            Select every party to approve. The release declines unselected
-            filings.
+          <Text style={roam.strong}>
+            {batch.tickets.length ? "Choose every party you want to approve. All others are declined with the same press." : "No party is waiting for an answer."}
           </Text>
-          {batch.tickets.map((q) => (
+          {batch.tickets.map((q, i) => (
             <Button
               key={q.token}
+              tone={accepted.includes(q.token) ? "ink" : "soft"}
+              wide
               disabled={busy}
-              label={`${accepted.includes(q.token) ? "Remove" : "Select"} party of ${q.party} · ${q.token.slice(0, 8)}`}
+              label={`${accepted.includes(q.token) ? "Remove" : "Select"} party ${i + 1} · ${q.party} ${q.party === 1 ? "guest" : "guests"}`} spoken={name}
               run={() =>
                 setAccepted((a) =>
                   a.includes(q.token)
@@ -372,9 +388,10 @@ export function HostAssistance({ row }: { row: RoamOuting }) {
               }
             />
           ))}
-          <Button
-            label={`Confirm release with ${accepted.length} selected`}
-            disabled={busy || batch.tickets.length === 0}
+          {batch.tickets.length > 0 && <Button
+            tone="main"
+            label={releaseLabel(accepted.length, batch.tickets.length)} spoken={name}
+            disabled={busy}
             run={() =>
               void run(async () => {
                 const r = await assistance<{ release: { outcome: string }[] }>({
@@ -385,13 +402,13 @@ export function HostAssistance({ row }: { row: RoamOuting }) {
                   reviewed: batch.tickets.map((q) => q.token),
                 });
                 await refresh();
-                return r.release.map((x) => x.outcome).join(", ");
+                return releaseResult(r.release.map((x) => x.outcome));
               })
             }
-          />
+          />}
         </>
       )}
-      {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
+      {!!message && <RoamNotice><Text style={roam.strong} accessibilityLiveRegion="polite">{message}</Text></RoamNotice>}
     </View>
   );
 }

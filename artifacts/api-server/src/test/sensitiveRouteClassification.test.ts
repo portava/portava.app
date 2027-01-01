@@ -325,7 +325,11 @@ const ORDINARY: ReadonlyArray<readonly [reason: string, routes: readonly string[
     "POST /shared-moments/:id/requests/:userId/respond",
     "POST /trips/:tripId/join-requests/:requestId/approve",
   ]],
+  ["The print image uses the public preview's visibility and presence checks, with no signed-in viewer", [
+    "GET /users/:username/stamps/:stampId/print.png",
+  ]],
   ["A public page outside /api; there is no sign-in", [
+    "GET (site) /open-rumazi.js",
     "GET (site) /.well-known/apple-app-site-association",
     "GET (site) /.well-known/assetlinks.json",
     "GET (site) /buddy/:id",

@@ -1,12 +1,12 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {StyleSheet,Text,TextInput,View} from 'react-native';
+import {StyleSheet,Text,View} from 'react-native';
 import {z} from 'zod';
 import {captureMessagingOwnerRequest} from '../../services/messagingOwnerRequest.ts';
 import {fetchOwnedApi} from '../../services/ownedApiRequest.ts';
 import type {TripReservation} from '../../services/tripIntel.ts';
 import {usePrivateSurfaceKey} from '../../hooks/usePrivateSurfaceKey.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
-import { SmallButton } from '../ui/SmallButton.tsx';
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { PlanButton, PlanField } from '../../features/trips/planning/planKit.tsx';
 
 const place=z.object({id:z.string().uuid(),name:z.string(),city:z.string().nullable()});
 const details=z.object({version:z.number().int().nonnegative(),mode:z.enum(['lodging','timed']).nullable(),places:z.array(place)});
@@ -39,27 +39,29 @@ function Review({trip,reservation}:Props) {
     finally {if(owner.isCurrent())setBusy(false);}
   }
   return <View style={s.block}>
-    {!value && <SmallButton label="Review this reservation for Compass" disabled={busy} onPress={()=>void read()}/>}
+    {!value && <PlanButton label="Review this reservation for Compass" disabled={busy} onPress={()=>void read()}/>}
     {!!message && <Text style={s.text} accessibilityLiveRegion="polite">{message}</Text>}
     {value && <>
       <Text style={s.text}>{value.mode==='timed'?'Time and locations reviewed.':value.mode==='lodging'?'Lodging only.':'Choose how this reservation affects your schedule.'}</Text>
-      <TextInput style={s.input} placeholder="Search a place" placeholderTextColor={color.mute} accessibilityLabel="Search reservation locations" value={search} onChangeText={setSearch}/>
-      <SmallButton label="Find places" disabled={busy || search.trim().length<2} onPress={()=>void read(search)}/>
-      {value.places.map(p=><View key={p.id} style={s.place}><Text style={s.text}>{[p.name,p.city].filter(Boolean).join(' · ')}</Text>
-        <SmallButton label={'Start at '+p.name} onPress={()=>setFrom(p)}/><SmallButton label={'End at '+p.name} onPress={()=>setTo(p)}/></View>)}
-      <Text style={s.text}>{from?.name??'Choose a start'} → {to?.name??'Choose an end'}</Text>
-      <SmallButton label="Use these locations and the reservation times" disabled={busy || !from || !to || !reservation.startsAt || !reservation.endsAt}
+      <PlanField style={s.input} placeholder="Search a place" accessibilityLabel="Search reservation locations" value={search} onChangeText={setSearch}/>
+      <PlanButton label="Find places" disabled={busy || search.trim().length<2} onPress={()=>void read(search)}/>
+      {value.places.map(p=><View key={p.id} style={s.place}><Text style={s.name}>{[p.name,p.city].filter(Boolean).join(' · ')}</Text>
+        <PlanButton label={'Start at '+p.name} onPress={()=>setFrom(p)}/><PlanButton label={'End at '+p.name} onPress={()=>setTo(p)}/></View>)}
+      <Text style={s.name}>Start: {from?.name??'not chosen yet'}</Text>
+      <Text style={s.name}>End: {to?.name??'not chosen yet'}</Text>
+      <PlanButton tone="ink" label="Use these locations and the reservation times" disabled={busy || !from || !to || !reservation.startsAt || !reservation.endsAt}
         onPress={()=>void read('',{version:value.version,mode:'timed',origin:from?.id,destination:to?.id})}/>
-      {reservation.type==='stay' && <SmallButton label="Lodging only, with no scheduled check-in or check-out" disabled={busy}
+      {reservation.type==='stay' && <PlanButton label="Lodging only, with no scheduled check-in or check-out" disabled={busy}
         onPress={()=>void read('',{version:value.version,mode:'lodging'})}/>}
-      {value.mode && <SmallButton label="Withdraw this calendar review" disabled={busy} onPress={()=>void read('',{mode:'withdraw',version:value.version})}/>}
+      {value.mode && <PlanButton label="Withdraw this calendar review" disabled={busy} onPress={()=>void read('',{mode:'withdraw',version:value.version})}/>}
     </>}
   </View>;
 }
 
 const s=StyleSheet.create({
-  block:{gap:space.sm,paddingHorizontal:space.lg,paddingVertical:space.xs},
-  place:{gap:space.xs},
-  text:{...t.small,color:color.ink},
-  input:{...t.small, lineHeight: undefined, minHeight: 44,color:color.ink,borderWidth:1,borderColor:color.haze,borderRadius:radius.md,paddingHorizontal:space.md,paddingVertical:space.sm,backgroundColor:color.paperRaised},
+  block:{gap:8,marginTop:8},
+  place:{gap:8,marginTop:6},
+  text:{fontSize:15,lineHeight:21,letterSpacing:-0.15,color:brand.secondary},
+  name:{fontSize:16,lineHeight:21,fontWeight:'700',letterSpacing:-0.3,color:brand.ink},
+  input:{marginTop:4},
 });

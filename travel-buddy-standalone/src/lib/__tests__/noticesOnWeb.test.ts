@@ -71,8 +71,8 @@ it('the root of the app puts its dialog in the place of Alert.alert, and draws i
 });
 
 it('CONTROL: a notice is found, a question is not', () => {
-  assert.equal(silentNotices('a.tsx', "Alert.alert('Error', why);").length, 1);
-  assert.deepEqual(silentNotices('a.tsx', "Alert.alert('Sure?', why, [{ text: 'Yes' }]); showAlert('Error', why);"), []);
+  assert.equal(silentNotices('a.tsx', "Alert.alert('There was a problem', why);").length, 1);
+  assert.deepEqual(silentNotices('a.tsx', "Alert.alert('Sure?', why, [{ text: 'Yes' }]); showAlert('There was a problem', why);"), []);
 });
 
 for (const name of FILES) {

@@ -43,14 +43,14 @@ describe('TripCloseoutCard', () => {
     fireEvent.press(await findByTestId('trip-closeout-answer-p1-skipped'));
     await findByTestId('trip-closeout-recorded-p1');
     expect(record).toHaveBeenCalledWith(TRIP_ID, 'p1', 'skipped', { idempotencyKey: expect.stringMatching(/^closeout:/) });
-    expect(getByText('No, skipped it — recorded')).toBeTruthy();
+    expect(getByText('No, skipped it. Recorded')).toBeTruthy();
   });
   it('a refusal by name is "Not recorded" in the traveller\'s words — never a tick, never the code', async () => {
     const record = recorder({ state: 'refused', reason: 'TRIP_KERNEL_UNAVAILABLE', detail: 'trip_kernel_enabled is off: an outcome is recorded only through the kernel' });
     const { findByTestId, getByText, queryByTestId } = await render(<TripCloseoutCard tripId={TRIP_ID} load={loader({ state: 'ok', closeout: closeout() })} record={record} />);
     fireEvent.press(await findByTestId('trip-closeout-answer-p1-completed'));
     await findByTestId('trip-closeout-not-recorded-p1');
-    expect(getByText("Not recorded — answers can't be saved yet.")).toBeTruthy();
+    expect(getByText("Not recorded: answers can't be saved yet.")).toBeTruthy();
     expect(queryByTestId('trip-closeout-recorded-p1')).toBeNull();
   });
   it('an answer that got no reply may be recorded: the card says that it does not know, and asks again', async () => {
@@ -63,7 +63,7 @@ describe('TripCloseoutCard', () => {
     expect(queryByTestId('trip-closeout-recorded-p1')).toBeNull();
     await fireEvent.press(await findByTestId('trip-closeout-answer-p1-completed'));
     await findByTestId('trip-closeout-recorded-p1');
-    expect(getByText('Yes, made it — recorded (already was)')).toBeTruthy();
+    expect(getByText('Yes, made it. Recorded (already was)')).toBeTruthy();
     const [first, again] = record.mock.calls.map((call) => (call as unknown[])[3]);
     expect(again).toEqual(first); // the same tap, so that the server finds the first one
   });
@@ -96,7 +96,7 @@ describe('TripCloseoutCard', () => {
     const { findByTestId, getByText, getByTestId } = await render(<TripCloseoutCard tripId={TRIP_ID} load={loader({ state: 'ok', closeout: closeout() })} record={record} />);
     await fireEvent.press(await findByTestId('trip-closeout-answer-p1-completed'));
     await findByTestId('trip-closeout-not-recorded-p1');
-    expect(getByText("Not recorded — your answer couldn't be saved right now.")).toBeTruthy();
+    expect(getByText("Not recorded: your answer couldn't be saved right now.")).toBeTruthy();
     expect(getByTestId('trip-closeout-answer-p1-completed')).toBeTruthy();
   });
   it('unavailable says nothing was asked; off renders nothing', async () => {

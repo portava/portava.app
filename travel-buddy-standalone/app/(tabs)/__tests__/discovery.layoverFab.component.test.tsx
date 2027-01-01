@@ -190,9 +190,9 @@ let capturedOnSelectPlace: ((place: DiscoveryPlace) => void) | null = null;
 
 // NOTE: captures onSelectPlace prop; all other props are irrelevant here.
 jest.mock('../../../src/components/discovery/DiscoveryCategoryTab', () => ({
-  DiscoveryCategoryTab: (props: { onSelectPlace?: (p: DiscoveryPlace) => void; listHeaderComponent?: React.ReactElement | null }) => {
+  DiscoveryCategoryTab: (props: { onSelectPlace?: (p: DiscoveryPlace) => void; strips?: React.ReactNode }) => {
     capturedOnSelectPlace = props.onSelectPlace ?? null;
-    return props.listHeaderComponent ?? null;
+    return props.strips || null;
   },
 }));
 

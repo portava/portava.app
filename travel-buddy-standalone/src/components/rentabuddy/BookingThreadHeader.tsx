@@ -5,10 +5,12 @@
  * Displays booking status bar, start time, meetup location, and quick-action buttons.
  */
 import React, { useEffect, useState } from 'react';
-import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, Pressable, ScrollView, StyleSheet, ActivityIndicator } from 'react-native';
 import { router } from 'expo-router';
 import { Shield, ExternalLink, Clock, MapPin, Plus, Languages } from 'lucide-react-native';
-import { color, space, radius, type as t, dot} from '../../theme/tokens.ts';
+import { useTelegraphTheme, type TelegraphPalette } from '../../features/telegraph/theme/telegraphTheme.ts';
+import { makeStripLook, pressedLook, say } from '../../features/telegraph/ui/look.ts';
+import { StripChip } from '../../features/telegraph/ui/StripChip.tsx';
 import { getBooking, type BuddyBooking } from '../../services/rentABuddy.ts';
 import { isTemporaryFailure } from '../../lib/refreshFailure.ts';
 import { formatISODay } from '../../lib/dateTime/formatters.ts';
@@ -22,17 +24,8 @@ const STAGES: Array<{ key: string; label: string }> = [
   { key: 'completed',   label: 'Done' },
 ];
 
-// Statuses that fall outside the linear lifecycle get a special badge colour
-const STATUS_COLORS: Record<string, string> = {
-  requested:        '#F59E0B',
-  scheduled:        '#3B82F6',
-  in_progress:      '#8B5CF6',
-  completed:        '#10B981',
-  cancelled:        '#9CA3AF',
-  disputed:         '#EF4444',
-  expired:          '#9CA3AF',
-  no_show_pending:  '#F59E0B',
-};
+/** What needs a look now. Every other status says itself in words. */
+const NEEDS_A_LOOK = new Set(['disputed', 'no_show_pending']);
 
 const STATUS_LABELS: Record<string, string> = {
   requested:        'Requested',
@@ -54,6 +47,7 @@ interface Props {
 }
 
 export function RentABuddyThreadHeader({ bookingId, autoTranslate = true, onTranslateToggle }: Props) {
+  const { palette, styles } = useTelegraphTheme(makeStyles);
   const [booking, setBooking] = useState<BuddyBooking | null>(null);
   const [loading, setLoading] = useState(true);
   const [unread, setUnread] = useState(false);
@@ -73,22 +67,22 @@ export function RentABuddyThreadHeader({ bookingId, autoTranslate = true, onTran
   if (loading) {
     return (
       <View style={styles.wrap}>
-        <ActivityIndicator size="small" color={color.signal} />
+        <ActivityIndicator size="small" color={palette.mute} />
       </View>
     );
   }
 
   if (!booking && unread) {
     return (
-      <Pressable accessibilityRole="button" style={styles.wrap} onPress={() => setTurn((n) => n + 1)}>
+      <Pressable accessibilityRole="button" style={({ pressed }) => [styles.wrap, pressed && pressedLook]} onPress={() => setTurn((n) => n + 1)}>
         <Text style={styles.metaText}>This booking could not be loaded. Try again</Text>
       </Pressable>
     );
   }
   if (!booking) return null;
 
-  const statusColor = STATUS_COLORS[booking.status] ?? color.mute;
-  const statusLabel = STATUS_LABELS[booking.status] ?? booking.status;
+  const stageOn = booking.status === 'completed' ? palette.success : palette.operational;
+  const statusLabel = STATUS_LABELS[booking.status] ?? (booking.status.charAt(0).toUpperCase() + booking.status.slice(1)).replace(/_/g, ' ');
   const isActive = booking.status === 'in_progress';
   const showSafety = booking.status === 'scheduled' || isActive;
 
@@ -96,18 +90,17 @@ export function RentABuddyThreadHeader({ bookingId, autoTranslate = true, onTran
   const currentStageIdx = STAGES.findIndex((s) => s.key === booking.status);
   const isLinearStatus = currentStageIdx !== -1;
 
+  const where = booking.routePlan?.[0]?.location || booking.city;
+
   return (
     <View style={styles.wrap}>
-      {/* ── Status badge + meta row ── */}
+      {/* ── Status + when and where ── */}
       <View style={styles.top}>
-        <View style={[styles.statusBadge, { backgroundColor: statusColor + '22', borderColor: statusColor }]}>
-          <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
-          <Text style={[styles.statusText, { color: statusColor }]}>{statusLabel}</Text>
-        </View>
+        <Text style={[styles.status, NEEDS_A_LOOK.has(booking.status) && styles.statusLook]}>{statusLabel}</Text>
 
         {booking.bookingDate && (
           <View style={styles.metaItem}>
-            <Clock size={11} color={color.mute} />
+            <Clock size={14} strokeWidth={2.2} color={palette.mute} />
             <Text style={styles.metaText}>
               {formatISODay(booking.bookingDate, undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
               {booking.startTime ? ` · ${showClock(booking.startTime, 'numeric')}` : ''}
@@ -115,203 +108,74 @@ export function RentABuddyThreadHeader({ bookingId, autoTranslate = true, onTran
           </View>
         )}
 
-        {(booking.routePlan?.[0]?.location || booking.city) && (
+        {where && (
           <View style={styles.metaItem}>
-            <MapPin size={11} color={color.mute} />
+            <MapPin size={14} strokeWidth={2.2} color={palette.mute} />
             <Text style={styles.metaText}>
-              {booking.routePlan?.[0]?.location ?? booking.city}
+              {where}
             </Text>
           </View>
         )}
       </View>
 
-      {/* ── Milestone progress bar (only for the 4 linear stages) ── */}
+      {/* ── How far the booking is (only for the 4 linear stages) ── */}
       {isLinearStatus && (
         <View style={styles.progressRow}>
-          {STAGES.map((stage, idx) => {
-            const done = idx <= currentStageIdx;
-            const isLast = idx === STAGES.length - 1;
-            return (
-              <React.Fragment key={stage.key}>
-                {/* Stage dot */}
-                <View style={styles.stageCol}>
-                  <View style={[styles.stageDot, done && { backgroundColor: statusColor, borderColor: statusColor }]} />
-                  <Text style={[styles.stageLabel, done && { color: statusColor }]}>{stage.label}</Text>
-                </View>
-                {/* Connector line between dots */}
-                {!isLast && (
-                  <View
-                    style={[
-                      styles.connector,
-                      idx < currentStageIdx && { backgroundColor: statusColor },
-                    ]}
-                  />
-                )}
-              </React.Fragment>
-            );
-          })}
+          {STAGES.map((stage, idx) => (
+            <View key={stage.key} style={styles.stageCol}>
+              <View style={[styles.stageBar, idx <= currentStageIdx && { backgroundColor: stageOn }]} />
+              <Text style={[styles.stageLabel, idx === currentStageIdx && styles.stageLabelNow]} numberOfLines={1}>{stage.label}</Text>
+            </View>
+          ))}
         </View>
       )}
 
       {/* ── Action buttons ── */}
-      <View style={styles.actions}>
+      <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} style={styles.actionsRow} contentContainerStyle={styles.actions}>
         {showSafety && (
-          <Pressable accessibilityRole="button"
-            style={[styles.btn, styles.btnSafety]}
+          <Pressable accessibilityRole="button" hitSlop={4}
+            style={({ pressed }) => [styles.safety, pressed && pressedLook]}
             onPress={() => router.push({ pathname: '/(rent-a-buddy)/active' as any, params: { bookingId } })}
           >
-            <Shield size={13} color={color.onInk} />
-            <Text style={styles.btnSafetyText}>Safety</Text>
+            <Shield size={16} strokeWidth={2.4} color={palette.attentionOn} />
+            <Text style={styles.safetyText}>Safety</Text>
           </Pressable>
         )}
 
-        <Pressable accessibilityRole="button"
-          style={styles.btn}
-          onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId } })}
-        >
-          <ExternalLink size={13} color={color.ink} />
-          <Text style={styles.btnText}>View Booking</Text>
-        </Pressable>
+        <StripChip raised Icon={ExternalLink} label="View Booking"
+          onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId } })} />
 
         {showSafety && !booking.quoteVersion && (
-          <Pressable accessibilityRole="button"
-            style={styles.btn}
-            onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId, intent: 'add-time' } })}
-          >
-            <Plus size={13} color={color.ink} />
-            <Text style={styles.btnText}>Add Time</Text>
-          </Pressable>
+          <StripChip raised Icon={Plus} label="Add Time"
+            onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId, intent: 'add-time' } })} />
         )}
 
         {onTranslateToggle && (
-          <Pressable accessibilityRole="button"
-            style={[styles.btn, autoTranslate && styles.btnTranslateOn]}
+          <StripChip raised={!autoTranslate} on={autoTranslate} Icon={Languages}
+            label={autoTranslate ? 'Translating' : 'Translate'}
             onPress={() => onTranslateToggle(!autoTranslate)}
-            accessibilityLabel={autoTranslate ? 'Turn off translation' : 'Turn on translation'}
-          >
-            <Languages size={13} color={autoTranslate ? color.onInk : color.mute} />
-            <Text style={[styles.btnText, autoTranslate && styles.btnTranslateOnText]}>
-              {autoTranslate ? 'Translating' : 'Translate'}
-            </Text>
-          </Pressable>
+            accessibilityLabel={autoTranslate ? 'Turn off translation' : 'Turn on translation'} />
         )}
-      </View>
+      </ScrollView>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  wrap: {
-    backgroundColor: color.paperRaised,
-    borderBottomWidth: 1,
-    borderColor: color.haze,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-    gap: space.sm,
-  },
-  top: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: space.sm,
-  },
-  statusBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  statusDot: {
-    width: dot.s6,
-    height: dot.s6,
-    borderRadius: dot.s6 / 2,
-  },
-  statusText: {
-    fontFamily: 'Courier',
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-  },
-  metaItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
-  metaText: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 12,
-  },
-
-  // ── Progress bar ──
-  progressRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginVertical: 2,
-  },
-  stageCol: {
-    alignItems: 'center',
-    gap: 3,
-  },
-  stageDot: {
-    width: dot.s10,
-    height: dot.s10,
-    borderRadius: dot.s10 / 2,
-    borderWidth: 1.5,
-    borderColor: color.haze,
-    backgroundColor: color.paper,
-  },
-  stageLabel: {
-    fontFamily: 'Courier',
-    fontSize: 8,
-    fontWeight: '700',
-    color: color.mute,
-    letterSpacing: 0.3,
-  },
-  connector: {
-    flex: 1,
-    height: 1.5,
-    backgroundColor: color.haze,
-    marginTop: 4,
-  },
-
-  // ── Action buttons ──
-  actions: {
-    flexDirection: 'row',
-    gap: space.sm,
-    flexWrap: 'wrap',
-  },
-  btn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: color.haze,
-    borderRadius: radius.sm,
-    paddingHorizontal: space.sm,
-    paddingVertical: 5,
-  },
-  btnSafety: {
-    backgroundColor: color.signal,
-  },
-  btnTranslateOn: {
-    backgroundColor: '#3B82F6',
-  },
-  btnText: {
-    ...t.small,
-    fontWeight: '700',
-    color: color.ink,
-    fontSize: 12,
-  },
-  btnSafetyText: {
-    ...t.small,
-    fontWeight: '700',
-    color: color.onInk,
-    fontSize: 12,
-  },
-  btnTranslateOnText: {
-    color: '#FFFFFF',
-  },
+const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
+  wrap: { ...makeStripLook(p).panel, paddingVertical: 13, gap: 10 },
+  top: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 12, rowGap: 3 },
+  status: { ...say.name, color: p.recvText },
+  statusLook: { color: p.danger },
+  metaItem: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 1 },
+  metaText: { ...say.small, color: p.mute, flexShrink: 1 },
+  progressRow: { flexDirection: 'row', gap: 6 },
+  stageCol: { flex: 1, minWidth: 0, gap: 5 },
+  stageBar: { height: 4, borderRadius: 2, backgroundColor: p.haze },
+  stageLabel: { ...say.tiny, color: p.mute },
+  stageLabelNow: { color: p.recvText, fontWeight: '700' },
+  actionsRow: { flexGrow: 0, marginHorizontal: -14 },
+  actions: { gap: 8, paddingHorizontal: 14 },
+  // §11.1: the attention colour is RESERVED for safety. This is the way to the safety page of the running booking.
+  safety: { minHeight: 40, borderRadius: 20, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 15, paddingVertical: 9, backgroundColor: p.attention },
+  safetyText: { ...say.button, fontSize: 14, lineHeight: 18, color: p.attentionOn },
 });

@@ -2,11 +2,16 @@ import React from 'react';
 import { StampArtwork } from './StampArtwork.tsx';
 import type { PassportStamp } from '../types/models.ts';
 import { View, Text, StyleSheet } from 'react-native';
-import { CachedImage } from './CachedImage.tsx'; import { avatarImageUri } from '../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
-import { Plane, Map, Award } from 'lucide-react-native';
-import { color, space, radius, avatar } from '../theme/tokens.ts';
+import { initialsFor } from './ui/Avatar.tsx'; import { CachedImage } from './CachedImage.tsx'; import { avatarImageUri } from '../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
+import { avatar } from '../theme/tokens.ts';
+import { TILT_DEG, brand, corner, displayText, fitDisplay, voice } from '../theme/brand.ts';
 import { primaryIdentityText, secondaryIdentityText } from '../lib/displayIdentity.ts';
+import { PassportSecurityPattern } from './passport/PassportSecurityPattern.tsx';
+import { TicketShape, TicketTear } from './ui/Ticket.tsx';
 import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
+
+/** The picture has one size, whatever the phone it is made on: its words never grow with the text size of the owner. */
+const WIDTH = 320;
 
 export interface PassportShareCardProps {
   prints?: PassportStamp[];
@@ -21,73 +26,56 @@ export interface PassportShareCardProps {
   verified?: boolean;
 }
 
+/** The picture that goes out when a Passport is shared: a ticket on the ink of the cover, and the first stamps under it. */
 export const PassportShareCard = React.forwardRef<View, PassportShareCardProps>(
   ({ prints = [], displayName, username, avatarUrl, tripCount, stampCount, tagline, verified }, ref) => {
+    const name = primaryIdentityText({ displayName, username });
+    const handle = secondaryIdentityText({ displayName, username });
+    const portrait = avatarImageUri(avatarUrl);
     return (
       <View ref={ref} style={styles.card} collapsable={false}>
-        {/* Header */}
-        <View style={styles.header}>
-          <View style={styles.brandRow}>
-            <Plane size={14} color={color.onInk} />
-            <Text style={styles.brand}>RUMAZI PASSPORT</Text>
-          </View>
-        </View>
-
-        {/* Avatar */}
-        <View style={styles.avatarWrap}>
-          {avatarImageUri(avatarUrl) ? (
-            <CachedImage source={{ uri: avatarImageUri(avatarUrl) ?? undefined }} style={styles.avatar} fallbackLabel="" />
-          ) : (
-            <View style={[styles.avatar, styles.avatarPlaceholder]}>
-              <Text style={styles.avatarEmoji}>✈️</Text>
+        <PassportSecurityPattern color="#4A4A52" size={420} />
+        <View style={styles.ticket}>
+          <View style={styles.holder}>
+            <View style={styles.head}>
+              <Text style={styles.brand} allowFontScaling={false}>Rumazi</Text>
+              <Text style={styles.kind} allowFontScaling={false}>Passport</Text>
             </View>
-          )}
-        </View>
 
-        {/* Name + handle */}
-        <View style={styles.nameRow}>
-          <Text style={styles.displayName} numberOfLines={1}>
-            {primaryIdentityText({ displayName, username })}
-          </Text>
-          {verified ? <VerifiedStamp size="md" dark /> : null}
-        </View>
-        {secondaryIdentityText({ displayName, username }) ? (
-          <Text style={styles.handle}>{secondaryIdentityText({ displayName, username })}</Text>
-        ) : null}
-        {tagline ? (
-          <Text style={styles.tagline} numberOfLines={2}>{tagline}</Text>
-        ) : null}
-
-        {/* Stats */}
-        <View style={styles.stats}>
-          <View style={styles.statItem}>
-            <Map size={16} color={color.onInkMute} />
-            <Text style={styles.statNum}>{tripCount}</Text>
-            <Text style={styles.statLabel}>TRIPS</Text>
-          </View>
-          {stampCount === null ? null : (
-            <>
-              <View style={styles.statDivider} />
-              <View style={styles.statItem}>
-                <Award size={16} color={color.onInkMute} />
-                <Text style={styles.statNum}>{stampCount}</Text>
-                <Text style={styles.statLabel}>STAMPS</Text>
+            {portrait ? (
+              <CachedImage source={{ uri: portrait }} style={styles.portrait} fallbackLabel="" />
+            ) : (
+              <View style={styles.noPortrait}>
+                <TicketShape width={104} height={76} fill={brand.ink} tilted />
+                <Text style={styles.initials} allowFontScaling={false}>{initialsFor(name)}</Text>
               </View>
-            </>
-          )}
+            )}
+
+            {/* Name + handle */}
+            <View>
+              <View style={styles.nameRow}>
+                <Text style={[displayText(fitDisplay([name], WIDTH - 72 - (verified ? 28 : 0), 54, 27)), styles.name]} numberOfLines={2} allowFontScaling={false}>{name}</Text>
+                {verified ? <VerifiedStamp size="md" /> : null}
+              </View>
+              {handle ? <Text style={styles.handle} allowFontScaling={false}>{handle}</Text> : null}
+              {tagline ? <Text style={styles.tagline} numberOfLines={2} allowFontScaling={false}>{tagline}</Text> : null}
+            </View>
+          </View>
+          <TicketTear ground={brand.ink} line={brand.ink} />
+          <View style={styles.stats}>
+            <Stat value={tripCount} label="Trips" />
+            {stampCount === null ? null : <Stat value={stampCount} label="Stamps" />}
+          </View>
         </View>
 
-        {prints.length > 0 && (
+        {prints.length > 0 ? (
           <View style={styles.prints}>
             {prints.slice(0, 3).map((stamp, i) => (
-              <StampArtwork key={stamp.id} stamp={stamp} size={84} rotate={[-5, 3, -2][i]} />
+              <StampArtwork key={stamp.id} stamp={stamp} size={88} rotate={[-5, 7, -3][i]} />
             ))}
           </View>
-        )}
-        {/* MRZ footer */}
-        <View style={styles.footer}>
-          <Text style={styles.mrzText}>RUMAZI · SOCIAL PASSPORT</Text>
-        </View>
+        ) : null}
+        <Text style={styles.site} allowFontScaling={false}>rumazi.com</Text>
       </View>
     );
   },
@@ -95,137 +83,34 @@ export const PassportShareCard = React.forwardRef<View, PassportShareCardProps>(
 
 PassportShareCard.displayName = 'PassportShareCard';
 
+function Stat({ value, label }: { value: number; label: string }) {
+  return (
+    <View style={styles.stat}>
+      <Text style={styles.statNum} allowFontScaling={false}>{value}</Text>
+      <Text style={styles.statLabel} allowFontScaling={false}>{label}</Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  prints: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center',
-    paddingVertical: space.sm, gap: space.xs, marginBottom: space.sm },
-  card: {
-    width: 320,
-    backgroundColor: color.ink,
-    borderRadius: radius.lg,
-    overflow: 'hidden',
-    alignItems: 'center',
-    paddingBottom: space.md,
-  },
-  header: {
-    width: '100%',
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    paddingVertical: space.md,
-    paddingHorizontal: space.lg,
-    alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255,255,255,0.12)',
-  },
-  brandRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  brand: {
-    color: color.onInk,
-    fontFamily: 'Courier',
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 1.5,
-  },
-  avatarWrap: {
-    marginTop: space.xl,
-    marginBottom: space.md,
-    borderRadius: 52,
-    borderWidth: 3,
-    borderColor: 'rgba(255,255,255,0.25)',
-    overflow: 'hidden',
-  },
-  avatar: {
-    width: avatar.s96,
-    height: avatar.s96,
-    borderRadius: avatar.s96 / 2,
-  },
-  avatarPlaceholder: {
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarEmoji: { fontSize: 36 },
-  nameRow: {
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    justifyContent: 'center' as const,
-    gap: 6,
-    paddingHorizontal: space.lg,
-  },
-  displayName: {
-    color: color.onInk,
-    fontSize: 22,
-    fontWeight: '800',
-    letterSpacing: -0.3,
-    textAlign: 'center',
-    flexShrink: 1,
-  },
-  handle: {
-    color: color.onInkMute,
-    fontFamily: 'Courier',
-    fontSize: 13,
-    marginTop: 3,
-    textAlign: 'center',
-  },
-  tagline: {
-    color: color.onInkMute,
-    fontSize: 12,
-    textAlign: 'center',
-    paddingHorizontal: space.xl,
-    marginTop: space.sm,
-    lineHeight: 17,
-  },
-  stats: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: space.xl,
-    marginHorizontal: space.xl,
-    paddingVertical: space.md,
-    borderRadius: radius.md,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
-    width: 280,
-    justifyContent: 'center',
-  },
-  statItem: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 3,
-  },
-  statDivider: {
-    width: 1,
-    height: 36,
-    backgroundColor: 'rgba(255,255,255,0.15)',
-  },
-  statNum: {
-    color: color.onInk,
-    fontSize: 22,
-    fontWeight: '800',
-  },
-  statLabel: {
-    color: color.onInkMute,
-    fontFamily: 'Courier',
-    fontSize: 9,
-    fontWeight: '700',
-    letterSpacing: 1,
-  },
-  footer: {
-    marginTop: space.lg,
-    paddingHorizontal: space.lg,
-    paddingTop: space.md,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.1)',
-    width: '100%',
-    alignItems: 'center',
-  },
-  mrzText: {
-    color: 'rgba(250,249,246,0.3)',
-    fontFamily: 'Courier',
-    fontSize: 8,
-    letterSpacing: 1,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
+  card: { width: WIDTH, backgroundColor: brand.ink, borderRadius: corner.card, overflow: 'hidden', padding: 14, paddingBottom: 20 },
+  ticket: { borderRadius: corner.ticket, overflow: 'hidden', backgroundColor: brand.orange },
+  holder: { padding: 20, paddingBottom: 12, gap: 18 },
+  head: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
+  brand: { fontSize: 25, lineHeight: 30, fontWeight: '900', letterSpacing: -1.3, color: brand.ink },
+  kind: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.4, color: brand.ink },
+  portrait: { width: avatar.s96 + 16, height: 136, borderRadius: 24 },
+  noPortrait: { width: 104, height: 92, alignItems: 'center', justifyContent: 'center' },
+  initials: { ...displayText(38), position: 'absolute', color: brand.accent, transform: [{ rotate: TILT_DEG }] },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  // A cut line would also cut the tails of its letters: room for them, given back below.
+  name: { color: brand.ink, flexShrink: 1, paddingBottom: 8, marginBottom: -8 },
+  handle: { fontSize: 18, lineHeight: 24, fontWeight: '700', letterSpacing: -0.4, color: brand.ink, marginTop: 4 },
+  tagline: { fontSize: 16, lineHeight: 21, fontWeight: '600', letterSpacing: -0.25, color: brand.ink, marginTop: 8 },
+  stats: { flexDirection: 'row', gap: 30, paddingHorizontal: 20, paddingTop: 4, paddingBottom: 18 },
+  stat: { flexDirection: 'row', alignItems: 'baseline', gap: 7 },
+  statNum: { ...voice.code, fontSize: 42, lineHeight: 47, color: brand.ink, fontVariant: ['tabular-nums'] },
+  statLabel: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  prints: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, paddingTop: 22, paddingBottom: 4 },
+  site: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.paper, textAlign: 'center', marginTop: 18 },
 });

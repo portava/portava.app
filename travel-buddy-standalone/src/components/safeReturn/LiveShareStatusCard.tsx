@@ -5,8 +5,9 @@
  */
 import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, Pressable, StyleSheet, Alert, ActivityIndicator } from 'react-native';
-import { MapPin, X } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { MapPin } from 'lucide-react-native';
+import { webState } from '../../lib/spokenOnWeb.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
 import { getSenderShares, stopLiveShare, type SenderPage } from '../../services/safeReturn.ts';
 
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
@@ -87,19 +88,19 @@ export function SessionShares({ sessionId, after, offset = 0 }: { sessionId: str
             setPage(current => current && {...current, shares:current.shares.filter(s => s.id !== row.id)});
           }} />
       ))}
-      {reading && <ActivityIndicator accessible accessibilityLabel="Checking location shares" color={color.deep} />}
+      {reading && <ActivityIndicator accessible accessibilityLabel="Checking location shares" color={brand.ink} />}
       {!reading && !page && (
-        <View>
-          <Text accessibilityRole="alert" style={styles.sub}>Could not check who can see your area. Sharing may still be active.</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Retry shares" style={styles.action} onPress={refresh}>
-            <Text style={styles.label}>Retry shares</Text>
+        <View style={styles.unread}>
+          <Text accessibilityRole="alert" style={styles.warn}>Could not check who can see your area. Sharing may still be active.</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Retry shares" style={({ pressed }) => [styles.action, pressed && styles.pressed]} onPress={refresh}>
+            <Text style={styles.actionText}>Retry shares</Text>
           </Pressable>
         </View>
       )}
       {page?.next && (more
         ? <SessionShares key={page.next} sessionId={sessionId} after={page.next} offset={offset + (rows?.length ?? 0)} />
-        : <Pressable accessibilityRole="button" accessibilityLabel="More shares" style={styles.action} onPress={() => setMore(true)}>
-            <Text style={styles.label}>More shares</Text>
+        : <Pressable accessibilityRole="button" accessibilityLabel="More shares" style={({ pressed }) => [styles.action, pressed && styles.pressed]} onPress={() => setMore(true)}>
+            <Text style={styles.actionText}>More shares</Text>
           </Pressable>
       )}
     </View>
@@ -145,42 +146,41 @@ function ShareStatus({ shareId, sessionId, expiresAt, recipientName, onStopped, 
   return (
     <View style={styles.card}>
       <View style={styles.left}>
-        <MapPin size={16} color={color.deep} />
+        <MapPin size={24} strokeWidth={2.3} color={brand.ink} />
         <View style={{flex:1}}>
           <Text style={styles.label}>{ordinal ? `Location share ${ordinal}` : 'Sharing approximate area'}</Text>
           {startedAt && <Text style={styles.sub}>Started {dayTime(startedAt)}</Text>}
           {recipientName ? (
             <Text style={styles.sub}>with {recipientName}</Text>
           ) : null}
-          {failed && <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.sub}>Could not confirm the stop. This share may still be active. Try again.</Text>}
-          {countdown ? (
-            <Text style={styles.countdown}>{countdown === 'Expired' ? 'Scheduled end reached' : `Stops in ${countdown}`}</Text>
-          ) : null}
+          {failed && <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.warn}>Could not confirm the stop. This share may still be active. Try again.</Text>}
         </View>
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel={ordinal ? `Stop sharing · ${ordinal}${recipientName ? ' · ' + recipientName : ''}` : 'Stop sharing'} accessibilityState={{busy:stopping,disabled:stopping}} style={styles.stopBtn} onPress={handleStop} disabled={stopping}>
-        {stopping ? <ActivityIndicator size="small" color={color.signal} /> : <X size={16} color={color.signal} />}
-      </Pressable>
+      <View style={styles.foot}>
+        {countdown ? (
+          <Text style={styles.countdown}>{countdown === 'Expired' ? 'Scheduled end reached' : `Stops in ${countdown}`}</Text>
+        ) : null}
+        {/* In words: a cross alone could as well close the card and leave the share running. */}
+        <Pressable accessibilityRole="button" accessibilityLabel={ordinal ? `Stop sharing · ${ordinal}${recipientName ? ' · ' + recipientName : ''}` : 'Stop sharing'} accessibilityState={{busy:stopping,disabled:stopping}} {...webState({ busy: stopping })} style={({ pressed }) => [styles.action, styles.stop, pressed && styles.pressed]} hitSlop={4} onPress={handleStop} disabled={stopping}>
+          {stopping ? <ActivityIndicator size="small" color={brand.paper} /> : <Text style={styles.actionText}>Stop sharing</Text>}
+        </Pressable>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  action: { minHeight:44, justifyContent:'center', alignItems:'center' },
-  card: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    backgroundColor: '#EAF2F4', borderRadius: radius.md,
-    borderWidth: 1, borderColor: color.deep + '40',
-    padding: space.md, marginVertical: space.sm,
-  },
-  left: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flex: 1 },
-  label: { ...t.bodyStrong, color: color.deep, fontSize: 13 },
-  sub: { ...t.small, color: color.mute, fontSize: 11 },
-  seen: { ...t.small, color: color.ink, marginTop: space.sm },
-  countdown: { ...t.small, color: color.deep, fontSize: 11, fontWeight: '600' },
-  stopBtn: {
-    minWidth:44, minHeight:44, alignItems:'center', justifyContent:'center',
-    padding: space.sm, backgroundColor: '#FFF0EE',
-    borderRadius: radius.md, borderWidth: 1, borderColor: color.signal + '40',
-  },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  action: { minHeight: 48, borderRadius: 24, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 10, marginTop: 10, backgroundColor: brand.ink },
+  actionText: { ...voice.button, color: brand.paper },
+  unread: { gap: 2, borderRadius: corner.tile, padding: 18, backgroundColor: brand.tint },
+  card: { gap: 14, borderRadius: corner.tile, padding: 18, marginVertical: 5, backgroundColor: brand.tint },
+  left: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  foot: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 },
+  stop: { flexGrow: 1, marginTop: 0 },
+  label: { ...voice.card, fontSize: 18, lineHeight: 23, color: brand.ink },
+  sub: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: '#55555C' },
+  warn: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.25, color: brand.ink },
+  seen: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.25, color: brand.ink, marginBottom: 6 },
+  countdown: { flexGrow: 1, fontSize: 16, lineHeight: 22, fontWeight: '700', letterSpacing: -0.25, color: brand.ink, fontVariant: ['tabular-nums'] },
 });

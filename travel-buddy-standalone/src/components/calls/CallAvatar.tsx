@@ -3,9 +3,8 @@
  *
  * Why this is not `ui/Avatar`: the call screens are the one dark surface in the
  * app. Avatar's fallback is `color.haze` behind `color.ink` initials, which is
- * a light chip on a near-black screen. All four call screens had already
- * hand-rolled the dark version (#1F2937 behind #9CA3AF), four times over, and
- * that palette is deliberate rather than an oversight.
+ * a light chip on a near-black screen. Here it is a raised step of ink with
+ * white initials, as everything else on a call (callLook).
  *
  * What it does share with Avatar is the part that was missing: avatars live in
  * the private `profile-media` bucket, so the stored value is a bare reference
@@ -23,7 +22,7 @@ import { Image as ExpoImage } from 'expo-image';
 import { useHydratedMedia } from '../../services/mediaUrl.ts';
 import { hydratedMediaSource } from '../../services/mediaRequestSource.ts';
 import type { MediaRequestSource } from '../../services/mediaRequestSource.ts';
-import { useMediaScopeKey } from '../../hooks/useMediaScopeKey.ts';
+import { useMediaScopeKey } from '../../hooks/useMediaScopeKey.ts'; import { CALL } from './callLook.ts'; import { initialsFor } from '../ui/Avatar.tsx';
 
 export interface CallAvatarProps {
   uri?: string | null;
@@ -37,10 +36,8 @@ export interface CallAvatarProps {
   testID?: string;
 }
 
-/** Matches what the four call screens did inline: first two characters. */
-export function callInitials(name: string | null | undefined): string {
-  return String(name ?? '').replace('@', '').slice(0, 2).toUpperCase() || '?';
-}
+/** The letters of the conversation the call began in: who was "HS" there must not be "HA" here. */
+export const callInitials = initialsFor;
 
 export function CallAvatar({
   uri,
@@ -108,9 +105,9 @@ export function CallAvatar({
 }
 
 const s = StyleSheet.create({
-  dark: { backgroundColor: '#1F2937' },
+  dark: { backgroundColor: CALL.step },
   center: { alignItems: 'center', justifyContent: 'center' },
-  initials: { fontWeight: '700', color: '#9CA3AF' },
+  initials: { fontWeight: '800', letterSpacing: -0.5, color: CALL.words },
 });
 
 export default CallAvatar;

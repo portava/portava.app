@@ -17,7 +17,7 @@
  * The server says so in its own response (`indexOnly: true`) and this sheet
  * shows the count it was given rather than keeping its own.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -28,8 +28,8 @@ import {
   View,
 } from 'react-native';
 import { Modal } from '../../../components/ui/Modal.tsx';
-import { space, radius, type as t } from '../../../theme/tokens.ts';
-import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts'; import { KeyboardSafeScrollView } from '../../../components/ui/KeyboardSafeView.tsx';
+import { ChevronRight, FileText, Images, Link2, MapPin, MessageCircle, MessageCircleQuestion, Mic, Search, Smile, Ticket, type LucideIcon } from 'lucide-react-native';
+import { useTelegraphPalette, useTelegraphStyles, type TelegraphPalette } from '../theme/telegraphTheme.ts'; import { fieldRing, makeSheetLook, ownRing, pressedLook, say } from '../ui/look.ts'; import { KeyboardSafeScrollView } from '../../../components/ui/KeyboardSafeView.tsx';
 import {
   DRAWER_TABS,
   fetchDrawer,
@@ -76,6 +76,14 @@ function displayCount(count: number | undefined): number | null {
   return typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : null;
 }
 
+/** One mark per section, before what was shared. */
+const TAB_ICON: Readonly<Record<DrawerTab, LucideIcon>> = { MEDIA: Images, PLACES: MapPin, PORTAVA: Ticket, VOICE: Mic, GIFS: Smile, LINKS: Link2, FILES: FileText };
+
+/** PORTAVA is the section's name in the API; people read the name of the app. */
+const tabName = (name: string) => (name === 'PORTAVA' ? 'RUMAZI' : name);
+/** The same name as it stands on the page: "Media", "GIFs". */
+const tabWord = (name: string) => (name === 'GIFS' ? 'GIFs' : tabName(name).charAt(0) + tabName(name).slice(1).toLowerCase());
+
 export function ContentDrawerSheet({
   visible,
   threadId,
@@ -84,13 +92,14 @@ export function ContentDrawerSheet({
   initialDrawer = null, onAsk,
 }: ContentDrawerSheetProps) {
   const palette = useTelegraphPalette();
-  const styles = useMemo(() => makeStyles(palette), [palette]);
+  const styles = useTelegraphStyles(makeStyles);
 
   const [tab, setTab] = useState<DrawerTab | null>(null);
   const [drawer, setDrawer] = useState<DrawerResponse | null>(initialDrawer);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState('');
+  const [typing, setTyping] = useState(false);
   const [results, setResults] = useState<SearchResult[] | null>(null);
   const [searching, setSearching] = useState(false);
 
@@ -160,24 +169,26 @@ export function ContentDrawerSheet({
     <Modal visible={visible} animationType="slide" onRequestClose={onClose} transparent>
       <KeyboardSafeScrollView style={styles.backdrop}>
         <View style={styles.sheet} testID="telegraph-content-drawer">
+          <View style={styles.handle} />
           <View style={styles.headerRow}>
-            <Text style={styles.heading}>Shared in this conversation</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={8}>
+            <Text style={styles.heading} accessibilityRole="header">Shared in this conversation</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={8} style={({ pressed }) => [styles.done, pressed && pressedLook]}>
               <Text style={styles.close}>Done</Text>
             </Pressable>
           </View>
 
-          <TextInput
+          <View style={[styles.searchBox, fieldRing(palette, typing)]}><Search size={20} strokeWidth={2.2} color={palette.mute} /><TextInput
             value={query}
             onChangeText={value => { resetSearch(); setQuery(value); }}
             onSubmitEditing={runSearch}
+            onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
             placeholder="Search this conversation"
             placeholderTextColor={palette.mute}
             style={styles.search}
             accessibilityLabel="Search this conversation"
             testID="telegraph-drawer-search-input"
             returnKeyType="search"
-          />
+          /></View>
           {onAsk ? (
             <Pressable
               accessibilityRole="button"
@@ -185,8 +196,11 @@ export function ContentDrawerSheet({
               onPress={onAsk}
               testID="telegraph-drawer-ask"
               hitSlop={4}
+              style={({ pressed }) => [styles.ask, pressed && pressedLook]}
             >
-              <Text style={styles.close}>Ask this conversation a question →</Text>
+              <MessageCircleQuestion size={21} strokeWidth={2.1} color={palette.recvText} />
+              <Text style={styles.askText}>Ask this conversation a question</Text>
+              <ChevronRight size={20} strokeWidth={2.2} color={palette.mute} />
             </Pressable>
           ) : null}
 
@@ -212,14 +226,14 @@ export function ContentDrawerSheet({
 
           {searching || (loading && results === null && !searchFailed) ? (
             <View style={styles.center} accessible accessibilityState={{ busy: true }} accessibilityLabel="Loading shared content">
-              <ActivityIndicator size="small" color={palette.operational} />
+              <ActivityIndicator size="small" color={palette.mute} />
             </View>
           ) : null}
 
           {searchFailed || (failed && !loading && !searching && results === null) ? (
             <View><Text style={styles.empty} testID="telegraph-drawer-failed">
               We could not read this conversation’s content. Try again.
-            </Text><Pressable accessibilityRole="button" onPress={() => { if (searchFailed) void runSearch(); if (failed) void load(tab); }} hitSlop={8}><Text style={[styles.close, { textAlign: 'center' }]}>Try again</Text></Pressable></View>
+            </Text><Pressable accessibilityRole="button" onPress={() => { if (searchFailed) void runSearch(); if (failed) void load(tab); }} hitSlop={8} style={({ pressed }) => [styles.done, { alignSelf: 'flex-start' }, pressed && pressedLook]}><Text style={styles.close}>Try again</Text></Pressable></View>
           ) : null}
 
           {!searchFailed && !searching && results !== null ? (
@@ -231,12 +245,15 @@ export function ContentDrawerSheet({
               renderItem={({ item }) => (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`Open message: ${item.snippet}`} accessibilityValue={{ text: item.tab ?? 'TEXT' }}
+                  accessibilityLabel={`Open message: ${item.snippet}`} accessibilityValue={{ text: item.tab ? tabWord(item.tab) : 'Text' }}
                   onPress={() => onOpenMessage?.(item.id)}
-                  style={styles.row}
+                  style={({ pressed }) => [styles.row, pressed && pressedLook]}
                 >
-                  <Text style={styles.rowTab}>{item.tab ?? 'TEXT'}</Text>
-                  <Text style={styles.rowTitle} numberOfLines={2}>{item.snippet}</Text>
+                  <RowMark tab={item.tab} color={palette.recvText} />
+                  <View style={styles.rowText}>
+                    <Text style={styles.rowTitle} numberOfLines={2}>{item.snippet}</Text>
+                    <Text style={styles.rowTab}>{item.tab ? tabWord(item.tab) : 'Text'}</Text>
+                  </View>
                 </Pressable>
               )}
             />
@@ -255,14 +272,17 @@ export function ContentDrawerSheet({
               renderItem={({ item }) => (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`${item.tab}: ${item.title ?? 'item'}`} accessibilityValue={spokenValue(item.links[0] ?? (!item.title && item.msgType))}
+                  accessibilityLabel={`${item.tab ? tabWord(item.tab) : 'Shared'}: ${item.title ?? 'item'}`} accessibilityValue={spokenValue(item.links[0] ?? (!item.title && kindWords(item.msgType)))}
                   onPress={() => onOpenMessage?.(item.id)}
-                  style={styles.row}
+                  style={({ pressed }) => [styles.row, pressed && pressedLook]}
                 >
-                  <Text style={styles.rowTab}>{item.tab}</Text>
-                  <Text style={styles.rowTitle} numberOfLines={2}>
-                    {item.links.length > 0 ? item.links[0] : (item.title ?? item.msgType)}
-                  </Text>
+                  <RowMark tab={item.tab} color={palette.recvText} />
+                  <View style={styles.rowText}>
+                    <Text style={styles.rowTitle} numberOfLines={2}>
+                      {item.links.length > 0 ? item.links[0] : (item.title ?? kindWords(item.msgType))}
+                    </Text>
+                    {item.tab ? <Text style={styles.rowTab}>{tabWord(item.tab)}</Text> : null}
+                  </View>
                 </Pressable>
               )}
             />
@@ -279,6 +299,18 @@ export function ContentDrawerSheet({
   );
 }
 
+/** What an item is when nobody gave it a name. The code of its kind is not for people to read. */
+const KIND_WORDS: Record<string, string> = {
+  image: 'Photo', video: 'Video', media: 'Photo or video', media_album: 'Album', voice: 'Voice message', gif: 'GIF', location: 'Location',
+  meetup_card: 'Meetup', discovery_card: 'Discovery card', portava_object: 'Shared item', system: 'Notice', text: 'Message',
+};
+const kindWords = (kind: string) => KIND_WORDS[kind] ?? kind.replace(/_/g, ' ');
+
+function RowMark({ tab, color }: { tab: DrawerTab | null; color: string }) {
+  const Icon = tab ? TAB_ICON[tab] : MessageCircle;
+  return <Icon size={22} strokeWidth={2} color={color} />;
+}
+
 function TabChip({
   label: name,
   active,
@@ -292,72 +324,49 @@ function TabChip({
   onPress: () => void;
   styles: ReturnType<typeof makeStyles>;
 }) {
-  // PORTAVA is the section's name in the API; people read the name of the app.
-  const label = name === 'PORTAVA' ? 'RUMAZI' : name;
+  const label = tabName(name), word = name === 'GIFS' ? 'GIFs' : label.slice(0, 1) + label.slice(1).toLowerCase();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
       accessibilityLabel={count === null ? label : `${label}, ${count}`}
       onPress={onPress}
-      style={[styles.chip, active ? styles.chipActive : null]}
+      style={({ pressed }) => [styles.chip, active ? styles.chipActive : null, pressed && pressedLook]}
       testID={`telegraph-drawer-tab-${name}`}
     >
       <Text style={[styles.chipText, active ? styles.chipTextActive : null]}>
-        {count === null ? label : `${label} ${count}`}
+        {count === null ? word : `${word} ${count}`}
       </Text>
     </Pressable>
   );
 }
 
-function makeStyles(p: TelegraphPalette) {
+const makeStyles = (p: TelegraphPalette) => {
+  const look = makeSheetLook(p);
   return StyleSheet.create({
-    backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'flex-end' },
-    sheet: {
-      backgroundColor: p.surface,
-      borderTopLeftRadius: radius.lg,
-      borderTopRightRadius: radius.lg,
-      paddingHorizontal: space.lg,
-      paddingTop: space.lg,
-      paddingBottom: space.xl,
-      maxHeight: '80%',
-      gap: space.sm,
-    },
-    headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    heading: { ...t.body, color: p.recvText, fontWeight: '800' },
-    close: { ...t.small, color: p.operational, fontWeight: '700' },
-    search: {
-      backgroundColor: p.surfaceRaised,
-      borderWidth: 1,
-      borderColor: p.hairline,
-      borderRadius: radius.md,
-      paddingHorizontal: space.md,
-      paddingVertical: 8,
-      color: p.recvText,
-    },
-    tabRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-    chip: {
-      paddingHorizontal: space.md,
-      paddingVertical: 5,
-      borderRadius: radius.pill,
-      backgroundColor: p.chipFill,
-    },
-    chipActive: { backgroundColor: p.operational },
-    chipText: { ...t.small, color: p.mute },
-    chipTextActive: { color: p.operationalOn, fontWeight: '700' },
-    center: { paddingVertical: space.lg, alignItems: 'center' },
-    row: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: space.sm,
-      paddingVertical: space.sm,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: p.hairline,
-    },
-    rowTab: { ...t.small, color: p.mute, width: 72 },
-    rowTitle: { ...t.small, color: p.recvText, flexShrink: 1 },
-    empty: { ...t.small, color: p.mute, paddingVertical: space.md },
+    backdrop: { flex: 1, backgroundColor: look.overlay.backgroundColor, justifyContent: 'flex-end' },
+    sheet: { ...look.sheet, paddingBottom: 24, gap: 12 },
+    handle: { ...look.handle, marginBottom: 2 },
+    headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+    heading: { ...say.sheet, fontSize: 23, lineHeight: 27, color: p.recvText, flex: 1 },
+    done: { minHeight: 44, borderRadius: 22, paddingHorizontal: 18, justifyContent: 'center', backgroundColor: p.soft },
+    close: { ...say.button, color: p.recvText },
+    searchBox: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50, borderRadius: 25, backgroundColor: p.soft, paddingHorizontal: 18 },
+    search: { ...say.words, ...ownRing, lineHeight: undefined, flex: 1, minWidth: 0, minHeight: 50, color: p.recvText, paddingVertical: 0 },
+    ask: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 4 },
+    askText: { ...say.label, color: p.recvText, flex: 1 },
+    tabRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    chip: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 15, borderRadius: 20, backgroundColor: p.soft },
+    chipActive: { backgroundColor: p.main },
+    chipText: { ...say.button, fontSize: 14, color: p.recvText },
+    chipTextActive: { color: p.mainOn },
+    center: { paddingVertical: 24, alignItems: 'center' },
+    row: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 4, paddingVertical: 9 },
+    rowText: { flex: 1, minWidth: 0 },
+    rowTab: { ...say.small, color: p.mute, marginTop: 2 },
+    rowTitle: { ...say.label, color: p.recvText },
+    empty: { ...say.body, color: p.mute, paddingVertical: 14 },
   });
-}
+};
 
 export default ContentDrawerSheet;

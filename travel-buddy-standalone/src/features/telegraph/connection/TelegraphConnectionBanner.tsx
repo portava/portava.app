@@ -9,6 +9,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { CloudOff, RefreshCw, Wifi } from 'lucide-react-native';
 
 import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts';
+import { say } from '../ui/look.ts';
 import { connectionCopy } from './connectionState.ts';
 import { useTelegraphConnection } from './connectionMonitor.ts';
 
@@ -25,7 +26,7 @@ export function TelegraphConnectionBanner() {
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
     >
-      <Icon size={14} color={v.state === 'OFFLINE' ? palette.surface : palette.recvText} />
+      <Icon size={16} strokeWidth={2.3} color={v.state === 'OFFLINE' ? palette.surface : palette.mute} />
       <Text style={[s.text, v.state === 'OFFLINE' ? s.textOffline : null]}>{copy}</Text>
     </View>
   );
@@ -33,9 +34,10 @@ export function TelegraphConnectionBanner() {
 
 // census T123: OFFLINE inverts the surface in either scheme (ink on light, light on dark).
 const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
-  bar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 8 },
+  bar: { flexDirection: 'row', alignItems: 'center', gap: 9, marginHorizontal: 12, marginBottom: 8, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 9 },
   barOffline: { backgroundColor: p.recvText },
-  barSoft: { backgroundColor: p.haze },
-  text: { flex: 1, fontSize: 12, lineHeight: 16, color: p.recvText },
+  /** Late, not lost: a quiet line. Only a connection that is gone gets a ground of its own. */
+  barSoft: { paddingVertical: 1, paddingHorizontal: 4 },
+  text: { ...say.small, flex: 1, color: p.mute },
   textOffline: { color: p.surface },
 });

@@ -107,7 +107,7 @@ const GOOD = [
   'For security purposes, you can only request this after 43 seconds.',
   'nightlife bookings require both you and the Buddy to be verified. Please complete identity verification.', 'Trip not found', 'Event not found',
   'You already reported @some_one.', 'iPhone photos of this kind cannot be read.', 'The header image could not be saved.',
-  'Boarding time must fall between arrival and departure', 'Too many uploads — please wait a moment and try again.',
+  'Boarding time must fall between arrival and departure', 'Too many uploads. Please wait a moment and try again.',
   'Network error. Please try again.', "Couldn't reach Rumazi. Check your connection and try again.",
   'You must be at least 18 years old to use this app.', 'Cannot invite yourself', 'Only the owner can archive a trip',
   'Your booking note contains content that violates Rent a Buddy policy. Please review our policy and try again.',

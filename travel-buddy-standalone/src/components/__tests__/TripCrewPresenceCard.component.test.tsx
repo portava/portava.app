@@ -16,6 +16,7 @@
  * RNTL v14: always await render().
  */
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { render, waitFor, fireEvent } from '@testing-library/react-native';
 
 import {
@@ -23,6 +24,7 @@ import {
 } from '../../features/trips/crew/TripCrewPresenceCard.tsx';
 import type { PresenceRead, PresenceEntry } from '../../features/trips/crew/tripPresence.ts';
 import type { TripCommandResult } from '../../services/tripCommands.ts';
+import { brand } from '../../theme/brand.ts';
 
 const TRIP_ID = 'trip-presence-test';
 const ALICE = 'user-alice';
@@ -69,6 +71,17 @@ describe('TripCrewPresenceCard', () => {
     expect(await findByText('Bob')).toBeTruthy();
     expect(await findByText(/Last known/)).toBeTruthy();
     expect(await findByText(/seen 2h ago/)).toBeTruthy();
+  });
+
+  it('prints the name of somebody last seen a while ago quieter than of somebody who is there now', async () => {
+    const { findByText } = await render(
+      <TripCrewPresenceCard tripId={TRIP_ID} names={NAMES} load={loader(board([
+        entry(), entry({ userId: BOB, freshness: 'last_known', isCurrent: false, observedSecondsAgo: 5400 }),
+      ]))} />,
+    );
+    const ink = async (name: string) => StyleSheet.flatten((await findByText(name)).props.style).color;
+    expect(await ink('Alice')).toBe(brand.ink);
+    expect(await ink('Bob')).toBe(brand.secondary);
   });
 
   it('says whose row it is from the answer, as @handle without a shown name; an older server\'s row stays "Crew member" (291)', async () => {
@@ -265,10 +278,13 @@ describe('the WRITE path — SET_PRESENCE reaching a screen', () => {
   it('Stop sharing issues CLEAR_PRESENCE, not a presence state', async () => {
     const clear = jest.fn(async () => applied);
     const set = jest.fn(async () => applied);
-    const { findByTestId } = await render(
+    const { findByTestId, getByRole, queryByText } = await render(
       <TripCrewPresenceCard tripId={TRIP_ID} load={loader(board([]))} set={set as any} clear={clear as any} />,
     );
-    fireEvent.press(await findByTestId('presence-clear'));
+    await findByTestId('presence-clear');
+    // The button of a running location share, in the same chapter of the page, says "Stop sharing". This one does not end that share.
+    expect(queryByText('Stop sharing')).toBeNull();
+    fireEvent.press(getByRole('button', { name: 'Stop sharing my status' }));
     await waitFor(() => expect(clear).toHaveBeenCalled());
     expect(set).not.toHaveBeenCalled();
   });

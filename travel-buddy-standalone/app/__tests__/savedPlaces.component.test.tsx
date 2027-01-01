@@ -1,4 +1,5 @@
 import React from 'react';
+import { AccessibilityInfo } from 'react-native';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import SavedPlacesScreen from '../saved-places.tsx';
 import { fileSavedPlace, loadSavedPlaces, type SavedPlaceSummary } from '../../src/services/savedPlaces.ts';
@@ -18,7 +19,12 @@ const cafe: SavedPlaceSummary = { key: 'p', placeId: 'canonical-id', collectionE
   city: 'Cebu', country: 'Philippines', latitude: 0, longitude: 123.9, savedAt: null,
   sources: ['wishlist'], listIds: ['global'], collectionIds: ['old'], pending: true };
 const collection = (id: string, name: string): Collection => ({ id, name, coverUrl: null, position: 0, itemCount: 0, isDefault: false, createdAt: '', updatedAt: '' });
-beforeEach(() => { jest.resetAllMocks(); });
+beforeEach(() => {
+ jest.resetAllMocks();
+ // The rows drawn while it loads ask the phone about motion, and the reset takes that answer away as well.
+ jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(true);
+ jest.mocked(AccessibilityInfo.addEventListener).mockReturnValue({ remove: () => {} } as never);
+});
 it('labels a successful empty library, and shows Retry instead of empty when the sources were unreadable', async () => {
  jest.mocked(loadSavedPlaces).mockResolvedValueOnce({ state: 'unavailable', places: [], unavailableSources: ['wishlist'] })
   .mockResolvedValueOnce({ state: 'ready', places: [], unavailableSources: [] });

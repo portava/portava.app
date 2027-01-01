@@ -163,7 +163,7 @@ describe("AgeGate — blocks when ageGateRequired is true", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Age verification required')).toBeTruthy();
+      expect(screen.getByRole('header', { name: 'Age verification required' })).toBeTruthy();
     });
   });
 
@@ -183,7 +183,7 @@ describe("AgeGate — blocks when ageGateRequired is true", () => {
     // Only explicit `false` clears the gate; a missing field (undefined) is treated
     // as requiring the gate (fail-closed) to guard against old-schema responses.
     await waitFor(() => {
-      expect(screen.getByText('Age verification required')).toBeTruthy();
+      expect(screen.getByRole('header', { name: 'Age verification required' })).toBeTruthy();
     });
   });
 });
@@ -207,7 +207,7 @@ describe("AgeGate — passes through when ageGateRequired is false", () => {
     await waitFor(() => {
       expect(screen.getByTestId('child-content')).toBeTruthy();
     });
-    expect(screen.queryByText('Age verification required')).toBeNull();
+    expect(screen.queryByRole('header', { name: 'Age verification required' })).toBeNull();
   });
 });
 
@@ -247,7 +247,7 @@ describe("AgeGate — fails CLOSED when profile fetch errors", () => {
       expect(screen.getByText('Verification check failed')).toBeTruthy();
     });
     expect(screen.queryByTestId('protected-child')).toBeNull();
-    expect(screen.queryByText('Age verification required')).toBeNull();
+    expect(screen.queryByRole('header', { name: 'Age verification required' })).toBeNull();
   });
 
   it("shows the retry screen (not children) when getMyProfile rejects", async () => {

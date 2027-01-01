@@ -7,7 +7,8 @@
  * shell's NOW and PLACES lenses.
  */
 import React from 'react';
-import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx'; import { RouteBackButton } from '../../src/components/ui/RouteBackButton.tsx';
+import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
+import { WorldBar } from '../../src/features/media/components/WorldBack.tsx';
 import { View, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -19,7 +20,7 @@ export default function MediaTimelineRoute() {
   const { placeId, label } = useLocalSearchParams<{ placeId?: string; label?: string }>();
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <FrontStatusBar style="light" /><RouteBackButton dark fallback="/(tabs)/media" />
+      <FrontStatusBar style="light" /><WorldBar />
       <View style={styles.body}>
         <MediaTimelineScreen
           placeId={typeof placeId === 'string' ? placeId : null}

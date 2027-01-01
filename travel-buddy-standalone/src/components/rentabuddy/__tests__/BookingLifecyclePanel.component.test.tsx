@@ -283,7 +283,7 @@ describe('L7 the other side did not come', () => {
   it('is offered to both sides, only for an accepted booking whose time has come', async () => {
     mockGetChanges.mockResolvedValue({ ok: true, data: { changeRequests: [] } });
     for (const [status, party, times, words] of [
-      ['confirmed', 'traveler', past, 'My Buddy did not come'], ['scheduled', 'buddy', past, 'The traveller did not come'],
+      ['confirmed', 'traveler', past, 'My Buddy did not come'], ['scheduled', 'buddy', past, 'The traveler did not come'],
       ['scheduled', 'traveler', ahead, null], ['requested', 'traveler', past, null], ['in_progress', 'traveler', past, null], ['completed', 'buddy', past, null],
     ] as const) {
       const view = await render(<BookingLifecyclePanel booking={{ ...booking(status), ...times }} party={party} onChanged={jest.fn()} />);

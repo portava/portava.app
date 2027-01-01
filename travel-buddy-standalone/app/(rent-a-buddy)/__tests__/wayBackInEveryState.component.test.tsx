@@ -63,17 +63,20 @@ const goBack = async () => {
   (router.back as jest.Mock).mockClear();
 };
 
+/** The last word of a title may stand in a text of its own; the heading says the whole of it. */
+const titled = (title: string) => screen.queryByRole('header', { name: title }) ?? screen.getByText(title);
+
 it.each(PAGES)('%s: can be left while it loads and after it failed', async (title, Page) => {
   await render(<Page />);
   await wait(1_000);
   expect(screen.getByText(/^(Loading|Checking)/)).toBeTruthy();
-  expect(screen.getByText(title)).toBeTruthy();
+  expect(titled(title)).toBeTruthy();
   await goBack();
 
   await wait(16_000);
   expect(screen.queryByText(/^(Loading|Checking)/)).toBeNull();
   expect(screen.getByText('Try again')).toBeTruthy();
-  expect(screen.getByText(title)).toBeTruthy();
+  expect(titled(title)).toBeTruthy();
   await goBack();
 });
 

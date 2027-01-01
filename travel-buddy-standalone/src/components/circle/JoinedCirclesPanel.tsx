@@ -11,12 +11,12 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
-import { MessageCircle, Users } from 'lucide-react-native';
+import { MessageCircle } from 'lucide-react-native';
 import { getProfileTabPage, type ProfileCircleItem } from '../../services/profileTabs.ts';
 import { useBlockedIds } from '../../context/BlockedIdsContext.tsx';
 import { primaryIdentityText } from '../../lib/displayIdentity.ts';
 import { Avatar } from '../ui/Avatar.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts'; import { circle, EDGE } from './circleLook.ts';
 
 type Props = {
   viewerId: string;
@@ -53,32 +53,28 @@ export function JoinedCirclesPanel({ viewerId, opening, onOpenChat }: Props) {
 
   return (
     <View style={s.card} testID="joined-circles">
-      <View style={s.head}>
-        <Users size={14} color={color.deep} />
-        <Text style={s.title}>Circles you belong to</Text>
-      </View>
+      <Text style={s.title} accessibilityRole="header">Circles you belong to</Text>
       {shown.map((c) => {
         const owner = primaryIdentityText({ name: c.ownerDisplayName, handle: c.ownerHandle });
         const title = `${owner}'s circle`;
         const busy = opening === c.circleOwnerId;
         return (
-          <View key={c.circleOwnerId} style={s.row}>
-            <Avatar uri={c.ownerAvatarUrl} name={owner.replace(/^@/, '')} size={36} />
-            <Text style={s.name} numberOfLines={1}>{title}</Text>
+          <View key={c.circleOwnerId} style={[circle.person, s.row]}>
+            <Avatar uri={c.ownerAvatarUrl} name={owner.replace(/^@/, '')} size={48} />
+            <Text style={s.name} numberOfLines={2}>{title}</Text>
             <Pressable
-              style={[s.open, opening !== null && !busy && s.dim]}
+              style={({ pressed }) => [circle.quietAct, s.open, opening !== null && !busy && circle.off, pressed && circle.pressed]}
               onPress={() => onOpenChat(c.circleOwnerId, title)}
               disabled={opening !== null}
               accessibilityRole="button"
               accessibilityLabel={`Open the chat of ${title}`}
               accessibilityState={{ disabled: opening !== null, busy }}
-              hitSlop={8}
               testID={`joined-circle-open-${c.circleOwnerId}`}
             >
-              {busy ? <ActivityIndicator size="small" color={color.onInk} /> : (
+              {busy ? <ActivityIndicator size="small" color={brand.ink} /> : (
                 <>
-                  <MessageCircle size={13} color={color.onInk} />
-                  <Text style={s.openText}>Open chat</Text>
+                  <MessageCircle size={18} strokeWidth={2.3} color={brand.ink} />
+                  <Text style={circle.quietActText}>Open chat</Text>
                 </>
               )}
             </Pressable>
@@ -86,17 +82,17 @@ export function JoinedCirclesPanel({ viewerId, opening, onOpenChat }: Props) {
         );
       })}
       {state === 'loading' ? (
-        <ActivityIndicator color={color.signal} />
+        <ActivityIndicator color={brand.ink} />
       ) : state === 'error' ? (
         <View style={s.failed}>
-          <Text style={s.note}>Couldn't load the circles you belong to.</Text>
-          <Pressable onPress={() => { void load(items.length > 0 ? next : null); }} accessibilityRole="button" accessibilityLabel="Try loading the circles you belong to again" hitSlop={8} testID="joined-circles-retry">
-            <Text style={s.link}>Try again</Text>
+          <Text style={circle.small}>Couldn't load the circles you belong to.</Text>
+          <Pressable onPress={() => { void load(items.length > 0 ? next : null); }} accessibilityRole="button" accessibilityLabel="Try loading the circles you belong to again" style={({ pressed }) => [circle.quietAct, pressed && circle.pressed]} testID="joined-circles-retry">
+            <Text style={circle.quietActText}>Try again</Text>
           </Pressable>
         </View>
       ) : next ? (
-        <Pressable onPress={() => { void load(next); }} accessibilityRole="button" accessibilityLabel="Show more circles you belong to" hitSlop={8} testID="joined-circles-more">
-          <Text style={s.link}>Show more</Text>
+        <Pressable onPress={() => { void load(next); }} accessibilityRole="button" accessibilityLabel="Show more circles you belong to" style={({ pressed }) => [circle.quietAct, pressed && circle.pressed]} testID="joined-circles-more">
+          <Text style={circle.quietActText}>Show more</Text>
         </Pressable>
       ) : null}
     </View>
@@ -104,21 +100,10 @@ export function JoinedCirclesPanel({ viewerId, opening, onOpenChat }: Props) {
 }
 
 const s = StyleSheet.create({
-  card: {
-    marginHorizontal: space.lg, marginTop: space.md, padding: space.md, gap: space.sm,
-    backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze,
-  },
-  head: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  title: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: 4 },
-  name: { ...t.body, color: color.ink, fontWeight: '600', flex: 1 },
-  open: {
-    flexDirection: 'row', alignItems: 'center', gap: 4,
-    paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.ink,
-  },
-  dim: { opacity: 0.5 },
-  openText: { ...t.small, color: color.onInk, fontWeight: '700' },
-  failed: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
-  note: { ...t.small, color: color.mute },
-  link: { ...t.small, color: color.signal, fontWeight: '700' },
+  card: { marginHorizontal: EDGE, marginTop: 30, gap: 2 },
+  title: { ...circle.title, marginBottom: 4 },
+  row: { flexWrap: 'wrap', rowGap: 6 }, // the button goes under a name that would be cut beside it
+  name: { ...circle.name, flexGrow: 1, flexShrink: 1, flexBasis: 112, minWidth: 0 },
+  open: { marginLeft: 'auto' },
+  failed: { alignItems: 'flex-start', gap: 10 },
 });

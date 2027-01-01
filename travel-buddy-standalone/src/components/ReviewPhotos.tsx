@@ -6,9 +6,9 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { CachedImage } from './CachedImage.tsx';
 import { FullscreenPhoto } from './ui/FullscreenPhoto.tsx';
-import { color, radius, space } from '../theme/tokens.ts';
+import { color, space } from '../theme/tokens.ts';
 
-const TILE = 96;
+const TILE = 132;
 
 export function ReviewPhotos({ photos }: { photos?: string[] }) {
   if (!photos?.length) return null;
@@ -25,7 +25,7 @@ export function ReviewPhotos({ photos }: { photos?: string[] }) {
 }
 
 const s = StyleSheet.create({
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm },
-  tile: { width: TILE, height: TILE, borderRadius: radius.sm, overflow: 'hidden', backgroundColor: color.haze },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  tile: { width: TILE, height: TILE, borderRadius: 18, overflow: 'hidden', backgroundColor: color.haze },
   picture: { width: TILE, height: TILE },
 });

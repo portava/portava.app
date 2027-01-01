@@ -190,11 +190,10 @@ jest.mock('../../../src/components/PlanPickerController', () => ({
 // ── Heavy sub-components ──────────────────────────────────────────────────────
 const Null = () => null;
 
-// The tabs receive discoveryHeader as listHeaderComponent and render it inside
-// their FlatList.  Rendering it from the stub keeps the header UI (including
-// the Featured banner) accessible without pulling in the tabs' native deps.
-const HeaderOnly = ({ listHeaderComponent }: { listHeaderComponent?: React.ReactElement | null }) =>
-  listHeaderComponent ?? null;
+// The tabs receive the rows above their list as `strips` and draw them inside it.
+// Drawing them from the stub keeps the Featured banner reachable without pulling
+// in the tabs' native deps (the real tabs: *.belowTheRows and ForYouTab.pullToRefresh).
+const HeaderOnly = ({ strips }: { strips?: React.ReactNode }) => strips || null;
 
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/layover/LayoverModeSheet',         () => ({ LayoverModeSheet:         Null }));
@@ -241,7 +240,7 @@ jest.mock('../../../src/services/discoveryLocalCache', () => ({
 }));
 
 // ── Constant ──────────────────────────────────────────────────────────────────
-const BANNER_A11Y_LABEL = "Featured by Rumazi — see this week's top picks";
+const BANNER_A11Y_LABEL = "Featured by Rumazi: see this week's top picks";
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 

@@ -10,12 +10,14 @@
  */
 import React, { useRef, useState } from 'react';
 import {
-  View, Text, Pressable, ScrollView, StyleSheet, ActivityIndicator,
+  View, Text, Pressable, StyleSheet, ActivityIndicator,
 } from 'react-native'; import { SavingSwitch } from '../../../components/ui/SavingSwitch.tsx';
 import {
-  Navigation, EyeOff, RefreshCw, Users, Info, MapPin,
+  Navigation, RefreshCw,
 } from 'lucide-react-native';
-import { color, space, radius, type as t, shadow, icon, dot} from '../../../theme/tokens.ts';
+import { avatar, dot, icon } from '../../../theme/tokens.ts';
+import { brand, corner, voice } from '../../../theme/brand.ts';
+import { SIDE, tripCard, tripCardInk, switchLook } from '../shared/tripLook.tsx';
 import { useBlockedIds } from '../../../context/BlockedIdsContext.tsx';
 import { CrewMemberCard } from './CrewMemberCard.tsx'; import { MenuFocusList, MenuFocusHost } from '../../../components/interaction/MenuFocusScope.tsx';
 import { CrewCallCard } from './CrewCallCard.tsx';
@@ -55,56 +57,51 @@ function DensityMap({ members }: { members: CrewMemberCardType[] }) {
 
         {/* Density dot: active members */}
         {active.length > 0 && (
-          <View style={[dm.clusterDot, { top: '28%', left: '55%', backgroundColor: color.deep }]}>
-            <Text style={dm.clusterText}>{active.length}</Text>
+          <View style={[dm.clusterDot, { top: '26%', left: '58%' }, dm.near]}>
+            <Text style={[dm.clusterText, dm.onDark]}>{active.length}</Text>
           </View>
         )}
         {arrived.length > 0 && (
-          <View style={[dm.clusterDot, { top: '47%', left: '46%', backgroundColor: color.success }]}>
+          <View style={[dm.clusterDot, { top: '52%', left: '47%', backgroundColor: brand.paper }]}>
             <Text style={dm.clusterText}>{arrived.length}</Text>
           </View>
         )}
         {live.length > 0 && (
-          <View style={[dm.clusterDot, { top: '35%', left: '30%', backgroundColor: color.signalStrong }]} testID="crew-density-live">
+          <View style={[dm.clusterDot, { top: '34%', left: '28%', backgroundColor: brand.orange }]} testID="crew-density-live">
             <Text style={dm.clusterText}>{live.length}</Text>
           </View>
         )}
         {lastKnown.length > 0 && (
-          <View style={[dm.clusterDot, { top: '60%', left: '62%', backgroundColor: color.mute }]} testID="crew-density-last-known">
-            <Text style={dm.clusterText}>{lastKnown.length}</Text>
+          <View style={[dm.clusterDot, { top: '62%', left: '70%', backgroundColor: brand.secondary }]} testID="crew-density-last-known">
+            <Text style={[dm.clusterText, dm.onDark]}>{lastKnown.length}</Text>
           </View>
         )}
 
         {/* City label */}
-        <View style={dm.cityLabel}>
-          <Text style={dm.cityText}>Approximate area</Text>
-        </View>
+        <Text style={dm.cityText}>Approximate area</Text>
       </View>
 
       {/* Legend */}
       <View style={dm.legend}>
         <View style={dm.legendItem}>
-          <View style={[dm.dot, { backgroundColor: color.signalStrong }]} />
+          <View style={[dm.dot, { backgroundColor: brand.orange }]} />
           <Text style={dm.legendText}>Live</Text>
         </View>
         <View style={dm.legendItem}>
-          <View style={[dm.dot, { backgroundColor: color.success }]} />
+          <View style={[dm.dot, { backgroundColor: brand.paper }]} />
           <Text style={dm.legendText}>Arrived</Text>
         </View>
         <View style={dm.legendItem}>
-          <View style={[dm.dot, { backgroundColor: color.deep }]} />
+          <View style={[dm.dot, dm.near]} />
           <Text style={dm.legendText}>Nearby</Text>
         </View>
         <View style={dm.legendItem}>
-          <View style={[dm.dot, { backgroundColor: color.mute }]} />
+          <View style={[dm.dot, { backgroundColor: brand.secondary }]} />
           <Text style={dm.legendText}>Last known</Text>
         </View>
       </View>
 
-      <View style={dm.noteRow}>
-        <Info size={11} color={color.mute} />
-        <Text style={dm.note}>These bubbles show approximate areas.</Text>
-      </View>
+      <Text style={dm.note}>These bubbles show approximate areas.</Text>
     </View>
   );
 }
@@ -122,6 +119,8 @@ const VISIBILITY_OPTIONS: { value: VisibilityLevel; label: string; sub: string }
 ];
 
 const PAUSED = 'Location sharing is paused or off in Settings.';
+/** What the people of a running share see of its owner, in the words it was chosen by. An answer without a level says nothing. */
+const SHARED_AS: Record<string, string> = { city_only: 'City only', neighborhood: 'Neighborhood', nearby: 'Nearby (approx.)' };
 
 function VisibilitySelector({ value, onChange, paused }: {
   value: VisibilityLevel; onChange: (v: VisibilityLevel) => void; /** Settings hide this person, so the choice waits. */ paused: boolean;
@@ -129,19 +128,19 @@ function VisibilitySelector({ value, onChange, paused }: {
   return (
     <View style={vs.wrap}>
       <Text style={vs.label}>Default visibility</Text>
-      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={vs.row}>
+      <View style={vs.row}>
         {VISIBILITY_OPTIONS.map((opt) => (
           <Pressable
             accessibilityRole="button"
             accessibilityState={{ selected: Boolean(value === opt.value) }}
             key={opt.value}
-            style={[vs.chip, value === opt.value && vs.chipActive]}
+            style={({ pressed }) => [vs.chip, value === opt.value && vs.chipActive, pressed && s.pressed]}
             onPress={() => onChange(opt.value)}
           >
             <Text style={[vs.chipLabel, value === opt.value && vs.chipLabelActive]}>{opt.label}</Text>
           </Pressable>
         ))}
-      </ScrollView>
+      </View>
       <Text style={vs.sub}>
         {paused ? `${PAUSED} The crew does not see your area, and your choice here counts when you turn sharing on again.` : VISIBILITY_OPTIONS.find((o) => o.value === value)?.sub ?? ''}
       </Text>
@@ -173,7 +172,7 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
   const [liveShareOpen, setLiveShareOpen] = useState(false); const listTitle = useRef<Text>(null);
   const ghostMode = prefs?.ghostModeEnabled ?? true;
   const notMember = typeof unknown === 'object' ? unknown : null;
-  const stopButton = <Pressable accessibilityRole="button" disabled={stopping} style={s.shareBtn} onPress={() => { void sharing.stop(); }}>
+  const stopButton = <Pressable accessibilityRole="button" disabled={stopping} style={({ pressed }) => [s.shareBtn, pressed && s.pressed]} onPress={() => { void sharing.stop(); }}>
     <Text style={s.shareBtnText}>{stopping ? 'Stopping…' : 'Stop sharing'}</Text>
   </Pressable>;
   const until = notMember?.until && clockTime(notMember.until);
@@ -184,7 +183,7 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
       : notMember.unsure ? 'You are not a member of this trip. Could not check whether your location share is still running.'
       : until ? `You are no longer a member of this trip. Your share should have been stopped. It ends at ${until} at the latest.`
       : 'Location sharing is for people who have joined this trip.'}</Text>
-    {[sharesNotice, startWarning, stopWarning].map(text => text ? <Text key={text} accessibilityRole="alert">{text}</Text> : null)}
+    {[sharesNotice, startWarning, stopWarning].map(text => text ? <Text key={text} accessibilityRole="alert" style={s.alert}>{text}</Text> : null)}
     {notMember.stopRefused && !notMember.running ? (until || notMember.unsure ? <Text style={s.controlSub}>It cannot be stopped here.</Text> : null)
       : until || notMember.unsure || startWarning || stopWarning || stopping ? stopButton : null}
   </>) : (
@@ -196,20 +195,21 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
             <Text style={s.controlLabel}>Temporary location sharing</Text>
             {alone ? <Text style={s.controlSub}>Nobody you chose is on this trip any more, so nobody can see you through this share.</Text> : paused ? <Text style={s.controlSub}>{PAUSED} Nobody sees this share now. If you turn sharing on again before it ends, {names?.join(', ') || 'the crew members you chose'} can see it again.</Text>
               : <Text style={s.controlSub}>Audience · {names?.join(', ') || 'Selected crew members'}</Text>}
+            {SHARED_AS[share.visibilityLevel] ? <Text style={s.controlSub}>How exact · {SHARED_AS[share.visibilityLevel]}</Text> : null}
             <Text style={s.controlSub}>Ends at {clockTime(share.expiresAt)}</Text>
             {paused === null && <Text style={s.controlSub}>Could not check whether location sharing is paused in Settings.</Text>}
             {sharing.ghostSure && !paused && <Text style={s.controlSub}>Ghost Mode hides this share until you turn it off.</Text>}
           </View>
         );
       })}
-      {stopWarning ? <Text accessibilityRole="alert">{stopWarning}</Text>
-        : !own && unknown ? <Text accessibilityRole="alert">Could not check your active shares. Sharing may still be on.</Text>
+      {stopWarning ? <Text accessibilityRole="alert" style={s.alert}>{stopWarning}</Text>
+        : !own && unknown ? <Text accessibilityRole="alert" style={s.alert}>Could not check your active shares. Sharing may still be on.</Text>
         : null}
-      {!!startWarning && <Text accessibilityRole="alert">{own?.length ? 'An earlier request to share may still arrive and change who sees you.' : startWarning}</Text>}
-      {!!sharesNotice && <Text accessibilityRole="alert">{sharesNotice}</Text>}
+      {!!startWarning && <Text accessibilityRole="alert" style={s.alert}>{own?.length ? 'An earlier request to share may still arrive and change who sees you.' : startWarning}</Text>}
+      {!!sharesNotice && <Text accessibilityRole="alert" style={s.alert}>{sharesNotice}</Text>}
       {(!own || own.length > 0 || startWarning || stopWarning || stopping) && stopButton}
-      {!!warning && <Text accessibilityRole="alert">{warning}</Text>}
-      {settingsWarnings?.map(text => <Text key={text} accessibilityRole="alert">{text}</Text>)}
+      {!!warning && <Text accessibilityRole="alert" style={s.alert}>{warning}</Text>}
+      {settingsWarnings?.map(text => <Text key={text} accessibilityRole="alert" style={s.alert}>{text}</Text>)}
     </>
   );
   if (stopOnly) return !(own?.length || notMember?.until || notMember?.unsure || unknown === 'unanswered' || startWarning || stopWarning || sharesNotice || stopping) ? null
@@ -219,7 +219,7 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
       <View style={s.disabled}>
         <Text style={s.disabledText}>Crew location coordination is not available for this trip.</Text>
         {stopControls}
-        <TripNearbyCard tripId={tripId} hidden={ghostMode} />
+        <TripNearbyCard tripId={tripId} hidden={ghostMode} unread={!prefs} joined={!notMember} />
       </View>
     );
   }
@@ -228,47 +228,42 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
     <View style={s.wrap}>
       {/* Crew voice room — Start / Join affordance (members only) */}
       <CrewCallCard tripId={tripId} />
-      <TripNearbyCard tripId={tripId} hidden={ghostMode} />
+      <TripNearbyCard tripId={tripId} hidden={ghostMode} unread={!prefs} joined={!notMember} />
 
       {/* Ghost mode + share controls */}
       <View style={s.controlsCard}>
         {stopControls}
-        {notMember ? null : !prefs ? (sharing.loading ? <ActivityIndicator accessible accessibilityLabel="Loading location settings" /> :
-          <Pressable accessibilityRole="button" onPress={sharing.reload}>
+        {notMember ? null : !prefs ? (sharing.loading ? <ActivityIndicator accessible accessibilityLabel="Loading location settings" color={brand.ink} style={s.waiting} /> :
+          <Pressable accessibilityRole="button" onPress={sharing.reload} style={s.again}>
             <Text style={s.controlLabel}>Could not load location settings. Try again.</Text>
           </Pressable>) : <>
 
         <View style={s.controlRow}>
           <View style={s.controlInfo}>
-            <EyeOff size={16} color={color.mute} />
-            <View>
+            <View style={{ flex: 1 }}>
               <Text style={s.controlLabel}>Ghost Mode</Text>
               <Text style={s.controlSub}>Hide your location from the crew map</Text>
             </View>
           </View>
           {saving && (
-            <ActivityIndicator size="small" color={color.signal} />
+            <ActivityIndicator size="small" color={brand.ink} />
           )}
           <SavingSwitch
             accessibilityLabel="Ghost Mode"
             value={ghostMode}
             disabled={saving} busy={saving}
             onValueChange={value => { void sharing.save({ ghostModeEnabled: value }); }}
-            trackColor={{ true: color.signal }}
+            {...switchLook}
           />
         </View>
-
-        <View style={s.divider} />
 
         <VisibilitySelector
           value={prefs.defaultVisibility} paused={paused === true}
           onChange={value => { void sharing.save({ defaultVisibility: value }); }}
         />
 
-        <View style={s.divider} />
-
-        {sharing.idle && <Pressable accessibilityRole="button" style={s.shareBtn} onPress={() => { setLiveShareOpen(true); }}>
-          <Navigation size={15} color={color.signal} />
+        {sharing.idle && <Pressable accessibilityRole="button" style={({ pressed }) => [s.shareBtn, pressed && s.pressed]} onPress={() => { setLiveShareOpen(true); }}>
+          <Navigation size={19} strokeWidth={2.3} color={brand.paper} />
           <Text style={s.shareBtnText}>Share location temporarily</Text>
         </Pressable>}
         </>}
@@ -280,24 +275,22 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
       {/* Members list */}
       <View style={s.listCard}>
         <View style={s.listHead}>
-          <Users size={15} color={color.ink} />
-          <Text ref={listTitle} testID="crew-list-title" style={s.listTitle}>
-            {totalCount} crew member{totalCount !== 1 ? 's' : ''}
+          <Text ref={listTitle} accessibilityRole="header" testID="crew-list-title" style={s.listTitle}>
+            {/* Nobody was counted yet, so no number: a crew that is still being read is not an empty one. */}
+            {(loading || error) && members.length === 0 ? 'Crew members' : `${totalCount} crew member${totalCount !== 1 ? 's' : ''}`}
           </Text>
-          <View style={{ flex: 1 }} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Refresh crew map" onPress={() => { sharing.reload(); void refresh(); }} hitSlop={15}>
-            <RefreshCw size={15} color={color.mute} />
+          <Pressable accessibilityRole="button" accessibilityLabel="Refresh crew map" onPress={() => { sharing.reload(); void refresh(); }} style={({ pressed }) => [s.round, pressed && s.pressed]}>
+            <RefreshCw size={20} strokeWidth={2.3} color={brand.ink} />
           </Pressable>
         </View>
 
         <MenuFocusList order={members.map(m => m.userId)} fallback={listTitle}>
           {(loading || error) && members.length === 0 ? (
             <View style={s.center}>
-              {error ? <Text style={s.errorText}>{error}</Text> : null}{loading ? <ActivityIndicator accessible accessibilityLabel="Loading crew" color={color.signal} /> : null}
+              {error ? <Text style={s.errorText}>{error}</Text> : null}{loading ? <ActivityIndicator accessible accessibilityLabel="Loading crew" color={brand.ink} /> : null}
             </View>
           ) : members.length === 0 ? (
             <View style={s.emptyWrap}>
-              <MapPin size={28} color={color.mute} />
               <Text style={s.emptyTitle}>No crew members yet</Text>
               <Text style={s.emptySub}>Invite friends to your trip to see their approximate location here.</Text>
             </View>
@@ -329,95 +322,79 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
 }
 
 const s = StyleSheet.create({
-  wrap: { gap: space.md, padding: space.lg },
-  disabled: { padding: space.lg, alignItems: 'center' },
-  disabledText: { ...t.body, color: color.mute, textAlign: 'center' },
-  controlsCard: {
-    backgroundColor: color.paperRaised, borderRadius: radius.lg,
-    borderWidth: 1, borderColor: color.haze, padding: space.md, ...shadow.card,
-  },
-  controlRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  controlInfo: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  controlLabel: { ...t.small, fontWeight: '700', color: color.ink },
-  controlSub: { ...t.small, color: color.mute, fontSize: 11 },
-  divider: { height: 1, backgroundColor: color.haze, marginVertical: space.md },
+  wrap: { gap: 14, paddingHorizontal: SIDE, paddingTop: 18 },
+  disabled: { ...tripCard.wrap, paddingVertical: 20, paddingHorizontal: 20 },
+  disabledText: tripCard.body,
+  controlsCard: { padding: 20, borderRadius: corner.card, backgroundColor: brand.soft },
+  controlRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  controlInfo: { flex: 1, flexDirection: 'row', alignItems: 'center' },
+  controlLabel: tripCard.title,
+  controlSub: { ...tripCard.detail, marginTop: 2 },
+  alert: { ...tripCard.body, color: brand.strong, marginVertical: 8 },
+  waiting: { alignSelf: 'flex-start' },
+  again: { minHeight: 44, justifyContent: 'center' },
   shareBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm,
-    borderWidth: 1.5, borderColor: color.signal, borderRadius: radius.md, paddingVertical: 10,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: 54, marginVertical: 14,
+    paddingHorizontal: 20, paddingVertical: 14, borderRadius: 27, backgroundColor: brand.ink,
   },
-  shareBtnText: { ...t.small, fontWeight: '800', color: color.signalStrong },
-  listCard: {
-    backgroundColor: color.paperRaised, borderRadius: radius.lg,
-    borderWidth: 1, borderColor: color.haze, padding: space.md, ...shadow.card,
-  },
-  listHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.md },
-  listTitle: { ...t.bodyStrong, color: color.ink, fontSize: 15 },
-  center: { paddingVertical: space.xl, alignItems: 'center' },
-  errorText: { ...t.small, color: '#DC2626' },
-  emptyWrap: { alignItems: 'center', paddingVertical: space.xl, gap: space.sm },
-  emptyTitle: { ...t.bodyStrong, color: color.ink },
-  emptySub: { ...t.small, color: color.mute, textAlign: 'center' },
+  shareBtnText: { ...voice.button, color: brand.paper, flexShrink: 1, textAlign: 'center' },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
+  listCard: { marginTop: 10 },
+  listHead: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 4 },
+  listTitle: { ...voice.section, color: brand.ink, flex: 1 },
+  round: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.soft },
+  center: { paddingVertical: 20, alignItems: 'flex-start' },
+  errorText: { ...tripCard.body, color: brand.strong },
+  emptyWrap: { paddingVertical: 10 },
+  emptyTitle: { ...voice.card, color: brand.ink },
+  emptySub: { ...tripCard.body, marginTop: 2 },
 });
 
 const vs = StyleSheet.create({
-  wrap: { gap: 6 },
-  label: { ...t.small, fontWeight: '700', color: color.ink, fontSize: 12 },
-  row: { gap: space.sm, paddingVertical: 4 },
-  chip: {
-    paddingHorizontal: space.md, paddingVertical: 6,
-    borderRadius: radius.pill, borderWidth: 1,
-    borderColor: color.haze, backgroundColor: color.paper,
-  },
-  chipActive: { borderColor: color.signal, backgroundColor: '#FFF5F5' },
-  chipLabel: { ...t.small, color: color.ink, fontWeight: '600', fontSize: 12 },
-  chipLabelActive: { color: color.signalStrong, fontWeight: '800' },
-  sub: { ...t.small, color: color.mute, fontSize: 11 },
+  wrap: { marginTop: 22 },
+  label: tripCard.title,
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+  chip: { ...tripCard.button, paddingHorizontal: 15 },
+  chipActive: { backgroundColor: brand.ink },
+  chipLabel: tripCard.buttonText,
+  chipLabelActive: { color: brand.paper },
+  sub: { ...tripCard.detail, marginTop: 10 },
 });
 
-/** Concentric visualization rings for the crew density map. Ratio is deliberate — not avatar sizes. */
-const CREW_MAP_RING_OUTER = 110;
-const CREW_MAP_RING_INNER = 70;
+/** The rings around the middle of the crew. They grow with the page, so they are drawn and not sized like a face. */
+const CREW_MAP_RING_OUTER = 230;
+const CREW_MAP_RING_INNER = 130;
 
 const dm = StyleSheet.create({
-  wrap: {
-    backgroundColor: color.paperRaised, borderRadius: radius.lg,
-    borderWidth: 1, borderColor: color.haze, overflow: 'hidden', ...shadow.card,
-  },
-  map: { height: 140, backgroundColor: '#DDE6E8', position: 'relative' },
+  wrap: { borderRadius: corner.card, overflow: 'hidden', backgroundColor: brand.ink },
+  map: { height: 220, overflow: 'hidden' },
   ringOuter: {
-    position: 'absolute', top: '15%', left: '20%',
+    position: 'absolute', top: '50%', left: '50%', marginTop: -CREW_MAP_RING_OUTER / 2, marginLeft: -CREW_MAP_RING_OUTER / 2,
     width: CREW_MAP_RING_OUTER, height: CREW_MAP_RING_OUTER, borderRadius: CREW_MAP_RING_OUTER / 2,
-    borderWidth: 1.5, borderColor: color.deep + '33',
-    backgroundColor: color.deep + '08',
+    borderWidth: 1.5, borderColor: brand.inkLine,
   },
   ringInner: {
-    position: 'absolute', top: '30%', left: '32%',
+    position: 'absolute', top: '50%', left: '50%', marginTop: -CREW_MAP_RING_INNER / 2, marginLeft: -CREW_MAP_RING_INNER / 2,
     width: CREW_MAP_RING_INNER, height: CREW_MAP_RING_INNER, borderRadius: CREW_MAP_RING_INNER / 2,
-    borderWidth: 1.5, borderColor: color.deep + '55',
-    backgroundColor: color.deep + '14',
+    borderWidth: 1.5, borderColor: brand.inkLine, backgroundColor: brand.dark,
   },
   center: {
-    position: 'absolute', top: '45%', left: '47%',
-    width: icon.s14, height: icon.s14, borderRadius: icon.s14 / 2,
-    backgroundColor: color.signal, borderWidth: 2, borderColor: color.paper,
+    position: 'absolute', top: '50%', left: '50%', marginTop: -dot.s10 / 2, marginLeft: -dot.s10 / 2,
+    width: dot.s10, height: dot.s10, borderRadius: dot.s10 / 2, backgroundColor: brand.accent,
   },
   clusterDot: {
-    position: 'absolute', width: icon.s22, height: icon.s22, borderRadius: icon.s22 / 2,
+    position: 'absolute', width: avatar.s42, height: avatar.s42, borderRadius: avatar.s42 / 2,
     alignItems: 'center', justifyContent: 'center',
-    borderWidth: 2, borderColor: color.paper,
   },
-  clusterText: { color: color.onInk, fontWeight: '800', fontSize: 10 },
-  cityLabel: {
-    position: 'absolute', bottom: '10%', left: '5%',
-    backgroundColor: 'rgba(255,255,255,0.75)', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4,
-  },
-  cityText: { ...t.small, color: color.ink, fontWeight: '700', fontSize: 10 },
-  legend: { flexDirection: 'row', gap: space.lg, padding: space.md },
-  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  dot: { width: dot.s10, height: dot.s10, borderRadius: dot.s10 / 2 },
-  legendText: { ...t.small, color: color.mute, fontSize: 12 },
-  noteRow: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.md, paddingBottom: space.md },
-  note: { ...t.small, color: color.mute, fontSize: 11 },
+  near: { backgroundColor: brand.ink, borderWidth: 2, borderColor: brand.paper },
+  clusterText: { fontSize: 18, lineHeight: 22, fontWeight: '800', letterSpacing: -0.4, color: brand.ink },
+  onDark: { color: brand.paper },
+  cityText: { ...tripCardInk.title, position: 'absolute', top: 18, left: 20 },
+  legend: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 18, rowGap: 8, paddingHorizontal: 20, paddingTop: 14 },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  dot: { width: icon.s14, height: icon.s14, borderRadius: icon.s14 / 2 },
+  legendText: { ...tripCardInk.body, fontSize: 15, lineHeight: 20 },
+  note: { ...tripCardInk.detail, paddingHorizontal: 20, paddingTop: 6, paddingBottom: 20 },
 });
 
 /** For the trip screen when it cannot show the trip: this person's own share, as long as one may run, and Stop. */

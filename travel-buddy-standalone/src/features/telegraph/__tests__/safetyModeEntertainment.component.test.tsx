@@ -21,6 +21,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { render, screen, fireEvent } from '@testing-library/react-native';
 
+// NOTE: intentional stub — the menu keeps clear of the home bar, and no provider stands around it here.
+jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, bottom: 34, left: 0, right: 0 }) }));
+
 // NOTE: intentional stub — TESTING.md Rule 6. Only the `Modal` key is
 // intercepted; every other react-native export falls through via Reflect.get.
 jest.mock('react-native', () => {
@@ -99,7 +102,7 @@ describe('§15.2 — the trip and circle chat raises the same bar (source level;
     expect(line).toContain('<SafetyModeBar threadId={thread.id} refreshKey={messages[messages.length - 1]?.id ?? null}');
     expect(line).toContain('senderLabel={(uid) => senderLabelFor(messages, uid, userId ?? null)}');
     expect(line).toContain('onModeChange={(m) => setSafetyQuiet(m.deprioritizeEntertainment)}');
-    const railOwner = '<GroupSharedContext threadId={thread.id} />';
+    const railOwner = '<GroupSharedContext threadId={thread.id} lead={shortcut} scrolled={railCollapsed} />';
     expect(group).toContain(railOwner);
     expect(group.indexOf(line)).toBeLessThan(group.indexOf(railOwner));
     expect(context).toMatch(/export function GroupSharedContext\b[\s\S]*?<GroupContextContent\b[^>]*threadId=\{threadId\}/);

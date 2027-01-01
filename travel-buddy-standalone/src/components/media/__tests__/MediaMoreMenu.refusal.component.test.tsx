@@ -213,3 +213,24 @@ describe('a report, and who can see a post', () => {
     expect(said()).toEqual([['Could not change who can see this post', text]]);
   });
 });
+
+describe('what takes something away, and what reports it', () => {
+  const inList = (name: string) => {
+    for (let at = screen.getByRole('button', { name }).parent; at; at = at.parent) if (/ScrollView/.test(String(at.type))) return true;
+    return false;
+  };
+  const show = (props: object) => render(<MediaMoreMenu visible mediaId="media-1" creatorId="creator-1" isOwner={false} onClose={jest.fn()} {...props} />);
+  const names = () => screen.getAllByRole('button').map(row => row.props.accessibilityLabel);
+
+  it('stands below the list, where it is in sight without scrolling', async () => {
+    await show({ isGems: true, gemId: 'gem-1', hideable: { category: 'nightlife', topics: ['neon'] } });
+    expect(names()).toEqual(['Close', 'Not interested', 'Hide', 'Hide this category (nightlife)', 'Mute #neon', 'Mute creator', 'Unfollow creator', 'Why this?', 'Report', 'Block creator', 'Wrong place']);
+    expect(['Not interested', 'Why this?', 'Report', 'Block creator', 'Wrong place'].map(inList)).toEqual([true, true, false, false, false]);
+  });
+
+  it.each([[false, ['Close', 'Edit', 'Change visibility', 'Delete']], [true, ['Close', 'Remove gem']]])('an owner has their own actions only (gem: %s)', async (isGems, rows) => {
+    await show({ isOwner: true, isGems });
+    expect(names()).toEqual(rows);
+    expect(inList(rows.at(-1)!)).toBe(false);
+  });
+});

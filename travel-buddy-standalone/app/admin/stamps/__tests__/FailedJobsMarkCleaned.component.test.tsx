@@ -167,7 +167,7 @@ describe('FailedJobsScreen — Mark cleaned badge dismissal', () => {
     // Confirmation Alert + error Alert.
     await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(2));
     const errorCall = alertSpy.mock.calls[1];
-    expect(errorCall[0]).toBe('Error');
+    expect(errorCall[0]).toBe('There was a problem');
     expect(errorCall[1]).toBe('DB write failed');
 
     // Badge and row are still there.

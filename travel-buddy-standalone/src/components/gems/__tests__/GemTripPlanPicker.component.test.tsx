@@ -83,7 +83,7 @@ describe('GemTripPlanPicker', () => {
     const { findByText, getByTestId } = await mount();
     await findByText('Dalmatia');
     await fireEvent.press(getByTestId('gem-plan-trip-t1'));
-    await findByText("Couldn't add — tap to try again");
+    await findByText("Couldn't add. Tap to try again");
     await fireEvent.press(getByTestId('gem-plan-trip-t1'));
     await findByText('Added to plan');
     expect(gems.addGemToPlan).toHaveBeenCalledTimes(2);

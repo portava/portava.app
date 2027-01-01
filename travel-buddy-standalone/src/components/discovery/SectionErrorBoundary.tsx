@@ -11,14 +11,17 @@
  * boundary around the Discovery hub (the "Recoverable Error" screen state).
  */
 import React from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { View, StyleSheet } from 'react-native';
+import { TriangleAlert } from 'lucide-react-native';
+import { DiscoveryNotice } from './DiscoveryNotice.tsx';
 
 interface Props {
   /** Section name used in the dev log, e.g. "ForYouTab". */
   label: string;
   /** Render the fallback as a full-screen state instead of an inline strip. */
   fullScreen?: boolean;
+  /** The height of what floats above the section: the fallback stands under it. */
+  top?: number;
   children: React.ReactNode;
 }
 
@@ -54,59 +57,19 @@ export class SectionErrorBoundary extends React.Component<Props, State> {
 
     return (
       <View
-        style={[s.wrap, this.props.fullScreen && s.fullScreen]}
+        style={[s.wrap, this.props.fullScreen && s.fullScreen, this.props.top ? { paddingTop: this.props.top + 14 } : null]}
         testID={`section-error-${this.props.label}`}
       >
-        <Text style={s.title}>Couldn't load this section</Text>
-        <Text style={s.desc}>Something went wrong here — the rest of Discover still works.</Text>
-        <Pressable style={s.retryBtn} onPress={this.handleRetry} accessibilityRole="button">
-          <Text style={s.retryText}>Retry</Text>
-        </Pressable>
+        <DiscoveryNotice Icon={TriangleAlert} title="Couldn't load this section" body="Something went wrong here. The rest of Discover still works."
+          action={{ label: 'Retry', onPress: this.handleRetry }} />
       </View>
     );
   }
 }
 
 const s = StyleSheet.create({
-  wrap: {
-    marginHorizontal: space.lg,
-    marginVertical: space.sm,
-    padding: space.lg,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-    alignItems: 'center',
-    gap: space.xs,
-  },
-  fullScreen: {
-    flex: 1,
-    justifyContent: 'center',
-    marginVertical: 0,
-  },
-  title: {
-    ...t.bodyStrong,
-    color: color.ink,
-    textAlign: 'center',
-  },
-  desc: {
-    ...t.small,
-    color: color.mute,
-    textAlign: 'center',
-    lineHeight: 18,
-  },
-  retryBtn: {
-    marginTop: space.sm,
-    paddingHorizontal: space.xl,
-    paddingVertical: space.sm,
-    backgroundColor: color.signal,
-    borderRadius: radius.md,
-  },
-  retryText: {
-    ...t.bodyStrong,
-    color: color.onInk,
-    fontSize: 13,
-  },
+  wrap: { marginVertical: 14 },
+  fullScreen: { flex: 1, justifyContent: 'center', marginVertical: 0 },
 });
 
 export default SectionErrorBoundary;

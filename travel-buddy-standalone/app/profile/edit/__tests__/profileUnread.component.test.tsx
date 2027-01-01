@@ -95,7 +95,7 @@ describe.each([
     read.mockResolvedValue({ ok: true, data: PROFILE });
     await render(<Page />);
     await screen.findByText(FAILED);
-    expect(screen.getByText(title)).toBeTruthy();
+    expect(screen.getByRole('header', { name: title })).toBeTruthy();
     expect(screen.queryByText('Save changes')).toBeNull();
     expect(screen.queryByText('Save')).toBeNull();
 

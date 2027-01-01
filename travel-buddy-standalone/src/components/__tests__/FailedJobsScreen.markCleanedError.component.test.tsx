@@ -137,7 +137,7 @@ describe('FailedJobsScreen — mark cleaned error path', () => {
     // Second Alert call is the error surfaced to the admin.
     await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(2));
     const errorCall = alertSpy.mock.calls[1];
-    expect(errorCall[0]).toBe('Error');
+    expect(errorCall[0]).toBe('There was a problem');
     expect(errorCall[1]).toBe('Job not found');
   });
 
@@ -170,7 +170,7 @@ describe('FailedJobsScreen — mark cleaned error path', () => {
 
     await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(2));
     const errorCall = alertSpy.mock.calls[1];
-    expect(errorCall[0]).toBe('Error');
+    expect(errorCall[0]).toBe('There was a problem');
     expect(errorCall[1]).toBe('Failed to clear cleanup error');
   });
 });

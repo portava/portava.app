@@ -21,7 +21,8 @@
 import React from 'react';
 import { AppState, Pressable, Text, View, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
-import { color } from '../../../theme/tokens.ts';
+import { ChevronRight } from 'lucide-react-native';
+import { color, space, icon } from '../../../theme/tokens.ts';
 import { WallHeader } from './WallHeader.tsx';
 import { FeedModeSwitcher } from './FeedModeSwitcher.tsx';
 import { WallFeed } from './WallFeed.tsx';
@@ -141,10 +142,10 @@ function WallScreenForAccount({
         onOpenNotifications={() => router.push('/notifications' as never)}
         onOpenTelegraph={() => router.push('/messages' as never)}
       />
-      {activityEnabled && <Pressable accessibilityRole="button" onPress={()=>router.push('/roam/activity' as never)}><Text style={{color:color.onInkMute,padding:8}}>Roam activity</Text></Pressable>}
+      {activityEnabled && <Pressable accessibilityRole="button" style={({ pressed }) => [s.link, pressed && s.pressed]} onPress={()=>router.push('/roam/activity' as never)}><Text style={s.linkText}>Roam activity</Text><ChevronRight size={icon.s20} strokeWidth={2.2} color={color.mute} /></Pressable>}
       <FeedModeSwitcher mode={mode} onChange={handleMode} />
-      {mode === 'following' && communitiesEnabled && <Pressable accessibilityRole="button" onPress={()=>router.push('/roam/communities' as never)}><Text style={{color:color.onInkMute,padding:8}}>Manage community follows</Text></Pressable>}
-      {feed.restoring && visible && <Text accessibilityRole="alert">Checking your feed…</Text>}
+      {mode === 'following' && communitiesEnabled && <Pressable accessibilityRole="button" style={({ pressed }) => [s.link, pressed && s.pressed]} onPress={()=>router.push('/roam/communities' as never)}><Text style={s.linkText}>Manage community follows</Text><ChevronRight size={icon.s20} strokeWidth={2.2} color={color.mute} /></Pressable>}
+      {feed.restoring && visible && <Text accessibilityRole="alert" style={s.checking}>Checking your feed…</Text>}
       <View style={{flex:1,opacity:feed.restoring ? 0 : 1}} accessibilityElementsHidden={feed.restoring} importantForAccessibility={feed.restoring ? "no-hide-descendants" : "auto"} pointerEvents={feed.restoring ? "none" : "auto"}>
       <WallFeed
         items={feed.items}
@@ -170,4 +171,8 @@ function WallScreenForAccount({
 
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.paper },
+  link: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: 44, paddingHorizontal: space.lg },
+  linkText: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.25, color: color.ink },
+  pressed: { opacity: 0.7 },
+  checking: { fontSize: 17, lineHeight: 23, letterSpacing: -0.2, color: color.mute, paddingHorizontal: space.lg, paddingVertical: space.md },
 });

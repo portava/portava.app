@@ -888,7 +888,7 @@ them.
   `src/features/passport/` returns **0**. `PP` is a single frozen object with one
   value per role and no dark counterpart, read directly by 60+ call sites with no
   theme provider between them. The client's only two scheme readers are
-  `travel-buddy-standalone/src/features/telegraph/theme/telegraphTheme.ts:117#const scheme = useColorScheme();`
+  `travel-buddy-standalone/src/features/telegraph/theme/telegraphTheme.ts:147#const scheme = useColorScheme();`
   and the tab bar, neither of which is a Passport surface. **The Passport does not
   have a light-first dark mode. It has one theme.**
 

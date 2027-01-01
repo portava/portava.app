@@ -8,19 +8,18 @@
  */
 import React, { useCallback, useState } from 'react';
 import {
-  View, Text, Pressable, StyleSheet, ActivityIndicator, Switch,
-  TextInput,
-} from 'react-native'; import { Modal, DraftDismiss, DraftInput } from '../../../src/components/ui/Modal.tsx';
+  View, Text, Pressable, StyleSheet, ActivityIndicator,
+} from 'react-native'; import { AlertCircle, ChevronDown, ChevronUp } from 'lucide-react-native'; import { Modal, DraftDismiss, DraftInput } from '../../../src/components/ui/Modal.tsx';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
-import { PP } from '../../../src/theme/passportTokens';
-import { space, radius, type as t } from '../../../src/theme/tokens';
+import { brand, corner, voice } from '../../../src/theme/brand.ts';
+import { space, radius } from '../../../src/theme/tokens';
 import { useNotificationPreferences } from '../../../src/hooks/useNotifications';
 import type { NotificationCategory } from '../../../src/services/notifications';
 import {
-  SettingsScreen, SettingsSection, SettingsRow, SettingsDivider, ToggleRow,
+  SettingsButton, SettingsNote, SettingsScreen, SettingsSection, SettingsRow, SettingsDivider, SettingsState, SettingsSwitch, ToggleRow, fieldBox,
 } from '../../../src/components/settings/SettingsUI';
 import { getDeviceTimezone } from '../../../src/services/pushTokenService';
-import { SmallButton } from '../../../src/components/ui/SmallButton.tsx';
+import { ErrorState } from '../../../src/components/ui/ErrorState.tsx';
 import { PhoneNotificationsNotice } from '../../../src/components/settings/PhoneNotificationsNotice.tsx';
 import { showClock, zoneWords } from '../../../src/lib/meetupTime.ts';
 
@@ -88,35 +87,35 @@ function QuietTimePicker({
             <Text accessibilityRole="header" style={pk.label}>{label}</Text>
             <View style={pk.inputs}>
               <DraftInput
-                style={pk.input}
+                style={[fieldBox, pk.input]}
                 accessibilityLabel={`${label}, hours`}
                 value={hh}
                 onChangeText={setHh}
                 keyboardType="number-pad"
                 maxLength={2}
                 placeholder="22"
-                placeholderTextColor={PP.inkMuted}
+                placeholderTextColor={brand.secondary}
               />
               <Text style={pk.colon}>:</Text>
               <DraftInput
-                style={pk.input}
+                style={[fieldBox, pk.input]}
                 accessibilityLabel={`${label}, minutes`}
                 value={mm}
                 onChangeText={setMm}
                 keyboardType="number-pad"
                 maxLength={2}
                 placeholder="00"
-                placeholderTextColor={PP.inkMuted}
+                placeholderTextColor={brand.secondary}
               />
             </View>
             {/* The boxes take 24 hours. What they mean is said on the phone's own clock, so that "10" is not saved for 10 PM. */}
             <Text style={pk.reads} testID="quiet-time-reads">{hh.trim() ? showClock(typed, 'numeric') : ' '}</Text>
             <View style={pk.actions}>
-              <DraftDismiss accessibilityRole="button" onPress={onClose} style={pk.cancelBtn}>
-                <Text style={pk.cancelText}>Cancel</Text>
+              <DraftDismiss accessibilityRole="button" onPress={onClose} style={({ pressed }) => [pk.btn, pk.cancelBtn, pressed && pk.pressed]}>
+                <Text style={pk.btnText}>Cancel</Text>
               </DraftDismiss>
-              <Pressable accessibilityRole="button" onPress={handleSave} style={pk.saveBtn}>
-                <Text style={pk.saveText}>Save</Text>
+              <Pressable accessibilityRole="button" onPress={handleSave} style={({ pressed }) => [pk.btn, pk.saveBtn, pressed && pk.pressed]}>
+                <Text style={pk.btnText}>Save</Text>
               </Pressable>
             </View>
           </Pressable>
@@ -127,22 +126,19 @@ function QuietTimePicker({
 }
 
 const pk = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', alignItems: 'center' },
-  sheet: { backgroundColor: '#FFFDF7', borderRadius: radius.md, padding: space.xl, width: 260, gap: space.lg },
-  label: { ...t.bodyStrong, color: PP.ink, textAlign: 'center' },
-  inputs: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm },
-  input: {
-    ...t.heading, lineHeight: undefined, minHeight: 44, color: PP.ink,
-    borderWidth: 1, borderColor: PP.border, borderRadius: radius.sm,
-    width: 64, textAlign: 'center', paddingVertical: space.sm, backgroundColor: PP.paper,
-  },
-  colon: { ...t.heading, color: PP.ink },
-  reads: { ...t.small, color: PP.inkMuted, textAlign: 'center' },
-  actions: { flexDirection: 'row', gap: space.md, justifyContent: 'center' },
-  cancelBtn: { paddingVertical: space.sm, paddingHorizontal: space.lg },
-  cancelText: { ...t.body, color: PP.inkMuted },
-  saveBtn: { backgroundColor: PP.ink, borderRadius: radius.sm, paddingVertical: space.sm, paddingHorizontal: space.lg },
-  saveText: { ...t.bodyStrong, color: PP.paper },
+  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center', padding: space.xl },
+  sheet: { backgroundColor: brand.paper, borderRadius: corner.card, padding: space.xl, width: '100%', maxWidth: 340, gap: space.lg },
+  label: { ...voice.card, color: brand.ink },
+  inputs: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  input: { flex: 1, minHeight: 64, fontSize: 28, fontWeight: '800', letterSpacing: -0.8, textAlign: 'center' },
+  colon: { fontSize: 28, lineHeight: 34, fontWeight: '800', color: brand.ink },
+  reads: { fontSize: 15, lineHeight: 20, color: brand.secondary },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  btn: { flexGrow: 1, flexBasis: 110, minHeight: 52, borderRadius: radius.pill, paddingHorizontal: space.lg, paddingVertical: space.md, alignItems: 'center', justifyContent: 'center' },
+  cancelBtn: { backgroundColor: brand.soft },
+  saveBtn: { backgroundColor: brand.orange },
+  btnText: { ...voice.button, color: brand.ink },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
 });
 
 // ── CategoryRow (expandable per-category channel toggles) ───────────────────
@@ -159,7 +155,7 @@ function CategoryRow({
   digestsEnabled: boolean;
   saving: boolean;
 }) {
-  const info = CATEGORY_LABELS[cat], digest = catPref?.digestEnabled ?? DIGESTED.includes(cat);
+  const info = CATEGORY_LABELS[cat], digest = catPref?.digestEnabled ?? DIGESTED.includes(cat); // A kind the server did not send has no stored choice, and is on: a read that failed is refused as a whole (GET /me/notification-preferences).
   return (
     <>
       <SettingsRow
@@ -167,43 +163,39 @@ function CategoryRow({
         subtitle={info.description}
         onPress={onToggleExpand}
         accessibilityState={{ expanded }}
-        right={<Text style={st.chev}>{expanded ? '▲' : '▼'}</Text>}
+        right={expanded
+          ? <ChevronUp size={20} color={brand.secondary} strokeWidth={2.2} />
+          : <ChevronDown size={20} color={brand.secondary} strokeWidth={2.2} />}
       />
       {expanded && (
         <View style={st.channels}>
           <View style={st.channelRow}>
             <Text style={st.channelLabel}>In-app</Text>
-            <Switch
+            <SettingsSwitch
               accessibilityState={{ checked: catPref?.inAppEnabled ?? true, disabled: saving }}
               accessibilityLabel={`${info.label}, in-app`}
               disabled={saving}
               value={catPref?.inAppEnabled ?? true}
               onValueChange={(v) => onChannelToggle('inAppEnabled', v)}
-              trackColor={{ true: PP.inkLight, false: PP.paperShadow }}
-              thumbColor="#FFFFFF"
             />
           </View>
           <View style={st.channelRow}>
             <Text style={st.channelLabel}>Push</Text>
-            <Switch
+            <SettingsSwitch
               accessibilityState={{ checked: catPref?.pushEnabled ?? true, disabled: saving || !pushEnabled }}
               accessibilityLabel={`${info.label}, push`}
               value={catPref?.pushEnabled ?? true}
               onValueChange={(v) => onChannelToggle('pushEnabled', v)}
-              trackColor={{ true: PP.inkLight, false: PP.paperShadow }}
-              thumbColor="#FFFFFF"
               disabled={saving || !pushEnabled}
             />
           </View>
           <View style={st.channelRow}>
             <Text style={st.channelLabel}>Digest</Text>
-            <Switch
+            <SettingsSwitch
               accessibilityState={{ checked: digest, disabled: saving || !digestsEnabled }}
               accessibilityLabel={`${info.label}, digest`}
               value={digest}
               onValueChange={(v) => onChannelToggle('digestEnabled', v)}
-              trackColor={{ true: PP.inkLight, false: PP.paperShadow }}
-              thumbColor="#FFFFFF"
               disabled={saving || !digestsEnabled}
             />
           </View>
@@ -250,7 +242,7 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
     return (
       <SettingsScreen title="Notifications">
         <View style={st.center}>
-          <ActivityIndicator size="large" color={PP.inkLight} />
+          <ActivityIndicator accessible size="large" color={brand.ink} accessibilityLabel="Loading" />
         </View>
       </SettingsScreen>
     );
@@ -258,20 +250,23 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
 
   const prefs = preferences;
   const quietZone = prefs?.timezone ?? getDeviceTimezone();
-  const feedback = error ? (
-    <View style={st.center}>
-      <Text accessibilityRole="alert">{error}</Text>
-      <SmallButton centered label="Retry" onPress={reload} />
-    </View>
-  ) : null;
-  if (!prefs) return <SettingsScreen title="Notifications">{feedback}</SettingsScreen>;
+  if (!prefs) return (
+    <SettingsScreen title="Notifications">
+      {error ? <SettingsState><ErrorState alert message={error} onRetry={reload} /></SettingsState> : null}
+    </SettingsScreen>
+  );
 
   return (
     <SettingsScreen
       title="Notifications"
-      right={saving ? <ActivityIndicator accessible accessibilityLabel="Saving notification settings" size="small" color={PP.inkLight} /> : undefined}
+      right={saving ? <ActivityIndicator accessible accessibilityLabel="Saving notification settings" size="small" color={brand.ink} /> : undefined}
     >
-      {feedback}
+      {error ? (
+        <View style={st.failed}>
+          <SettingsNote tone="danger" icon={AlertCircle} alert>{error}</SettingsNote>
+          <SettingsButton small label="Retry" onPress={reload} />
+        </View>
+      ) : null}
       <PhoneNotificationsNotice />
       {/* Delivery */}
       <SettingsSection title="Delivery" subtitle="Where notifications reach you.">
@@ -303,7 +298,7 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
       {/* Safety override */}
       <SettingsSection
         title="Safety override"
-        subtitle="Urgent notifications — like Safe Return alerts and account notices — are always delivered, even when push is off. This keeps you reachable in situations that matter."
+        subtitle="Urgent notifications, like Safe Return alerts and account notices, are always delivered, even when push is off. This keeps you reachable in situations that matter."
       >
         <ToggleRow
           disabled={saving}
@@ -405,21 +400,21 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
 }
 
 const st = StyleSheet.create({
-  center: { paddingVertical: space.xxl, alignItems: 'center', justifyContent: 'center' },
-  chev: { ...t.small, color: PP.inkMuted, fontSize: 11 },
+  center: { paddingVertical: 80, alignItems: 'center', justifyContent: 'center' },
+  failed: { gap: space.md },
+  // Set in below the name of the category, on the same panel.
   channels: {
-    backgroundColor: PP.paper,
-    paddingHorizontal: space.lg, paddingVertical: space.sm,
-    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: PP.borderLight,
+    marginHorizontal: space.lg, marginBottom: space.lg, borderRadius: 16,
+    backgroundColor: brand.paper, paddingHorizontal: space.lg, paddingVertical: space.xs,
   },
   channelRow: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingVertical: space.xs, minHeight: 44,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md,
+    paddingVertical: space.xs, minHeight: 48,
   },
-  channelLabel: { ...t.small, color: PP.inkMuted, fontWeight: '500' },
-  timeBtn: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  timeDisplay: { ...t.bodyStrong, color: PP.inkLight },
-  timeEdit: { ...t.small, color: PP.inkLight, fontWeight: '600' },
-  tzRow: { paddingHorizontal: space.lg, paddingVertical: space.sm },
-  tzText: { ...t.small, color: PP.inkMuted },
+  channelLabel: { flexShrink: 1, fontSize: 15, lineHeight: 20, fontWeight: '600', color: brand.ink },
+  timeBtn: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'baseline', gap: space.sm, flexShrink: 1 },
+  timeDisplay: { fontSize: 17, lineHeight: 22, fontWeight: '800', letterSpacing: -0.4, color: brand.ink },
+  timeEdit: { fontSize: 14, lineHeight: 19, fontWeight: '600', color: brand.secondary },
+  tzRow: { paddingHorizontal: space.lg, paddingVertical: 14 },
+  tzText: { fontSize: 14, lineHeight: 19, color: brand.secondary },
 });

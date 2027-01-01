@@ -20,13 +20,13 @@
  * proposals" writes (CREATE_PROPOSAL, under the kernel flag — the server says
  * when it skipped them).
  */
-import { liveRequest, type LiveCall } from '../../live/liveApi.ts';
+import { liveRequest, serverAdds, type LiveCall } from '../../live/liveApi.ts'; import { freeTimeWithheld, FREE_TIME_WITHHELD, noFreeTimeMeans, NO_FREE_TIME, type FreeTimeWithheld, type NoFreeTime } from './freeTimeWithheld.ts';
 import { countOf, conflictWords, lengthWords, plainSentence, tripClock, tripMoment, tripSpan, tripZoneNote } from '../shared/tripWords.ts';
 import { acceptProjection } from '../../../services/tripProjectionEnvelope.ts'; import { signedInAccount } from '../../../services/missingToken.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 type Failure = Exclude<LiveCall<unknown>, { kind: 'ok' }>;
 export type TripRead<T> = { state: 'ok'; value: T } | { state: 'off' } | { state: 'failed'; call: Failure };
-export type TripWrite<T> = { ok: true; value: T } | { ok: false; kind: 'refused' | 'unavailable' | 'off'; reason: string; detail: string };
+export type TripWrite<T> = { ok: true; value: T } | { ok: false; kind: 'refused' | 'unavailable' | 'off'; reason: string; detail: string; /** Nobody knows whether it was done: the app stops waiting after a while, and the server does not. */ unsure?: boolean };
 
 function read<T>(call: LiveCall<any>, check: (b: any) => boolean, what: string, projection: boolean, map: (b: any) => T): TripRead<T> {
   if (call.kind === 'off') return { state: 'off' };
@@ -41,18 +41,18 @@ function read<T>(call: LiveCall<any>, check: (b: any) => boolean, what: string, 
 function writeFailure(call: Failure): Extract<TripWrite<never>, { ok: false }> {
   if (call.kind === 'off') return { ok: false, kind: 'off', reason: call.reason, detail: call.detail ?? '' };
   if (call.kind === 'refused') return { ok: false, kind: 'refused', reason: call.body?.error === 'not_executable' ? 'not_executable' : call.body?.reason ?? call.reason ?? call.error, detail: call.body?.detail ?? call.detail ?? '' };
-  return { ok: false, kind: 'unavailable', reason: /TRIP_KERNEL_UNAVAILABLE/.test(call.detail) ? 'TRIP_KERNEL_UNAVAILABLE' : 'unavailable', detail: call.detail };
+  return { ok: false, kind: 'unavailable', reason: /TRIP_KERNEL_UNAVAILABLE/.test(call.detail) ? 'TRIP_KERNEL_UNAVAILABLE' : 'unavailable', detail: call.detail, unsure: call.status !== 503 }; // with 503 the server says itself that it did not do it
 }
 
 // ── windows, opportunities, bored ────────────────────────────────────────────
 
 export interface FreedomWindowView { id: string; beginsAt: string; endsAt: string; durationMinutes: number; certified: boolean; confidence: string; requiredDestination: { commitmentId: string; arriveBy: string } | null }
-export interface FreedomView { windows: FreedomWindowView[]; conflicts: { kind: string }[]; reading: string; timezone: string | null }
+export interface FreedomView { windows: FreedomWindowView[]; /** Set when an empty list means "kept back" and not "none". */ withheld: FreeTimeWithheld | null; conflicts: { kind: string }[]; reading: string; timezone: string | null }
 
 export async function fetchFreedomWindows(tripId: string): Promise<TripRead<FreedomView>> {
   const call = await liveRequest<any>('GET', `/api/trips/${tripId}/freedom-windows`);
   return read(call, (b) => Array.isArray(b.windows) && Array.isArray(b.conflicts), 'freedom windows', true,
-    (b) => ({ windows: b.windows, conflicts: b.conflicts, reading: String(b.reading ?? ''), timezone: typeof b.tripBounds?.timezone === 'string' ? b.tripBounds.timezone : null }));
+    (b) => ({ windows: b.windows, withheld: b.windows.length === 0 ? freeTimeWithheld(b.routine) : null, conflicts: b.conflicts, reading: String(b.reading ?? ''), timezone: typeof b.tripBounds?.timezone === 'string' ? b.tripBounds.timezone : null }));
 }
 
 export interface TripExperience { id: string; windowId: string; name: string; verdict: string; arriveAt: string | null; leaveBy: string | null; stayMinutes: number | null; explanation: string[] }
@@ -83,11 +83,11 @@ export async function fetchBored(tripId: string): Promise<TripRead<BoredView>> {
     (b) => ({ window: b.window, nextWindow: b.nextWindow ?? null, candidates: b.candidates, readings: b.readings, timezone: typeof b.timezone === 'string' ? b.timezone : null }));
 }
 
-/** The answer to "I'm bored" about the time itself. */
-export function boredWindowWords(b: BoredView, now: number = Date.now()): string {
+/** The answer to "I'm bored" about the time itself. `means`: what it stands for that it has no free time (noFreeTimeMeans). */
+export function boredWindowWords(b: BoredView, means: NoFreeTime, now: number = Date.now()): string {
   if (b.window) return `You are free until ${tripMoment(b.window.endsAt, b.timezone, now)}. That is ${lengthWords(b.window.minutesLeft)} from now.`;
   if (b.nextWindow) return `You are not free right now. Your next free time starts ${tripMoment(b.nextWindow.beginsAt, b.timezone, now)}.`;
-  return 'You are not free right now, and there is no free time later in this plan.';
+  return NO_FREE_TIME[means];
 }
 
 /** The answer to "I'm bored" about what there is to do; null when the ideas themselves are listed above it. */
@@ -118,7 +118,7 @@ export function ideaWords(e: Pick<TripExperience, 'explanation'>): string | null
 export async function acceptOpportunity(tripId: string, experienceId: string): Promise<TripWrite<{ duplicate: boolean }>> {
   const call = await liveRequest<any>('POST', `/api/trips/${tripId}/opportunities/${encodeURIComponent(experienceId)}/accept`, {});
   if (call.kind !== 'ok') return writeFailure(call);
-  if (call.body.ok !== true) return { ok: false, kind: 'unavailable', reason: 'unavailable', detail: 'the server did not confirm the plan item' };
+  if (call.body.ok !== true) return { ok: false, kind: 'unavailable', reason: 'unavailable', detail: 'the server did not confirm the plan item', unsure: true };
   return { ok: true, value: { duplicate: call.body.duplicate === true } };
 }
 
@@ -194,7 +194,7 @@ export function entryWords(e: ReplanEntry): string {
     case 'ALTERNATE_DATE': return 'There is free time for it on that day';
     case 'PLAN_IN_CONFLICT': {
       const clash = conflictWords(e.detail.split(':')[0]!) ?? 'It clashes with something else on the plan';
-      return e.op === 'cancel' ? `${clash}, and no other time that day fits` : `${clash}. This is the first time that fits`;
+      return e.op === 'cancel' ? `${clash}, and we found no other time that day that is sure to fit` : `${clash}. This is the first time that fits`; // it tries certain free time only, and none when the server keeps that back
     }
     default: return /^No alternative slot/.test(e.detail) ? 'No other time was found on that day' : plainSentence(e.detail);
   }
@@ -261,11 +261,13 @@ export const FREE_TIME_REFUSAL_WORDS: Record<string, string> = {
   TRIP_AUTH_NOT_CREW: 'Only accepted crew can do that.',
   feature_disabled: 'This is not available yet.',
 };
-export function writeLine(f: Extract<TripWrite<never>, { ok: false }>): string {
-  return FREE_TIME_REFUSAL_WORDS[f.reason] ?? (f.kind === 'unavailable' ? `Couldn't reach Rumazi — nothing was changed. ${errorCopy(f.detail.replace(/^\w+ — /, ''), 'Try again.')}` : `That was not accepted. ${errorCopy(f.detail, 'Refresh and try again.')}`);
+/** `unsure`: what to say after a change that may have been made although no answer came. Without it the call only asked, so nothing can have changed. */
+export function writeLine(f: Extract<TripWrite<never>, { ok: false }>, unsure?: string): string {
+  if (f.unsure && unsure) return unsure;
+  return FREE_TIME_REFUSAL_WORDS[f.reason] ?? (f.kind === 'unavailable' ? `That did not work. Nothing was changed. ${serverAdds(f) || 'Try again.'}` : `That was not accepted. ${errorCopy(f.detail, 'Refresh and try again.')}`);
 }
 
-export { lengthWords, tripClock, tripMoment, tripSpan, tripZoneNote };
+export { FREE_TIME_WITHHELD, noFreeTimeMeans, lengthWords, tripClock, tripMoment, tripSpan, tripZoneNote };
 
 /**
  * What the server's safety implications mean, in words and without anybody's id. They name the reader's own Safe

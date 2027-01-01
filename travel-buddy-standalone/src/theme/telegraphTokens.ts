@@ -2,7 +2,7 @@
  * Telegraph design tokens. `TG_AVATAR` and `TG_SPACING` (sizes) are live. `TG`,
  * `TG_META` and `TG_PILL` are the old single LIGHT palette: no module imports them
  * (census T123) — colours come from `features/telegraph/theme/telegraphTheme.ts`,
- * whose light values are these. A ratchet forbids a new import of the three.
+ * which has its own light values. A ratchet forbids a new import of the three.
  */
 import type { TextStyle, ViewStyle } from 'react-native';
 import { color } from './tokens.ts';

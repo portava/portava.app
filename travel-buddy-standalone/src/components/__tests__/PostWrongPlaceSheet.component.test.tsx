@@ -210,13 +210,13 @@ describe('PostWrongPlaceSheet — generic error fallback', () => {
   it('shows network error message when service returns that message', async () => {
     mockReportWrongPlace.mockResolvedValue({
       ok: false,
-      message: 'Network error — please try again',
+      message: 'Network error. Please try again',
     });
     const { getByTestId, findByTestId } = await renderSheet();
     await fireEvent.press(getByTestId('wrong-place-reason-duplicate'));
     fireEvent.press(getByTestId('post-wrong-place-submit'));
     const errorEl = await findByTestId('post-wrong-place-error');
-    expect(errorEl.props.children).toBe('Network error — please try again');
+    expect(errorEl.props.children).toBe('Network error. Please try again');
   });
 
   it('submit re-enables after an error so the user can retry', async () => {

@@ -41,7 +41,7 @@ describe.each(['Europe/Istanbul', 'Asia/Colombo', 'Asia/Ho_Chi_Minh'])('on a pho
     await act(async () => { fireEvent.press(screen.getByRole('switch', { name: 'Propose times' })); });
     await press('Pick a date'); await turn('2040-06-01'); await press('Done');
     await press('Pick a time (optional)'); await turn('19:30');
-    expect(screen.getByText('07:30 PM')).toBeTruthy();
+    expect(screen.getByText('7:30 PM')).toBeTruthy();
     expect(wheelShows(mockWheel!, zone).slice(11)).toBe('19:30');
     await press('Create Meetup');
     expect(addTimeOption).toHaveBeenCalledWith('m1', { proposedDate: '2040-06-01', proposedTime: '19:30', timeBlock: undefined });
@@ -51,7 +51,7 @@ describe.each(['Europe/Istanbul', 'Asia/Colombo', 'Asia/Ho_Chi_Minh'])('on a pho
   it('so is the hour of a meetup with one time', async () => {
     await press('Pick a date (optional)'); await turn('2040-06-01'); await press('Done');
     await press('Pick a time'); await turn('08:15'); await turn('08:45');
-    expect(screen.getByText('08:45 AM')).toBeTruthy();
+    expect(screen.getByText('8:45 AM')).toBeTruthy();
     await press('Create Meetup');
     expect(createMeetup).toHaveBeenCalledWith(expect.objectContaining({ startsAt: '2040-06-01T08:45:00' }));
   });

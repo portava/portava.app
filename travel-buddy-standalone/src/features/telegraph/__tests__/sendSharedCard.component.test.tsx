@@ -362,7 +362,7 @@ describe('CB92: Discovery is read again while a share is on its way', () => {
     const field = screen.getByPlaceholderText(SEARCH);
     expect(field.props.editable).toBe(false);
     await act(async () => { field.props.onChangeText('ceb'); }); // a keystroke that was already on its way
-    if (sheet !== 'a place') await fireEvent.press(screen.getByText('‹ Back'));
+    if (sheet !== 'a place') await fireEvent.press(screen.getByLabelText('Back'));
     await fireEvent.press(screen.getByText('Cebu crew'));
     for (const button of [...screen.queryAllByRole('button', { name: /send/i }), ...screen.queryAllByText('Send')]) void fireEvent.press(button);
     await act(async () => {});

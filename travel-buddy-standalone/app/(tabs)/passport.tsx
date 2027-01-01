@@ -7,7 +7,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { useLayoverAwareBottomInset } from '../../src/hooks/useBottomInset';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Clock, Users } from 'lucide-react-native';
+import { ArrowUpRight, Clock, CloudOff, Stamp as StampIcon, Users } from 'lucide-react-native';
 import { PortavaShareIcon } from '../../src/components/icons/PortavaShareIcon';
 import { getPendingPosts } from '../../src/services/posts'; import { canceledPostsLine, decisionNeeded, phoneCannotTellExit } from '../../src/lib/postsWaitingForAuthor';
 import { FEED_FOCUS_TTL_MS } from '../../src/hooks/usePosts';
@@ -23,7 +23,7 @@ import { MemoriesTab } from '../../src/components/MemoriesTab';
 import { TripsTab } from '../../src/components/TripsTab';
 import { SuggestedMemoryModal } from '../../src/components/SuggestedMemoryModal'; import { useOnScreen } from '../../src/hooks/useIsOnScreen';
 import type { PassportMemory, PassportStats } from '../../src/services/passportStamps';
-import { useSession } from '../../src/context/SessionContext';
+import { useSession } from '../../src/context/SessionContext'; import { readingAgain, type AskedAgain } from '../../src/services/ownPassportAsk.ts';
 import { listMyTrips } from '../../src/services/trips';
 import { PassportOwnerMenuSheet } from '../../src/components/passport/PassportOwnerMenuSheet';
 import { CreateHubSheet } from '../../src/components/create/CreateHubSheet';
@@ -33,7 +33,7 @@ import { PostcardsTab } from '../../src/components/PostcardsTab';
 import { StampsTab } from '../../src/components/StampsTab';
 import type { OwnProfile, PassportPostcard } from '../../src/types/models';
 import type { TripRow } from '../../src/services/trips';
-import { color, space, radius, type as t, avatar } from '../../src/theme/tokens';
+import { avatar, color, dot } from '../../src/theme/tokens';
 import { CompassStatusCard } from '../../src/components/compass/CompassStatusCard';
 import { CompassPassportSuggestions } from '../../src/components/compass/CompassPassportSuggestions';
 import { getMyBuddyProfile, type BuddyProfile } from '../../src/services/rentABuddy';
@@ -41,8 +41,15 @@ import type { VerificationLevelStatus } from '../../src/components/VerificationL
 import { PassportScrollView } from '../../src/components/passport/PassportScrollView.tsx';
 // ── New passport design components ──────────────────────────────────────────
 import { PassportIdentityCard, PassportStatsRow } from '../../src/components/passport/PassportIdentityCard';
-import { brand } from '../../src/theme/brand.ts';
+import { brand, corner, voice } from '../../src/theme/brand.ts';
+import { PassportCover, PASSPORT_COVER as COVER, COVER_LAP } from '../../src/components/passport/PassportCover.tsx';
+import { PassportWaitingPage } from '../../src/components/passport/PassportWaitingPage.tsx';
+import { TicketShape } from '../../src/components/ui/Ticket.tsx'; import { DarkTop } from '../../src/components/ui/DarkPage.tsx';
 import { PassportStampCollection } from '../../src/components/passport/PassportStampCollection';
+import { PassportStory } from '../../src/components/passport/PassportStory.tsx'; import { PassportEmpty } from '../../src/components/passport/PassportEmpty.tsx';
+import { PassportTravelerWords } from '../../src/components/passport/PassportTravelerWords.tsx';
+import { buildTravelStory } from '../../src/components/passport/travelStory.ts';
+import { useTripWindowClock } from '../../src/hooks/useTripWindowClock.ts';
 import { PassportStampsFullView } from '../../src/components/passport/PassportStampsFullView';
 import { PassportHighlightsStrip } from '../../src/components/passport/PassportHighlightsStrip';
 import { PassportAboutSection } from '../../src/components/passport/PassportAboutSection';
@@ -50,7 +57,6 @@ import { PassportSafetySection } from '../../src/components/passport/PassportSaf
 import { PassportTravelInfoSection } from '../../src/components/passport/PassportTravelInfoSection';
 import { PassportQuickLinks } from '../../src/components/passport/PassportQuickLinks.tsx';
 import { PassportHomePreviews } from '../../src/components/passport/PassportHomePreviews.tsx';
-import { PP, PP_LABEL } from '../../src/theme/passportTokens';
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import { PassportSectionReorderSheet } from '../../src/components/passport/PassportSectionReorderSheet';
 import { resolveSectionOrder, resolveHiddenSections, type PassportSectionKey } from '../../src/components/passport/passportSections';
@@ -75,9 +81,9 @@ export default function PassportScreen() {
 }
 
 function ViewerPassport() {
-  const { profile, postcards, postcardsUnreadable, stamps, stampsNew, memories, memoriesUnreadable, suggestions, loading, sectionLoading, error, stampsTotal, loadingMoreStamps, stampsError, loadMoreStamps, updateStamp, reload, lastLoadedAt } = usePassport();
+  const { profile, postcards, postcardsUnreadable, stamps, stampsNew, memories, memoriesUnreadable, suggestions, loading, sectionLoading, error, notRefreshed, reading, stampsTotal, loadingMoreStamps, stampsError, loadMoreStamps, updateStamp, reload, lastLoadedAt } = usePassport();
   const { markFirstContent, epoch } = useScreenTiming('Passport');
-  const { userId: ownUserId, signOut } = useSession();
+  const { userId: ownUserId, signOut } = useSession(); const [asked, setAsked] = useState<AskedAgain | null>(null); const readAgain = () => { setAsked({ profile, postcards, memories }); reload(); }; // "Try again" inside the open page
   // Deep links (e.g. the stamp-earned toast) can request a specific tab via
   // ?tab=stamps. Consume each request once, including on a mounted tab.
   // Legacy trips links refer to the existing plans section.
@@ -214,33 +220,41 @@ function ViewerPassport() {
 
   if (loading) {
     return (
-      <View style={[s.center, { backgroundColor: brand.paper }]}>
-        <ActivityIndicator color={brand.orange} accessible accessibilityLabel="Loading passport" />
+      <View style={s.root}>
+        <PassportCover {...COVER} header={<AppHeader variant="primary" onPhoto title="Passport" />} overlap={COVER_LAP} />
+        <PassportWaitingPage />
       </View>
     );
   }
 
   if (error || !profile) {
     return (
-      <ScrollView
+      <View style={s.root}><ScrollView
         style={s.root}
-        contentContainerStyle={[s.entry, { paddingTop: insets.top + 32, paddingBottom: insets.bottom + 110 }]}
+        contentContainerStyle={{ flexGrow: 1, paddingBottom: insets.bottom + 110 }}
       >
-        <Text style={s.entryTitle} accessibilityRole="header">
-          {error ? 'Could not load your passport' : 'Sign in to view your passport'}
-        </Text>
-        <Text style={s.entryBody}>
-          {error ? 'Check your connection and try again.' : 'Find your stamps, postcards and travel memories in one place.'}
-        </Text>
-        <Pressable
-          style={({ pressed }) => [s.entryButton, pressed && s.pressed]}
-          onPress={error ? reload : () => router.push('/(auth)/sign-in')}
-          accessibilityLabel={error ? 'Retry' : 'Sign in'}
-          accessibilityRole="button"
-        >
-          <Text style={{ ...t.bodyStrong, color: PP.paper }}>{error ? 'Retry' : 'Sign in'}</Text>
-        </Pressable>
-      </ScrollView>
+        <PassportCover {...COVER} header={<AppHeader variant="primary" onPhoto title="Passport" />} overlap={COVER_LAP} />
+        <View style={[s.lapped, s.entry]}>
+          <View style={s.entryMark}>
+            <TicketShape width={86} height={64} tilted />
+            <View style={s.entryIcon}>{error ? <CloudOff size={32} strokeWidth={2} color={brand.ink} /> : <StampIcon size={32} strokeWidth={2} color={brand.ink} />}</View>
+          </View>
+          <Text style={s.entryTitle} accessibilityRole="header">
+            {error ? 'Could not load your passport' : 'Sign in to view your passport'}
+          </Text>
+          <Text style={s.entryBody}>
+            {error ? 'Check your connection and try again.' : 'Find your stamps, postcards and travel memories in one place.'}
+          </Text>
+          <Pressable
+            style={({ pressed }) => [s.entryButton, pressed && s.pressed]}
+            onPress={error ? reload : () => router.push('/(auth)/sign-in')} disabled={!!error && !!reading}
+            accessibilityLabel={error ? 'Retry' : 'Sign in'} accessibilityState={{ busy: !!error && !!reading, disabled: !!error && !!reading }} {...webState({ busy: !!error && !!reading })}
+            accessibilityRole="button"
+          >
+            {error && reading ? <ActivityIndicator color={brand.ink} /> : <Text style={s.entryButtonText}>{error ? 'Retry' : 'Sign in'}</Text>}
+          </Pressable>
+        </View>
+      </ScrollView><DarkTop /></View>
     );
   }
 
@@ -277,7 +291,7 @@ function ViewerPassport() {
         stampsNew={stampsNew}
         onStampUpdated={updateStamp}
         memories={memories}
-        memoriesUnreadable={memoriesUnreadable} postcardsUnreadable={postcardsUnreadable}
+        memoriesUnreadable={memoriesUnreadable} postcardsUnreadable={postcardsUnreadable} notRefreshed={notRefreshed} reading={reading} postcardsAsked={readingAgain(asked, 'postcards', postcards, postcardsUnreadable)} memoriesAsked={readingAgain(asked, 'memories', memories, memoriesUnreadable)} onReadAgain={readAgain}
         trips={trips}
         tripsLoaded={tripsLoaded} tripsError={tripsError} onRetryTrips={loadTrips}
         tab={tab}
@@ -319,7 +333,7 @@ function ViewerPassport() {
             if (!(await mayLogOut())) return; await signOut();
             router.replace('/(auth)/sign-in');
           } catch {
-            Alert.alert('Sign out failed', 'Could not sign you out — please try again.');
+            Alert.alert('Sign out failed', 'Could not sign you out. Please try again.');
           }
         }}
       />
@@ -374,7 +388,7 @@ function ViewerPassport() {
 // ─── PassportContent ──────────────────────────────────────────────────────────
 
 function PassportContent({
-  profile, postcards, postcardsUnreadable, stamps, stampsNew, onStampUpdated, memories, memoriesUnreadable, sectionLoading, trips, tripsLoaded, tripsError, onRetryTrips, tab, setTab,
+  profile, postcards, postcardsUnreadable, notRefreshed, reading, postcardsAsked, memoriesAsked, onReadAgain, stamps, stampsNew, onStampUpdated, memories, memoriesUnreadable, sectionLoading, trips, tripsLoaded, tripsError, onRetryTrips, tab, setTab,
   menuOpen, setMenuOpen,
   openSettings, actions, handleEditProfile, handleViewAsPublic,
   reload, stampsTotal, loadingMoreStamps, stampsError, loadMoreStamps,
@@ -394,7 +408,7 @@ function PassportContent({
   memories: PassportMemory[];
   /** §28.11 — true when the Memories READ FAILED, so `memories` being empty is
    *  "we could not find out" rather than "you have none". See MemoriesTab. */
-  memoriesUnreadable: boolean; postcardsUnreadable: boolean; // the postcards read failed: PostcardsTab and MapTab say "didn't load"
+  memoriesUnreadable: boolean; postcardsUnreadable: boolean; /** What is open could not be read again: it stays, and a line says so. */ notRefreshed?: boolean; reading?: boolean; postcardsAsked: boolean; memoriesAsked: boolean; onReadAgain: () => void; // the postcards read failed: PostcardsTab and MapTab say "didn't load" and offer to read them again; asked for, and not answered yet. Every "Try again" in the open page uses onReadAgain, so that a missing connection does not take the page
   sectionLoading?: { postcards: boolean; stamps: boolean; memories: boolean };
   trips: TripRow[];
   /** True once the initial trips fetch (for the Plans tab) has resolved. */
@@ -444,6 +458,18 @@ function PassportContent({
   const destinationCount = useMemo(
     () => groupByDestination(memories, stamps, postcards, trips).length,
     [memories, stamps, postcards, trips],
+  );
+  // The journey, read from what this page has loaded. "In 19 days" and "here now" follow the clock of the phone.
+  const now = useTripWindowClock(trips);
+  const today = new Date(now).toDateString();
+  const story = useMemo(
+    () => buildTravelStory({
+      stamps, postcards, memories, trips,
+      currentCity: profile.currentCity, currentCountry: profile.currentCity === profile.homeCity ? profile.homeCountry : null,
+      joinedAt: profile.createdAt,
+    }, now),
+    // A new day, not a new millisecond.
+    [stamps, postcards, memories, trips, profile, today], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const [pendingCount, setPendingCount] = useState(0); const [undecidedCount, setUndecidedCount] = useState(0); const [canceledCount, setCanceledCount] = useState(0);
   const [buddyProfile, setBuddyProfile] = useState<BuddyProfile | null | undefined>(undefined);
@@ -504,7 +530,6 @@ function PassportContent({
   const navScrollHandler = useNavBarScrollHandler();
   const bottomInset = useLayoverAwareBottomInset();
   const { largeHeaderStyle, compactBarStyle, compactBarInteractive } = useCollapsingHeader();
-  const [statsIconOnly, setStatsIconOnly] = useState(false);
 
   // Pull-to-refresh: re-fetches the passport (bypassing the focus TTL), plus
   // the lightweight availability chip so both stay in sync with the backend.
@@ -529,11 +554,16 @@ function PassportContent({
     }, 150);
     return () => clearInterval(id);
   }, [refreshing]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A read that failed stamps nothing: the spinner goes when the asking is over.
+  const askedWhilePulled = useRef(false);
+  React.useEffect(() => {
+    if (refreshing && reading) askedWhilePulled.current = true;
+    else if (askedWhilePulled.current) { askedWhilePulled.current = false; setRefreshing(false); }
+  }, [refreshing, reading]);
   // Filled by StampsTab with its load-more function (paginated grid data).
   const stampsLoadMoreRef = React.useRef<(() => void) | null>(null);
   const handleScroll = useCallback((e: any) => {
     navScrollHandler(e);
-    setStatsIconOnly(e.nativeEvent.contentOffset.y > 60);
     // Infinite scroll for passport stamps: when the stamps tab is active and
     // the user nears the bottom, fetch the next page. StampsTab binds the ref
     // to the SINGLE shared pipeline (usePassport.loadMoreStamps), which guards
@@ -556,8 +586,11 @@ function PassportContent({
     dataError: stampsError,
     onLoadMore: loadMoreStamps,
     onStampUpdated,
-    onRetry: reload,
-  };
+    onRetry: onReadAgain,
+  }; const readPartsAgain = () => { onReadAgain(); if (tripsError) onRetryTrips(); };
+  const staleNote = notRefreshed ? <PassportStaleNote busy={!!reading} onRetry={readPartsAgain} /> : null;
+  // Destinations are gathered from these three. A part that was not read is a part that is missing, never a smaller number or "none yet".
+  const placesUnread = postcardsUnreadable || memoriesUnreadable || tripsError, placesCounted = placesUnread ? 0 : destinationCount;
 
   // Selecting a shortcut should visibly reveal its content, including when
   // the owner has moved or hidden the rail. Leave the saved layout untouched.
@@ -598,42 +631,41 @@ function PassportContent({
         {tabOrder.map((key) => (
           <Pressable
             key={key}
-            style={({ pressed }) => [s.tabItem, pressed && s.pressed]}
+            style={({ pressed }) => [s.tabItem, tab === key && s.tabItemActive, pressed && s.pressed]}
             onPress={() => setTab(key)}
-            accessibilityLabel={TAB_LABELS[key]} accessibilityValue={spokenValue(key === 'destinations' && destinationCount > 0 ? String(destinationCount) : key === 'plans' && trips.length > 0 && String(trips.length))}
+            accessibilityLabel={TAB_LABELS[key]} accessibilityValue={spokenValue(key === 'destinations' && placesCounted > 0 ? String(placesCounted) : key === 'plans' && trips.length > 0 && String(trips.length))}
             accessibilityRole="tab"
-            accessibilityState={{ selected: tab === key }}
+            accessibilityState={{ selected: tab === key }} aria-selected={tab === key}
           >
             <Text style={[s.tabText, tab === key && s.tabTextActive]}>
-              {key === 'destinations' && destinationCount > 0
-                ? `${TAB_LABELS[key]} · ${destinationCount}`.toUpperCase()
+              {key === 'destinations' && placesCounted > 0
+                ? `${TAB_LABELS[key]} · ${placesCounted}`
                 : key === 'plans' && trips.length > 0
-                ? `${TAB_LABELS[key]} · ${trips.length}`.toUpperCase()
-                : TAB_LABELS[key].toUpperCase()}
+                ? `${TAB_LABELS[key]} · ${trips.length}`
+                : TAB_LABELS[key]}
             </Text>
-            {tab === key && <View style={s.tabIndicator} />}
           </Pressable>
         ))}
       </ScrollView>
 
       {/* ── Tab content ── */}
       <View style={s.tabContent}>
-        {((tab === 'postcards' || tab === 'map') && sectionLoading?.postcards
-          || tab === 'memories' && sectionLoading?.memories
+        {((tab === 'postcards' || tab === 'map') && (sectionLoading?.postcards || postcardsAsked)
+          || tab === 'memories' && (sectionLoading?.memories || memoriesAsked)
           || tab === 'stamps' && sectionLoading?.stamps
-          || tab === 'destinations' && (sectionLoading?.postcards || sectionLoading?.memories || sectionLoading?.stamps)) ? (
-          <ActivityIndicator accessible color={PP.ink} accessibilityLabel="Loading passport section" />
+          || tab === 'destinations' && (sectionLoading?.postcards || sectionLoading?.memories || sectionLoading?.stamps || !tripsLoaded || postcardsAsked || memoriesAsked)) ? (
+          <ActivityIndicator accessible color={brand.ink} style={s.tabWaiting} accessibilityLabel="Loading passport section" />
         ) : <>
         {tab === 'postcards' && (
           <PostcardsTab
             postcards={postcards}
-            isOwner sentinel={postcardsUnreadable ? 'load_failed' : undefined}
+            isOwner sentinel={postcardsUnreadable ? 'load_failed' : undefined} onRetry={postcardsUnreadable ? onReadAgain : undefined}
             actions={actions}
             onAddPostcard={onAddPostcard}
           />
         )}
         {tab === 'memories' && (
-          <MemoriesTab memories={memories} onReload={reload} trips={trips} unreadable={memoriesUnreadable} />
+          <MemoriesTab memories={memories} onReload={onReadAgain} trips={trips} unreadable={memoriesUnreadable} />
         )}
         {tab === 'plans' && (
           <TripsTab trips={trips} isOwner loading={!tripsLoaded} error={tripsError} onRetry={onRetryTrips} />
@@ -653,9 +685,13 @@ function PassportContent({
           />
         )}
         {tab === 'map' && (
-          <MapTab postcards={postcards} sentinel={postcardsUnreadable ? 'load_failed' : undefined} />
+          <MapTab postcards={postcards} sentinel={postcardsUnreadable ? 'load_failed' : undefined} onRetry={postcardsUnreadable ? onReadAgain : undefined} />
         )}
-        {tab === 'destinations' && (
+        {tab === 'destinations' && placesUnread && (
+          <View style={s.unreadAbove}><PassportEmpty testID="destinations-unread" icon={CloudOff} title={destinationCount > 0 ? 'Some destinations may be missing' : 'Destinations didn’t load'}
+            body="We could not read all of your postcards, memories and trips. Check your connection and try again." action={{ label: 'Try again', onPress: readPartsAgain }} /></View>
+        )}
+        {tab === 'destinations' && (destinationCount > 0 || !placesUnread) && (
           <DestinationsTab
             memories={memories}
             stamps={stamps}
@@ -675,7 +711,7 @@ function PassportContent({
         isOwner
         onEdit={handleEditProfile}
       />
-      <View style={{ height: 16 }} />
+      <View style={{ height: 24 }} />
       <PassportSafetySection
         levels={verificationLevels}
         trustScore={profile.trustScore}
@@ -696,54 +732,66 @@ function PassportContent({
 
   return (
     <View style={s.root}>
+      {/* The clock is white, so there is always ink under it, whatever the page has scrolled to. */}
+      <View style={[s.clockStrip, { height: insets.top }]} pointerEvents="none" />
       {/* Compact sticky bar — fades in as the large AppHeader scrolls away.
           Replaces the always-visible absolute share/bell buttons. */}
       <Animated.View
-        style={[s.compactBar, { paddingTop: insets.top }, compactBarStyle, { pointerEvents: compactBarInteractive ? 'auto' : 'none' }]}
+        style={[s.compactBar, { paddingTop: insets.top }, compactBarStyle, { pointerEvents: compactBarInteractive ? 'auto' : 'none' }, !compactBarInteractive && s.compactBarAway]}
       >
         <View style={s.compactBarInner}>
           <Text style={s.compactBarTitle}>Passport</Text>
           <View style={s.compactBarActions}>
             <Pressable accessibilityRole="button" accessibilityState={{ busy: sharing }}
-              style={s.compactBarBtn}
+              style={({ pressed }) => [s.compactBarBtn, pressed && s.pressed]}
               onPress={share}
               disabled={sharing}
               accessibilityLabel="Share Passport"
               hitSlop={8}
             >
               {sharing
-                ? <ActivityIndicator size="small" color={PP.ink} />
-                : <PortavaShareIcon size={20} color={PP.ink} />}
+                ? <ActivityIndicator size="small" color={brand.paper} />
+                : <PortavaShareIcon size={21} color={brand.paper} />}
             </Pressable>
-            <NotificationBell style={s.compactBarBell} />
+            <NotificationBell style={s.compactBarBell} tint={brand.paper} />
           </View>
         </View>
       </Animated.View>
       <PassportScrollView
         scrollRef={pageRef}
         testID="main-scroll"
-        style={{ flex: 1 }}
+        style={[{ flex: 1 }, Platform.OS === 'web' && ({ scrollPaddingTop: insets.top + 64, scrollPaddingBottom: bottomInset } as object) /* the keyboard stops clear of both bars */]}
         contentContainerStyle={{ paddingBottom: bottomInset }}
         showsVerticalScrollIndicator={false}
         onScroll={handleScroll}
         scrollEventThrottle={16}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={color.signal} />
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={color.signal} colors={[color.signal]} progressViewOffset={insets.top} />
         }
       >
-        <AppHeader
-          variant="primary"
-          title="Passport"
-          animatedStyle={largeHeaderStyle}
-          rightActions={[
-            { icon: <PortavaShareIcon size={22} color={color.ink} />, onPress: share, accessibilityLabel: 'Share passport' },
-          ]}
+        <PassportCover
+          {...COVER}
+          overlap={sectionOrder[0] === 'identity' ? COVER_LAP : 0}
+          header={(
+            <AppHeader
+              variant="primary"
+              title="Passport"
+              onPhoto
+              animatedStyle={largeHeaderStyle}
+              rightActions={[
+                { icon: <PortavaShareIcon size={22} color={brand.paper} />, onPress: share, accessibilityLabel: 'Share passport' },
+              ]}
+            />
+          )}
         />
-        {sectionOrder.map((sectionKey) => (
+        {sectionOrder[0] !== 'identity' && staleNote}
+        {sectionOrder.map((sectionKey, at) => (
           <React.Fragment key={sectionKey}>
             {sectionKey === 'identity' && (
               <>
-        {/* ── Identity Document Card ── */}
+        {/* ── Identity Document Card ── the owner can move it down the page; only as the first one does it lie on the cover. */}
+        <View style={at === 0 && s.lapped}>
+        {at === 0 && staleNote}
         <PassportIdentityCard
           profile={profile}
           isOwner
@@ -757,7 +805,6 @@ function PassportContent({
           trustLabel={profile.trustLabel ?? undefined}
           onTrustInfo={() => setTrustSheetOpen(true)}
           onEditBio={() => openSettings('profile')}
-          onEditProfile={handleEditProfile}
           onSavedPress={() => router.push('/saved' as any)}
           countriesVisited={passportStats?.countries ?? null}
           // §5: the server-projected current state (never the AvailabilityStore).
@@ -765,15 +812,15 @@ function PassportContent({
           // F6: the chip and the Quick Links row open the SAME editor.
           onTravelerStatePress={openAvailabilityEditor}
         />
+        </View>
         <PassportStatsRow
           profile={profile}
           isOwner
-          iconOnly={statsIconOnly}
           onStatsLoaded={setPassportStats}
           onStatPress={(label) => {
             if (label === 'Trips') openContentTab('plans');
             else if (label === 'Stamps') setStampsViewOpen(true);
-            else if (label === 'Countries') router.push(myWorldHref() as never);
+            else if (label === 'Countries' || label === 'Cities') router.push(myWorldHref() as never);
             else if (label === 'Followers') router.push('/followers' as any);
             else if (label === 'Following') router.push('/following' as any);
           }}
@@ -782,25 +829,44 @@ function PassportContent({
         {/* ── Pending posts ── */}
         {(pendingCount > 0 || canceledCount > 0) && (
           <Pressable
-            style={s.pendingRow}
+            style={({ pressed }) => [s.pendingRow, pressed && s.pressed]}
             onPress={() => router.push('/pending-posts' as any)}
             accessibilityLabel={pendingCount === 0 ? canceledPostsLine(canceledCount) : `${pendingCount} pending post${pendingCount === 1 ? '' : 's'}${undecidedCount > 0 ? `, ${undecidedCount} waiting for you` : ''}`}
             accessibilityRole="button"
           >
             <View style={s.pendingIcon}>
-              <Clock size={18} color={brand.strong} />
+              <Clock size={24} strokeWidth={2.2} color={brand.orange} />
             </View>
-            <View style={{ flex: 1 }}>
+            <View style={s.rowText}>
               <Text style={s.pendingTitle}>Pending posts</Text>
               <Text style={s.pendingSub}>{undecidedCount > 0 ? `${undecidedCount === 1 ? '1 post is' : `${undecidedCount} posts are`} waiting for you: post now or cancel` : pendingCount > 0 ? 'Posts waiting to be shared' : canceledPostsLine(canceledCount)}</Text>
             </View>
-            {pendingCount > 0 && <View style={s.pendingBadge}>
-              <Text style={s.pendingBadgeText}>{pendingCount}</Text>
-            </View>}
+            {pendingCount > 0 && <Text style={s.pendingCount} maxFontSizeMultiplier={1.4}>{pendingCount}</Text>}
           </Pressable>
         )}
 
-        <PassportDisclosure key={profile.id} title="Profile tools" summary="Travel overview, availability and Compass" testID="passport-profile-tools">
+        <PassportTravelerWords profile={profile} onEdit={handleEditProfile} />
+
+        {/* ── The story so far ── the page itself, right after who it is about. */}
+        <PassportStory
+          story={story}
+          now={now}
+          name={null}
+          loading={!!(sectionLoading?.postcards || sectionLoading?.stamps || sectionLoading?.memories || !tripsLoaded || story.blank && (postcardsAsked || memoriesAsked))}
+          unreadable={postcardsUnreadable || memoriesUnreadable || tripsError || stampsError === 'initial'}
+          onRetry={readPartsAgain}
+          hasMore={stampsNew.length > 0 && stampsNew.length < stampsTotal}
+          loadingMore={loadingMoreStamps}
+          onLoadMore={loadMoreStamps}
+          onOpenStamp={() => setStampsViewOpen(true)}
+          onOpenMemory={() => openContentTab('memories')}
+          onOpenPostcards={() => openContentTab('postcards')}
+          onOpenTrips={() => openContentTab('plans')}
+          onAddPostcard={onAddPostcard}
+          onPlanTrip={() => router.push('/trip/new' as never)}
+        />
+
+        <PassportDisclosure key={profile.id} title="Profile tools" onEditProfile={handleEditProfile} summary="Travel overview, availability and Compass" testID="passport-profile-tools">
         <PassportHomePreviews userId={profile.id} isOwner hookOverride={projection} />
         {/* ── Owner utility cards ── */}
         <ProfileCompletionCard profile={profile} onOpenSettings={handleEditProfile} />
@@ -817,7 +883,7 @@ function PassportContent({
         {/* ── Buddy Profile card ── */}
         {buddyProfile != null && buddyProfile.status !== 'rejected' && (
           <Pressable
-            style={s.bpCard}
+            style={({ pressed }) => [s.bpCard, pressed && s.pressed]}
             onPress={() => router.push('/(rent-a-buddy)/buddy-dashboard/' as any)}
             accessibilityLabel={
               buddyProfile.status === 'active' ? 'Your Buddy Profile'
@@ -826,8 +892,18 @@ function PassportContent({
             } accessibilityValue={{ text: buddyProfile.status === 'active' ? `Active, ${buddyProfile.city}, ${buddyProfile.reviewCount} review${buddyProfile.reviewCount !== 1 ? 's' : ''}` : buddyProfile.status === 'paused' ? 'Your profile is currently hidden from search' : "In Review, we'll notify you soon" }}
             accessibilityRole="button"
           >
-            <View style={s.bpIcon}><Users size={20} color={brand.strong} /></View>
-            <View style={{ flex: 1 }}>
+            <View style={s.bpIcon}>
+              <View style={StyleSheet.absoluteFill}><TicketShape width={58} height={42} tilted /></View>
+              <View style={s.overTicket}><Users size={23} strokeWidth={2.2} color={brand.ink} /></View>
+            </View>
+            <View style={s.rowText}>
+              <View style={s.bpState}>
+                <View style={[s.bpDot, buddyProfile.status === 'active' ? s.bpDotActive : buddyProfile.status !== 'paused' && s.bpDotReview]} />
+                <Text style={s.bpStateText}>
+                  {buddyProfile.status === 'active' ? 'Active'
+                    : buddyProfile.status === 'paused' ? 'Paused' : 'In Review'}
+                </Text>
+              </View>
               <Text style={s.bpTitle}>
                 {buddyProfile.status === 'active' ? 'Your Buddy Profile'
                   : buddyProfile.status === 'paused' ? 'Buddy Profile (Paused)' : 'Buddy Application'}
@@ -837,21 +913,10 @@ function PassportContent({
                   ? `${buddyProfile.city} · ${buddyProfile.reviewCount} review${buddyProfile.reviewCount !== 1 ? 's' : ''}`
                   : buddyProfile.status === 'paused'
                     ? 'Your profile is currently hidden from search'
-                    : "Application under review — we'll notify you soon"}
+                    : 'Application under review. We’ll notify you soon'}
               </Text>
             </View>
-            <View style={[s.bpBadge, {
-              backgroundColor: buddyProfile.status === 'active' ? '#EEF8F3'
-                : buddyProfile.status === 'paused' ? color.haze : '#FFF8ED',
-            }]}>
-              <Text style={[s.bpBadgeText, {
-                color: buddyProfile.status === 'active' ? color.success
-                  : buddyProfile.status === 'paused' ? color.mute : color.warn,
-              }]}>
-                {buddyProfile.status === 'active' ? 'Active'
-                  : buddyProfile.status === 'paused' ? 'Paused' : 'In Review'}
-              </Text>
-            </View>
+            <ArrowUpRight size={22} strokeWidth={2.2} color={brand.onInk} />
           </Pressable>
         )}
         </PassportDisclosure>
@@ -861,10 +926,10 @@ function PassportContent({
             {sectionKey === 'stamps' && tab !== 'stamps' && (
               <>
         {/* ── Stamps section ── */}
-        <PassportDisclosure key={profile.id} title="Stamp collection" summary="Your earned travel stamps" testID="passport-stamp-collection">
+        <PassportDisclosure key={profile.id} open title="Stamp collection" summary="Your earned travel stamps" testID="passport-stamp-collection">
         <PassportStampCollection
           stamps={stamps}
-          isOwner
+          isOwner loading={sectionLoading?.stamps} unreadable={stampsError === 'initial'} onRetry={onReadAgain}
           onViewAll={() => setStampsViewOpen(true)}
           onStampPress={() => setStampsViewOpen(true)}
         />
@@ -910,7 +975,7 @@ function PassportContent({
       {/* Share + bell are now in the compact sticky bar above — no duplicate floaters */}
 
       {/* Off-screen share card */}
-      <View style={s.offScreen} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View style={s.offScreen} pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <PassportShareCard
           ref={cardRef}
           prints={prints}
@@ -963,111 +1028,72 @@ function PassportContent({
 
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: brand.paper },
-  entry: {
-    flexGrow: 1, justifyContent: 'center', alignItems: 'flex-start',
-    width: '100%', maxWidth: 480, alignSelf: 'center', paddingHorizontal: space.xl, gap: space.md,
-  },
-  entryTitle: { fontSize: 36, lineHeight: 39, letterSpacing: -1.6, fontWeight: '800', color: brand.ink },
-  entryBody: { ...t.body, color: brand.secondary, maxWidth: 320 },
+  pressed: { opacity: 0.88, transform: [{ scale: 0.975 }] },
+  rowText: { flex: 1, gap: 2 },
+
+  // The first page of the passport, over the lower edge of the cover. The page has a top margin of its own.
+  lapped: { marginTop: -COVER_LAP },
+
+  // Signed out, or the read failed
+  entry: { marginHorizontal: 16, padding: 24, paddingTop: 30, borderRadius: corner.card, backgroundColor: brand.tint, alignItems: 'flex-start', gap: 10 },
+  entryMark: { width: 86, height: 64, marginBottom: 16 },
+  entryIcon: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+  entryTitle: { fontSize: 36, lineHeight: 38, letterSpacing: -1.5, fontWeight: '900', color: brand.ink },
+  entryBody: { fontSize: 17, lineHeight: 24, letterSpacing: -0.3, color: brand.ink, maxWidth: 340 },
   entryButton: {
-    borderRadius: radius.pill, minHeight: 48, justifyContent: 'center',
-    backgroundColor: brand.dark, paddingHorizontal: space.xl, paddingVertical: 12, marginTop: 8,
+    alignSelf: 'stretch', minHeight: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: brand.orange, paddingHorizontal: 24, paddingVertical: 14, marginTop: 14,
   },
-  pressed: { opacity: 0.7 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  entryButtonText: { ...voice.button, fontSize: 18, lineHeight: 22, color: brand.ink },
 
   // ── Compact sticky bar ────────────────────────────────────────────────────
-  compactBar: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    zIndex: 10,
-    backgroundColor: brand.paper,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: PP.borderLight,
-  },
-  compactBarInner: {
-    height: 52,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.lg,
-  },
-  compactBarTitle: { fontSize: 18, fontWeight: '700', color: PP.ink, flex: 1, letterSpacing: -0.3 },
-  compactBarActions: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  compactBarBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
-  compactBarBell: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' } as any,
+  clockStrip: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 9, backgroundColor: brand.ink },
+  compactBar: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10, backgroundColor: brand.ink },
+  // In a browser a transparent button can still be reached with the Tab key and is still read aloud.
+  compactBarAway: Platform.select({ web: { visibility: 'hidden' } as object, default: {} }),
+  compactBarInner: { minHeight: 52, flexDirection: 'row', alignItems: 'center', paddingLeft: 20, paddingRight: 12 },
+  compactBarTitle: { ...voice.card, color: brand.paper, flex: 1 },
+  compactBarActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  compactBarBtn: { width: avatar.s44, height: avatar.s44, alignItems: 'center', justifyContent: 'center' },
+  compactBarBell: { width: avatar.s44, height: avatar.s44, alignItems: 'center', justifyContent: 'center' } as any,
 
   // Pending posts row
   pendingRow: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    marginHorizontal: 16, marginTop: 4, marginBottom: 4,
-    backgroundColor: PP.paper,
-    borderWidth: 1, borderColor: brand.line,
-    borderRadius: 12, paddingHorizontal: space.md, paddingVertical: 12,
+    flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 78, marginHorizontal: 16, marginTop: 14,
+    backgroundColor: brand.ink, borderRadius: corner.tile, paddingHorizontal: 20, paddingVertical: 16,
   },
-  pendingIcon: {
-    width: 36, height: 36, borderRadius: 10,
-    backgroundColor: brand.tint,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  pendingTitle: { ...t.bodyStrong, color: PP.ink, fontSize: 14, fontWeight: '700' },
-  pendingSub: { ...t.small, color: brand.secondary, fontSize: 11, marginTop: 1 },
-  pendingBadge: {
-    minWidth: 22, height: 22, borderRadius: 11,
-    backgroundColor: brand.dark,
-    alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5,
-  },
-  pendingBadgeText: { color: '#fff', fontSize: 11, fontWeight: '700' },
+  pendingIcon: { width: 26, alignItems: 'center' },
+  pendingTitle: { ...voice.card, fontSize: 19, lineHeight: 23, color: brand.paper },
+  pendingSub: { fontSize: 14, lineHeight: 19, letterSpacing: -0.15, color: brand.onInk },
+  pendingCount: { ...voice.code, color: brand.orange, fontVariant: ['tabular-nums'] },
 
   // Buddy profile card
   bpCard: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    marginHorizontal: 16, marginTop: space.md,
-    backgroundColor: PP.paper,
-    borderRadius: 12, borderWidth: 1, borderColor: PP.borderLight,
-    padding: space.md,
+    flexDirection: 'row', alignItems: 'center', gap: 18, marginTop: 12, marginHorizontal: 16,
+    backgroundColor: brand.ink, borderRadius: corner.card, padding: 22,
   },
-  bpIcon: {
-    width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2,
-    backgroundColor: brand.paper,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  bpTitle: { ...t.bodyStrong, color: PP.ink },
-  bpSub: { ...t.small, color: brand.secondary, marginTop: 2 },
-  bpBadge: { borderRadius: radius.pill, paddingHorizontal: space.sm, paddingVertical: 4 },
-  bpBadgeText: { fontSize: 10, fontWeight: '800', fontFamily: 'Courier' },
+  bpIcon: { width: 58, height: 42, alignItems: 'center', justifyContent: 'center' },
+  overTicket: { zIndex: 1 },
+  bpState: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  bpDot: { width: dot.s8, height: dot.s8, borderRadius: dot.s8 / 2, backgroundColor: brand.onInk },
+  bpDotActive: { backgroundColor: '#22C55E' },
+  bpDotReview: { backgroundColor: '#F2B84B' },
+  bpStateText: { ...voice.print, fontSize: 13, color: brand.paper },
+  bpTitle: { ...voice.card, color: brand.paper },
+  bpSub: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.onInk },
 
-  // Document-style tab bar
-  tabBar: {
-    marginTop: 16,
-    marginBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: brand.line,
-    marginHorizontal: 16,
-  },
-  tabBarContent: {
-    flexDirection: 'row',
-  },
-  tabItem: {
-    minHeight: 44, justifyContent: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 2,
-    marginRight: 20,
-    position: 'relative',
-  },
-  tabText: {
-    ...PP_LABEL, fontSize: 12, color: brand.secondary, letterSpacing: 0.7, fontWeight: '600',
-  },
-  tabTextActive: { color: brand.ink, fontWeight: '800' },
-  tabIndicator: {
-    position: 'absolute', bottom: 0, left: 0, right: 0,
-    height: 3, borderRadius: 2, backgroundColor: brand.orange,
-  },
+  // Content tabs
+  tabBar: { marginTop: 36, marginBottom: 18 },
+  tabBarContent: { flexDirection: 'row', paddingHorizontal: 16, gap: 6 },
+  tabItem: { minHeight: 46, justifyContent: 'center', paddingHorizontal: 17, borderRadius: 23, backgroundColor: brand.soft },
+  tabItemActive: { backgroundColor: brand.ink },
+  tabText: { ...voice.button, color: brand.ink },
+  tabTextActive: { color: brand.paper },
+  unreadAbove: { marginBottom: 26 }, tabWaiting: { marginVertical: 48 },
   tabContent: { marginTop: 0 },
 
   offScreen: { position: 'absolute', left: -9999, top: -9999, opacity: 0 },
 });
 
 // census-layover L275 / LP-2 — imported at the TAIL so no cited line moves; ESM hoists imports.
-import { layoverPostcardParam } from '../../src/components/layover/layoverPostcard'; import { spokenValue } from '../../src/lib/spokenValue.ts';
+import { layoverPostcardParam } from '../../src/components/layover/layoverPostcard'; import { spokenValue } from '../../src/lib/spokenValue.ts'; import { webState } from '../../src/lib/spokenOnWeb.ts'; import { PassportStaleNote } from '../../src/components/passport/PassportStaleNote.tsx';

@@ -111,6 +111,6 @@ export function tallyLine(p: BoardProposal): string {
   if (!t || t.found !== true) return "We couldn't count the votes";
   const n = (v: number | undefined) => (typeof v === 'number' ? v : 0);
   const cast = typeof t.cast === 'number' ? t.cast : n(t.yes) + n(t.no) + n(t.abstain);
-  const of = typeof t.electorate === 'number' ? ` — ${cast} of ${t.electorate} voted` : '';
+  const of = typeof t.electorate === 'number' ? `. ${cast} of ${t.electorate} voted` : '';
   return `${n(t.yes)} yes · ${n(t.no)} no · ${n(t.abstain)} abstain${of}`;
 }

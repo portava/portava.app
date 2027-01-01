@@ -9,12 +9,13 @@
  */
 import React from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import { radius, space, type as t } from '../../../theme/tokens.ts';
-import { useTelegraphStyles, type TelegraphPalette } from '../theme/telegraphTheme.ts';
+import { ArrowUpRight } from 'lucide-react-native';
+import { say } from '../ui/look.ts';
+import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts';
 import type { LinkPreview } from './linkPreviewApi.ts'; import { spokenValue } from '../../../lib/spokenValue.ts';
 
 export function LinkPreviewCard({ preview, mine }: { preview: LinkPreview; mine: boolean }) {
-  const styles = useTelegraphStyles(makeStyles);
+  const { palette, styles } = useTelegraphTheme(makeStyles);
   const title = preview.title.trim() || preview.host;
   const site = preview.siteName.trim() || preview.host;
   return (
@@ -25,7 +26,6 @@ export function LinkPreviewCard({ preview, mine }: { preview: LinkPreview; mine:
       accessibilityLabel={`${title}, ${preview.host}`} accessibilityValue={spokenValue([site !== preview.host && site !== title && site, preview.description.trim()].filter(Boolean).join(', '))}
       testID="telegraph-link-preview"
     >
-      <View style={[styles.edge, mine && styles.edgeMine]} />
       <View style={styles.text}>
         <Text style={[styles.site, mine && styles.siteMine]} numberOfLines={1}>{site}</Text>
         <Text style={[styles.title, mine && styles.titleMine]} numberOfLines={2}>{title}</Text>
@@ -34,21 +34,20 @@ export function LinkPreviewCard({ preview, mine }: { preview: LinkPreview; mine:
         ) : null}
         <Text style={[styles.host, mine && styles.siteMine]} numberOfLines={1} testID="telegraph-link-preview-host">{preview.host}</Text>
       </View>
+      <ArrowUpRight size={18} strokeWidth={2.3} color={mine ? palette.sentText : palette.recvText} />
     </Pressable>
   );
 }
 
 const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
-  card: { flexDirection: 'row', marginTop: 6, borderRadius: radius.sm, backgroundColor: p.chipFill, overflow: 'hidden', maxWidth: 260 },
+  card: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8, marginHorizontal: -6, borderRadius: 16, backgroundColor: p.scheme === 'dark' ? p.chipFill : p.surfaceRaised, overflow: 'hidden', paddingHorizontal: 12, paddingVertical: 10 },
   cardMine: { backgroundColor: 'rgba(255,255,255,0.14)' },
-  edge: { width: 3, backgroundColor: p.operational },
-  edgeMine: { backgroundColor: p.sentTextMute },
-  text: { flex: 1, paddingHorizontal: space.sm, paddingVertical: 6, gap: 2 },
-  site: { ...t.small, fontSize: 11, color: p.mute, fontWeight: '600' },
+  text: { flex: 1, minWidth: 0, gap: 2 },
+  site: { ...say.tiny, fontWeight: '600', color: p.mute },
   siteMine: { color: p.sentTextMute },
-  title: { ...t.small, color: p.recvText, fontWeight: '700' },
+  title: { ...say.button, color: p.recvText },
   titleMine: { color: p.sentText },
-  description: { ...t.small, fontSize: 12, color: p.mute },
+  description: { ...say.small, color: p.mute },
   descriptionMine: { color: p.sentTextMute },
-  host: { ...t.small, fontSize: 10, color: p.mute },
+  host: { ...say.tiny, color: p.mute },
 });

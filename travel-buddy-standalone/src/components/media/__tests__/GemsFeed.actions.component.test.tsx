@@ -146,7 +146,7 @@ it('without a city or a trip it says what is missing', async () => {
   mockFeed.mockReturnValue(feed([]));
   await show('');
   await fireEvent.press(screen.getByLabelText('This City'));
-  expect(screen.getByText('Your city is not known yet')).toBeTruthy();
+  expect(screen.getByRole('header', { name: 'Your city is not known yet' })).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('My Trip'));
   await fireEvent.press(screen.getByText('Plan a trip'));
   expect(router.push).toHaveBeenCalledWith('/trip/new');
@@ -157,7 +157,7 @@ it('trips that could not be read are not "no trip planned"', async () => {
   mockTrips.error = 'no answer';
   await show();
   await fireEvent.press(screen.getByLabelText('My Trip'));
-  expect(screen.queryByText('No trip planned')).toBeNull();
+  expect(screen.queryByRole('header', { name: 'No trip planned' })).toBeNull();
   await fireEvent.press(screen.getByText('Try again'));
   expect(mockTrips.reload).toHaveBeenCalled();
 });

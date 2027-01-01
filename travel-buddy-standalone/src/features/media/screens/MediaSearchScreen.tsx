@@ -26,8 +26,10 @@
  */
 import React, { useCallback, useMemo, useReducer, useState } from 'react';
 import { View, Text, TextInput, Pressable, ScrollView, StyleSheet } from 'react-native';
-import { Search, MapPin, Calendar, Plane, Users } from 'lucide-react-native';
-import { color, radius, space } from '../../../theme/tokens.ts';
+import { ArrowUpRight, Calendar, MapPin, Plane, Search, Users, X } from 'lucide-react-native';
+import { color } from '../../../theme/tokens.ts';
+import { displayText, voice } from '../../../theme/brand.ts';
+import { COLUMN, EDGE, FOOT, PartHead, WorldAction, WorldChip, kit } from '../components/worldKit.tsx';
 import type { MediaProjection } from '../types/media.ts';
 import type { SearchCanonicalResult } from '../types/mediaSearchResults.ts';
 import { fetchMediaSearch, isMediaSearchEmpty, type MediaSearchResultsWithNear } from '../services/mediaProjection.ts';
@@ -59,6 +61,9 @@ export interface MediaSearchScreenProps {
   onOpenExperience?: (result: SearchCanonicalResult | { id: string; kind: 'event' | 'trip' | null }) => void;
   onOpenPerson?: (person: { id: string; username: string | null }) => void;
 }
+
+/** What to try first. A tap asks for it. */
+const EXAMPLES = ['rooftop', 'festival', 'beach at sunset'];
 
 const UNDETERMINED_LABEL: Record<string, string> = {
   hiddenGems: 'Hidden gems could not be checked just now.',
@@ -120,9 +125,9 @@ export function MediaSearchScreen({
   ];
 
   return (
-    <View style={styles.wrap} testID="media-search-screen">
+    <View style={[styles.wrap, styles.page]} testID="media-search-screen">
       <View style={styles.inputRow}>
-        <Search size={18} color={color.onInkMute} strokeWidth={2} />
+        <Search size={24} color={color.onInk} strokeWidth={2.4} />
         <TextInput
           testID="media-search-input"
           style={styles.input}
@@ -130,14 +135,14 @@ export function MediaSearchScreen({
           onChangeText={setDraft}
           onSubmitEditing={submit}
           returnKeyType="search"
-          placeholder={filters.scope === 'me' ? 'Search my world' : 'Places, moments, kinds of night…'}
+          placeholder={filters.scope === 'me' ? 'Search my world' : 'Places, moments, nights'}
           placeholderTextColor={color.faint}
           accessibilityLabel={filters.scope === 'me' ? 'Search my world' : 'Search media'}
           autoCorrect={false}
         />
       </View>
-      {cursor && <Pressable accessibilityRole="button" onPress={()=>setPage(null)}><Text style={styles.withinText}>Refresh from first page</Text></Pressable>}
       <View style={[styles.inputRow, styles.cityRow]}>
+        <MapPin size={18} color={color.onInkMute} strokeWidth={2.3} />
         <TextInput
           testID="media-search-city"
           style={styles.cityInput}
@@ -159,13 +164,15 @@ export function MediaSearchScreen({
             accessibilityRole="button"
             accessibilityLabel={`Clear city ${filters.city}`}
             testID="media-search-city-clear"
+            style={styles.clearCity}
           >
-            <Text style={styles.clear}>{filters.city} ✕</Text>
+            <Text style={styles.clear}>{filters.city}</Text>
+            <X size={16} color={color.onInk} strokeWidth={2.6} />
           </Pressable>
         ) : null}
       </View>
 
-      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.chipBar} contentContainerStyle={styles.chips}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.chipBar} contentContainerStyle={kit.chips}>
         {!fixedScope
           ? scopes.map((s) => (
               <Chip
@@ -201,13 +208,19 @@ export function MediaSearchScreen({
           />
         ))}
       </ScrollView>
+      {cursor && <View style={styles.again}><WorldAction title="Refresh from first page" onPress={()=>setPage(null)} /></View>}
 
       {queryString == null && !near.param ? (
-        <LensStateView
-          status="empty"
-          title={filters.scope === 'me' ? 'Search your own world' : 'Search the world by what it looks like'}
-          message="Try a place, a kind of night, or a moment — “rooftop”, “festival”, “beach at sunset”."
-        />
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.idle} showsVerticalScrollIndicator={false}>
+          <PartHead title={filters.scope === 'me' ? 'Search your own world' : 'Search the world by what it looks like'} line="Try a place, a kind of night, or a moment." />
+          {EXAMPLES.map((words) => (
+            <Pressable key={words} style={({ pressed }) => [styles.example, pressed && kit.pressed]} accessibilityRole="button" accessibilityLabel={`Search for ${words}`}
+              onPress={() => { setDraft(words); setPage(null); dispatch({ type: 'set_query', q: words }); }}>
+              <Text style={styles.exampleText}>{words}</Text>
+              <ArrowUpRight size={28} color={color.onInkMute} strokeWidth={2.4} />
+            </Pressable>
+          ))}
+        </ScrollView>
       ) : state.status === 'empty' && results?.near?.refusal === 'center_unpositioned' ? <NearRefused center={near.center} onDrop={() => dispatch({ type: 'toggle_near' })} /> : state.status !== 'ready' || !results ? (
         <LensStateView
           status={state.status === 'idle' ? 'loading' : state.status}
@@ -218,6 +231,7 @@ export function MediaSearchScreen({
               : 'Nothing you can see matched those words. Try fewer words, or another place.'
           }
           onRetry={reload}
+          shape="rows"
         />
       ) : (
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.results} showsVerticalScrollIndicator={false} testID="media-search-results">
@@ -234,7 +248,7 @@ export function MediaSearchScreen({
                 <Row
                   key={p.placeId}
                   testID={`media-search-place-${p.placeId}`}
-                  icon={<MapPin size={16} color={color.onInkMute} strokeWidth={2} />}
+                  icon={<MapPin size={24} color={color.onInk} strokeWidth={2.1} />}
                   title={p.label ?? p.neighborhood ?? p.city ?? 'A place'}
                   meta={`${p.perspectiveCount} ${p.perspectiveCount === 1 ? 'perspective' : 'perspectives'}${p.freshPerspectiveCount > 0 ? ` · ${p.freshPerspectiveCount} fresh` : ''}`}
                   onPress={onOpenPlace ? () => onOpenPlace(p.placeId) : undefined}
@@ -264,7 +278,7 @@ export function MediaSearchScreen({
                 <Row
                   key={e.id}
                   testID={`media-search-event-${e.id}`}
-                  icon={<Calendar size={16} color={color.onInkMute} strokeWidth={2} />}
+                  icon={<Calendar size={24} color={color.onInk} strokeWidth={2.1} />}
                   title={e.title ?? 'Event'}
                   meta={e.perspectiveCount > 0 ? `${e.perspectiveCount} perspectives` : 'No perspectives yet'}
                   onPress={onOpenExperience ? () => onOpenExperience(e) : undefined}
@@ -279,7 +293,7 @@ export function MediaSearchScreen({
                 <View key={t.id}>
                   <Row
                     testID={`media-search-trip-${t.id}`}
-                    icon={<Plane size={16} color={color.onInkMute} strokeWidth={2} />}
+                    icon={<Plane size={24} color={color.onInk} strokeWidth={2.1} />}
                     title={t.title ?? 'Trip'}
                     meta={t.perspectiveCount > 0 ? `${t.perspectiveCount} perspectives` : 'No perspectives yet'}
                     onPress={onOpenExperience ? () => onOpenExperience(t) : undefined}
@@ -309,7 +323,7 @@ export function MediaSearchScreen({
                 <Row
                   key={x.id}
                   testID={`media-search-experience-${x.id}`}
-                  icon={<Calendar size={16} color={color.onInkMute} strokeWidth={2} />}
+                  icon={<Calendar size={24} color={color.onInk} strokeWidth={2.1} />}
                   title={x.title}
                   meta={`${x.perspectiveCount} perspectives`}
                   onPress={onOpenExperience ? () => onOpenExperience({ id: x.id, kind: x.kind ?? null }) : undefined}
@@ -324,7 +338,7 @@ export function MediaSearchScreen({
                 <Row
                   key={p.id}
                   testID={`media-search-person-${p.id}`}
-                  icon={<Users size={16} color={color.onInkMute} strokeWidth={2} />}
+                  icon={<Users size={24} color={color.onInk} strokeWidth={2.1} />}
                   title={p.username ? `@${p.username}` : p.name ?? 'Contributor'}
                   meta={`${p.perspectiveCount} ${p.perspectiveCount === 1 ? 'perspective' : 'perspectives'} here`}
                   onPress={onOpenPerson ? () => onOpenPerson({ id: p.id, username: p.username }) : undefined}
@@ -339,9 +353,7 @@ export function MediaSearchScreen({
             </Section>
           ) : null}
 
-          {results.nextCursor && <Pressable accessibilityRole="button" onPress={()=>setPage({key:scopeKey,token:results.nextCursor!})}>
-            <Text style={styles.withinText}>Next media results</Text>
-          </Pressable>}
+          {results.nextCursor && <View style={styles.next}><WorldAction title="Next media results" onPress={()=>setPage({key:scopeKey,token:results.nextCursor!})} /></View>}
           {results.undetermined.map((u) => (
             <Text key={u} style={styles.undetermined} testID={`media-search-undetermined-${u}`}>
               {UNDETERMINED_LABEL[u] ?? `${u} could not be checked just now.`}
@@ -358,25 +370,15 @@ export function MediaSearchScreen({
   );
 }
 
-function Chip({ label, active, onPress, testID }: { label: string; active: boolean; onPress: () => void; testID?: string }) {
-  return (
-    <Pressable
-      testID={testID}
-      style={[styles.chip, active && styles.chipActive]}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityState={{ selected: active }}
-    >
-      <Text style={[styles.chipText, active && styles.chipTextActive]}>{label}</Text>
-    </Pressable>
-  );
-}
+const Chip = ({ label, active, onPress, testID }: { label: string; active: boolean; onPress: () => void; testID?: string }) => (
+  <WorldChip title={label} selected={active} onPress={onPress} testID={testID} />
+);
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <View style={styles.section}>
-      <Text style={styles.heading}>{title}</Text>
-      <View style={styles.sectionBody}>{children}</View>
+    <View>
+      <PartHead title={title} style={styles.heading} />
+      <View>{children}</View>
     </View>
   );
 }
@@ -395,73 +397,48 @@ function Row({
   testID?: string;
 }) {
   return (
-    <Pressable testID={testID} style={styles.row} onPress={onPress} accessibilityRole="button" accessibilityLabel={title} accessibilityValue={spokenValue(meta)}>
-      {icon}
-      <Text style={styles.rowTitle} numberOfLines={1}>
-        {title}
-      </Text>
-      <Text style={styles.rowMeta} numberOfLines={1}>
-        {meta}
-      </Text>
+    <Pressable testID={testID} style={({ pressed }) => [styles.row, pressed && kit.pressed]} onPress={onPress} accessibilityRole="button" accessibilityLabel={title} accessibilityValue={spokenValue(meta)}>
+      <View style={styles.rowIcon}>{icon}</View>
+      <View style={styles.rowWords}>
+        <Text style={styles.rowTitle} numberOfLines={2}>
+          {title}
+        </Text>
+        <Text style={styles.rowMeta}>
+          {meta}
+        </Text>
+      </View>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   wrap: { flex: 1 },
-  inputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    marginHorizontal: space.lg,
-    marginTop: space.sm,
-    paddingHorizontal: space.md,
-    borderRadius: radius.md,
-    backgroundColor: 'rgba(250,249,246,0.08)',
-  },
-  input: { flex: 1, color: color.onInk, fontSize: 15, paddingVertical: space.md },
-  cityRow: { marginTop: space.xs },
-  cityInput: { flex: 1, color: color.onInk, fontSize: 13, paddingVertical: space.sm },
-  clear: { color: color.onInkMute, fontSize: 12, fontWeight: '700' },
-  within: { marginHorizontal: space.lg, marginTop: 2, paddingHorizontal: space.md, paddingVertical: 4, alignSelf: 'flex-start' },
-  withinText: { color: color.onInkMute, fontSize: 12, fontWeight: '700', textDecorationLine: 'underline' },
-  chipBar: { flexGrow: 0, flexShrink: 0 }, chips: { gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md },
-  chip: {
-    paddingHorizontal: space.md,
-    paddingVertical: 7,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(250,249,246,0.08)',
-  },
-  chipActive: { backgroundColor: color.onInk },
-  chipText: { color: color.onInkMute, fontSize: 13, fontWeight: '700' },
-  chipTextActive: { color: color.ink },
-  results: { gap: space.lg, paddingBottom: space.xxxl },
-  answer: { color: color.onInk, fontSize: 18, fontWeight: '800', paddingHorizontal: space.lg },
-  section: { gap: space.sm },
-  sectionBody: { gap: space.xs },
-  heading: {
-    color: color.onInkMute,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.2,
-    textTransform: 'uppercase',
-    paddingHorizontal: space.lg,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    marginHorizontal: space.lg,
-    paddingHorizontal: space.md,
-    paddingVertical: space.md,
-    borderRadius: radius.md,
-    backgroundColor: 'rgba(250,249,246,0.05)',
-  },
-  rowTitle: { flex: 1, color: color.onInk, fontSize: 15, fontWeight: '700' },
-  rowMeta: { color: color.onInkMute, fontSize: 12, fontWeight: '600' },
-  gemMark: { width: 10, height: 10, transform: [{ rotate: '45deg' }], backgroundColor: '#10B981' },
-  undetermined: { color: color.warn, fontSize: 12, lineHeight: 17, paddingHorizontal: space.lg },
-  unsupported: { color: color.faint, fontSize: 11, lineHeight: 16, paddingHorizontal: space.lg },
+  page: { width: '100%', maxWidth: COLUMN, alignSelf: 'center' },
+  inputRow: { marginHorizontal: 12, minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 13, paddingLeft: 20, paddingRight: 14, borderRadius: 32, backgroundColor: 'rgba(250,249,246,0.10)' },
+  input: { flex: 1, minWidth: 0, color: color.onInk, fontSize: 21, fontWeight: '700', letterSpacing: -0.6, paddingVertical: 16 },
+  cityRow: { minHeight: 48, borderRadius: 24, marginTop: 6, gap: 10 },
+  cityInput: { flex: 1, minWidth: 0, color: color.onInk, fontSize: 17, fontWeight: '600', letterSpacing: -0.3, paddingVertical: 11 },
+  clearCity: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8 },
+  clear: { color: color.onInk, fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.3 },
+  within: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start', marginLeft: EDGE + 40, marginTop: -6 },
+  withinText: { color: color.onInk, fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.3, textDecorationLine: 'underline' },
+  chipBar: { flexGrow: 0, flexShrink: 0, marginTop: 12, marginBottom: 14 },
+  again: { alignItems: 'flex-start', paddingHorizontal: EDGE, paddingBottom: 12 },
+  idle: { paddingTop: 18, paddingBottom: FOOT },
+  example: { ...kit.inset, minHeight: 68, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  exampleText: { ...displayText(44), color: color.onInk, flexShrink: 1 },
+  results: { gap: 36, paddingTop: 12, paddingBottom: FOOT },
+  answer: { ...kit.inset, ...voice.section, color: color.onInk },
+  heading: { marginBottom: 6 },
+  row: { ...kit.inset, minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 7 },
+  rowIcon: { width: 24, alignItems: 'center' },
+  rowWords: { flex: 1, gap: 1 },
+  rowTitle: { ...voice.card, color: color.onInk },
+  rowMeta: { color: color.onInkMute, fontSize: 15, lineHeight: 20, fontWeight: '600', letterSpacing: -0.2 },
+  gemMark: { width: 16, height: 16, transform: [{ rotate: '45deg' }], backgroundColor: '#10B981' },
+  next: { alignItems: 'center' },
+  undetermined: { ...kit.inset, color: color.warn, fontSize: 15, lineHeight: 21, fontWeight: '600' },
+  unsupported: { ...kit.inset, color: color.faint, fontSize: 15, lineHeight: 21 },
 });
 
 // ── census-media §29 (MD288): §38 "near X" as a center and a bounded radius ────
@@ -517,17 +494,17 @@ function NearRefused({ center, onDrop }: { center: MediaSearchNearCenter | null;
     <View style={styles.wrap} testID="media-search-near-refused">
       <LensStateView status="empty" title={copy.title} message={copy.message} />
       <Pressable
-        style={[styles.within, nearStyles.drop]}
+        style={({ pressed }) => [nearStyles.drop, pressed && kit.pressed]}
         onPress={onDrop}
         accessibilityRole="button"
         testID="media-search-near-drop"
       >
-        <Text style={styles.withinText}>Search without “near”</Text>
+        <Text style={kit.actionText}>Search without “near”</Text>
       </Pressable>
     </View>
   );
 }
 
 const nearStyles = StyleSheet.create({
-  drop: { alignSelf: 'center', marginBottom: space.xxxl },
+  drop: { ...kit.action, alignSelf: 'center', marginBottom: 48 },
 });

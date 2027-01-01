@@ -10,7 +10,7 @@ import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from '
 import { AccessibilityInfo, AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { ANONYMOUS_VIEWER, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
 import { currentAccountKey, onObservedLoginChange } from '../../services/observedOwnerSnapshot.ts';
-import { color, radius, type as t } from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts'; import { circle } from './circleLook.ts';
 import type { NeedHelpFailureCopy } from './needHelpCopy.ts';
 
 /** `again` sends the alert once more, where that can help. */
@@ -71,7 +71,7 @@ export function HostAlertFailure({ hostAlert, onSafeReturn, bottomInset }: {
       <View style={s.row}>
         {failure.again ? (
           <Pressable
-            style={s.btn}
+            style={({ pressed }) => [s.btn, pressed && circle.pressed]}
             onPress={() => { failure.again?.(); }}
             disabled={alerting}
             accessibilityRole="button"
@@ -81,10 +81,10 @@ export function HostAlertFailure({ hostAlert, onSafeReturn, bottomInset }: {
             <Text style={s.btnText}>{alerting ? 'Alerting the host…' : 'Try Again'}</Text>
           </Pressable>
         ) : null}
-        <Pressable style={s.btn} onPress={onSafeReturn} accessibilityRole="button" accessibilityLabel="Open Safe Return">
+        <Pressable style={({ pressed }) => [s.btn, pressed && circle.pressed]} onPress={onSafeReturn} accessibilityRole="button" accessibilityLabel="Open Safe Return">
           <Text style={s.btnText}>Open Safe Return</Text>
         </Pressable>
-        <Pressable style={s.btn} onPress={clearFailure} accessibilityRole="button" accessibilityLabel="Dismiss">
+        <Pressable style={({ pressed }) => [s.btn, pressed && circle.pressed]} onPress={clearFailure} accessibilityRole="button" accessibilityLabel="Dismiss">
           <Text style={s.btnText}>Dismiss</Text>
         </Pressable>
       </View>
@@ -94,11 +94,11 @@ export function HostAlertFailure({ hostAlert, onSafeReturn, bottomInset }: {
 
 const s = StyleSheet.create({
   // Large text scrolls, so that the buttons stay in reach.
-  wrap: { maxHeight: '60%', gap: 8, paddingHorizontal: 16, paddingTop: 12, backgroundColor: '#FFEBEE', borderTopWidth: 2, borderTopColor: '#B71C1C' },
+  wrap: { maxHeight: '60%', gap: 14, paddingHorizontal: 20, paddingTop: 20, backgroundColor: '#FDE3E1', borderTopLeftRadius: corner.card, borderTopRightRadius: corner.card },
   scroll: { flexGrow: 0, flexShrink: 1 },
-  title: { fontWeight: '700', color: '#B71C1C' },
-  body: { ...t.body, color: color.ink },
+  title: { ...voice.card, color: '#B71C1C' },
+  body: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.ink },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  btn: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: radius.md, backgroundColor: '#fff' },
-  btnText: { ...t.small, color: '#B71C1C', fontWeight: '600' },
+  btn: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 18, borderRadius: 24, backgroundColor: brand.paper },
+  btnText: { ...circle.quietActText, color: '#B71C1C' },
 });

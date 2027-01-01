@@ -2,15 +2,21 @@ import {ProductTerms} from '../../src/components/rentabuddy/ProductTerms';
 import {appointmentCivilTime} from '../../src/lib/rentBuddyAppointmentTime';
 import React, { useCallback, useRef, useState } from 'react';
 import {
-  View, Text, ScrollView, Pressable, StyleSheet,
-  RefreshControl, Alert, ActivityIndicator,
+  View, Text, ScrollView, StyleSheet,
+  RefreshControl, Alert,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Check, X, Clock, DollarSign, MapPin } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../src/theme/tokens';
+import { BadgeCheck, Clock, Inbox, MapPin, Star } from 'lucide-react-native';
+import { brand, corner, voice } from '../../src/theme/brand.ts';
 import { buddyServiceName } from '../../src/lib/buddyServices.ts';
-import { TravelLoadingState, TravelErrorState, TravelEmptyState } from '../../src/components/primitives';
+import { EmptyState } from '../../src/components/ui/EmptyState.tsx';
+import { ErrorState } from '../../src/components/ui/ErrorState.tsx';
+import { ShimmerBox } from '../../src/components/ui/ShimmerBox.tsx';
+import { TicketTear } from '../../src/components/ui/Ticket.tsx';
+import { SettingsButton } from '../../src/components/settings/SettingsUI.tsx';
+import { Big, PAD, Words, column } from '../../src/components/rentabuddy/BookingKit.tsx';
+import { BuddyPageHeader } from '../../src/components/rentabuddy/BuddyPageHeader';
 import {
   getRequestOffers, acceptOffer, declineOffer,
   isBookingUnavailable, bookingErrorCopy,
@@ -29,82 +35,71 @@ function OfferCard({ offer, requestOpen, onAccept, onDecline, accepting, busy }:
 }) {
   const isActive = offer.status === 'pending' && requestOpen;
 
-  const statusColors: Record<string, string> = {
-    pending: color.warn,
-    accepted: color.success,
-    declined: color.signal,
-    expired: color.mute,
-    withdrawn: color.mute,
-  };
-
+  const words = isActive ? brand.paper : brand.ink, quiet = isActive ? brand.onInk : '#5E5E65';
   return (
     <View style={[card.wrap, !isActive && card.inactive]}>
-      <View style={card.header}>
-        <View style={card.buddyInfo}>
-          <Text style={card.buddyName}>{offer.buddy?.displayName ?? 'Buddy'}</Text>
-          {offer.buddy?.verified && (
-            <View style={card.verifiedBadge}>
-              <Text style={card.verifiedText}>Verified</Text>
-            </View>
-          )}
-          {offer.buddy?.averageRating != null && (
-            <Text style={card.rating}>⭐ {offer.buddy.averageRating.toFixed(1)}</Text>
-          )}
+      <View style={card.body}>
+        <View style={card.head}>
+          <Text style={[card.name, { color: words }]}>{offer.buddy?.displayName ?? 'Buddy'}</Text>
+          {isActive ? null : <View style={card.statusPill}><Text style={card.statusText}>{offer.status.charAt(0).toUpperCase() + offer.status.slice(1)}</Text></View>}
         </View>
-        <Text style={[card.status, { color: statusColors[offer.status] ?? color.mute }]}>
-          {offer.status.toUpperCase()}
-        </Text>
+        {offer.buddy?.verified || offer.buddy?.averageRating != null ? (
+          <View style={card.trust}>
+            {offer.buddy.verified && (
+              <View style={card.fact}>
+                <BadgeCheck size={20} strokeWidth={2.4} color={words} />
+                <Text style={[card.factText, { color: words }]}>Verified</Text>
+              </View>
+            )}
+            {offer.buddy.averageRating != null && (
+              <View accessible accessibilityLabel={`Rated ${offer.buddy.averageRating.toFixed(1)} out of 5`} style={card.fact}>
+                <Star size={17} color={words} fill={words} />
+                <Text style={[card.factText, { color: words }]}>{offer.buddy.averageRating.toFixed(1)}</Text>
+              </View>
+            )}
+          </View>
+        ) : null}
+
+        <View style={card.priceRow}>
+          <Big most={46} inset={2 * PAD + 44} style={[card.price, { color: isActive ? brand.accent : brand.ink }]}>{`$${offer.proposedPriceUsd.toFixed(2)}`}</Big>
+          <Text style={[card.factText, { color: words }]}>
+            {offer.depositAmountUsd > 0
+              ? `$${offer.depositAmountUsd.toFixed(2)} deposit`
+              : offer.cashBalanceUsd > 0 ? '' : 'Full in-app'}
+            {offer.cashBalanceUsd > 0 ? `${offer.depositAmountUsd > 0 ? ' + ' : ''}$${offer.cashBalanceUsd.toFixed(2)} cash` : ''}
+          </Text>
+        </View>
+
+        {offer.meetupLocation ? (
+          <View style={card.where}>
+            <MapPin size={20} strokeWidth={2.3} color={words} />
+            <Text style={[card.factText, { color: words, flex: 1 }]}>{offer.meetupLocation}</Text>
+          </View>
+        ) : null}
+
+        {offer.message ? <Text style={[card.message, { color: words }]}>“{offer.message}”</Text> : null}
+
+        {offer.includedServices.length > 0 && (
+          <Text style={[card.services, { color: quiet }]}>Includes: {offer.includedServices.join(', ')}</Text>
+        )}
       </View>
 
-      <View style={card.priceRow}>
-        <DollarSign size={16} color={color.deep} />
-        <Text style={card.price}>${offer.proposedPriceUsd.toFixed(2)}</Text>
-        <Text style={card.priceSub}>
-          {offer.depositAmountUsd > 0
-            ? ` · $${offer.depositAmountUsd.toFixed(2)} deposit`
-            : offer.cashBalanceUsd > 0 ? '' : ' · Full in-app'}
-          {offer.cashBalanceUsd > 0 ? `${offer.depositAmountUsd > 0 ? ' +' : ' ·'} $${offer.cashBalanceUsd.toFixed(2)} cash` : ''}
-        </Text>
-      </View>
-
-      {offer.meetupLocation ? (
-        <View style={card.locationRow}>
-          <MapPin size={14} color={color.mute} />
-          <Text style={card.locationText}>{offer.meetupLocation}</Text>
-        </View>
-      ) : null}
-
-      {offer.gapPlan&&<ProductTerms title="Proposed outing" value={offer.gapPlan}/>}
-      {offer.message ? <Text style={card.message}>"{offer.message}"</Text> : null}
-
-      {offer.includedServices.length > 0 && (
-        <Text style={card.services}>Includes: {offer.includedServices.join(', ')}</Text>
-      )}
-
-      {offer.expiresAt && isActive ? (
-        <View style={card.expiryRow}>
-          <Clock size={12} color={color.warn} />
-          <Text style={card.expiryText}>Expires {new Date(offer.expiresAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</Text>
-        </View>
-      ) : null}
+      {offer.gapPlan&&<View style={card.terms}><ProductTerms title="Proposed outing" value={offer.gapPlan}/></View>}
 
       {isActive ? (
-        <View style={card.actions}>
-          <Pressable accessibilityRole="button" style={[card.btn, card.declineBtn]} onPress={onDecline} disabled={busy}>
-            <X size={16} color={color.signal} />
-            <Text style={[card.btnLabel, { color: color.signal }]}>Decline</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Review appointment" accessibilityState={{ busy: accepting }} style={[card.btn, card.acceptBtn]} onPress={onAccept} disabled={busy}>
-            {accepting
-              ? <ActivityIndicator size="small" color="#fff" />
-              : (
-                <>
-                  <Check size={16} color="#fff" />
-                  <Text style={[card.btnLabel, { color: '#fff' }]}>Review appointment</Text>
-                </>
-              )}
-          </Pressable>
-        </View>
+        <>
+          <TicketTear ground={brand.paper} line="#6B6B73" />
+          <View style={card.stub}>
+            {offer.expiresAt ? (
+              <View style={card.where}>
+                <Clock size={19} strokeWidth={2.4} color={brand.accent} />
+                <Text style={[card.factText, { color: brand.accent, flex: 1 }]}>Expires {new Date(offer.expiresAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</Text>
+              </View>
+            ) : null}
+            <SettingsButton tone="main" label="Review appointment" busy={accepting} disabled={busy} onPress={onAccept} />
+            <SettingsButton tone="ink" style={card.decline} label="Decline" disabled={busy} onPress={onDecline} />
+          </View>
+        </>
       ) : null}
     </View>
   );
@@ -202,7 +197,7 @@ function RequestOffers({ requestId }: { requestId?: string }) {
     // Declining is not KYC-gated, but a raw code must not reach a user here
     // either.
     if (!res.ok && res.error === 'invalid_transition') Alert.alert('Offer already settled', 'This offer was accepted, withdrawn or expired before your answer arrived. Its current status is shown here.');
-    else if (!res.ok) Alert.alert(...changeNotice(res, 'Error'));
+    else if (!res.ok) Alert.alert(...changeNotice(res, 'There was a problem'));
     void load(true); // also after a failure: the answer may have been recorded and only its reply lost
   }, [load]);
 
@@ -211,39 +206,37 @@ function RequestOffers({ requestId }: { requestId?: string }) {
   const pendingCount = requestOpen ? shown.filter((o) => o.status === 'pending').length : 0;
 
   return (
-    <View style={[s.root, { paddingTop: insets.top }]}>
-      <View style={s.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/my-bookings')} style={s.backBtn} hitSlop={8}>
-          <ArrowLeft size={20} color={color.ink} />
-        </Pressable>
-        <View style={{ flex: 1 }}>
-          <Text style={s.title}>Buddy Offers</Text>
-          {request && (
-            <Text style={s.sub}>{request.city} · {buddyServiceName(request.category)} · {request.durationMinutes / 60}h</Text>
-          )}
+    <View style={s.root}>
+      <BuddyPageHeader inColumn title="Buddy Offers" onBack={() => returnToPreviousScreen('/(rent-a-buddy)/my-bookings')} />
+      {loading ? (
+        <View accessible accessibilityLabel="Loading offers" accessibilityState={{ busy: true }} style={[column, s.content]}>
+          <Text style={s.sub}>Loading offers…</Text>
+          <ShimmerBox width="100%" height={330} borderRadius={corner.card} />
         </View>
-        {pendingCount > 0 && !error && (
-          <View style={s.badge}>
-            <Text style={s.badgeText}>{pendingCount} pending</Text>
-          </View>
-        )}
-      </View>
-      {loading ? <TravelLoadingState label="Loading offers…" />
-        : error ? <View style={{ paddingTop: space.lg }}><TravelErrorState title="Failed to load offers" sub={error} onRetry={() => load()} /></View>
+      )
+        : error ? <ErrorState message={`Failed to load offers. ${error}`} onRetry={() => load()} />
         : <>
       <StaleNote show={stale} onRetry={() => { void load(true); }} />
       <ScrollView
-        contentContainerStyle={[s.content, { paddingBottom: insets.bottom + space.xxxl }]}
+        contentContainerStyle={[column, s.content, { paddingBottom: insets.bottom + 40 }]}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(true); }} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(true); }} tintColor={brand.orange} />}
       >
+        {request && (
+          <View style={s.about}>
+            <Big most={40} inset={2 * PAD} style={s.city}>{request.city}</Big>
+            <Text style={s.sub}>{buddyServiceName(request.category)} · {request.durationMinutes / 60}h</Text>
+            {pendingCount > 0 ? <Text style={s.pending}>{pendingCount} pending</Text> : null}
+          </View>
+        )}
         {request && !requestOpen ? (
-          <Text style={s.sub}>This request is no longer open, so its offers can't be reviewed.</Text>
+          <Words as="lead">This request is no longer open, so its offers can't be reviewed.</Words>
         ) : offers.length === 0 ? (
-          <TravelEmptyState
+          <View style={s.empty}><EmptyState
+            icon={Inbox}
             title="No offers yet"
-            sub="Eligible Buddies will see your request and can send you offers soon."
-          />
+            description="Eligible Buddies will see your request and can send you offers soon."
+          /></View>
         ) : null}
         {shown.map((offer) => (
           <OfferCard
@@ -262,38 +255,32 @@ function RequestOffers({ requestId }: { requestId?: string }) {
 }
 
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.paper },
-  header: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg, borderBottomWidth: 1, borderBottomColor: color.haze },
-  backBtn: { padding: space.xs },
-  title: { ...t.heading, color: color.ink },
-  sub: { ...t.small, color: color.mute },
-  badge: { backgroundColor: color.warn, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 3 },
-  badgeText: { ...t.small, color: '#fff', fontWeight: '700' },
-  content: { padding: space.lg, gap: space.md },
+  root: { flex: 1, backgroundColor: brand.paper },
+  content: { paddingHorizontal: PAD, paddingTop: 10, gap: 16 },
+  about: { marginBottom: 4 },
+  city: { color: brand.ink },
+  sub: { fontSize: 17, lineHeight: 24, letterSpacing: -0.3, color: '#5E5E65' },
+  pending: { fontSize: 17, lineHeight: 24, fontWeight: '800', letterSpacing: -0.35, color: brand.strong, fontVariant: ['tabular-nums'] },
+  empty: { marginHorizontal: -24 },
 });
 
 const card = StyleSheet.create({
-  wrap: { backgroundColor: color.paper, borderRadius: radius.lg, borderWidth: 1.5, borderColor: color.haze, padding: space.lg, marginBottom: space.md },
-  inactive: { opacity: 0.6 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.md },
-  buddyInfo: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexShrink: 1 },
-  buddyName: { ...t.body, color: color.ink, fontWeight: '700', flexShrink: 1 },
-  verifiedBadge: { backgroundColor: `${color.deep}15`, borderRadius: 20, paddingHorizontal: 6, paddingVertical: 2 },
-  verifiedText: { ...t.small, color: color.deep, fontWeight: '600' },
-  rating: { ...t.small, color: color.mute },
-  status: { ...t.small, fontWeight: '700' },
-  priceRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginBottom: space.sm },
-  price: { ...t.bodyStrong, color: color.ink },
-  priceSub: { ...t.small, color: color.mute },
-  locationRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.sm },
-  locationText: { ...t.small, color: color.mute },
-  message: { ...t.body, color: color.mute, fontStyle: 'italic', marginBottom: space.sm },
-  services: { ...t.small, color: color.mute, marginBottom: space.sm },
-  expiryRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginBottom: space.md },
-  expiryText: { ...t.small, color: color.warn },
-  actions: { flexDirection: 'row', gap: space.md, marginTop: space.md },
-  btn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, paddingVertical: space.md, paddingHorizontal: space.sm, borderRadius: radius.md, borderWidth: 1.5 },
-  declineBtn: { borderColor: `${color.signal}40`, backgroundColor: `${color.signal}08` },
-  acceptBtn: { flex: 1.9, borderColor: color.deep, backgroundColor: color.deep },
-  btnLabel: { ...t.body, fontWeight: '700' },
+  wrap: { borderRadius: corner.card, overflow: 'hidden', backgroundColor: brand.ink },
+  inactive: { backgroundColor: brand.soft },
+  body: { padding: 22, gap: 12 },
+  head: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 12, rowGap: 8 },
+  name: { ...voice.section, flexShrink: 1 },
+  statusPill: { minHeight: 32, justifyContent: 'center', borderRadius: 16, paddingHorizontal: 14, paddingVertical: 5, backgroundColor: brand.paper },
+  statusText: { fontSize: 14, lineHeight: 19, fontWeight: '800', letterSpacing: -0.25, color: brand.ink },
+  trust: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 18, rowGap: 6, marginTop: -4 },
+  fact: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  factText: { fontSize: 16, lineHeight: 22, fontWeight: '700', letterSpacing: -0.3 },
+  priceRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12 },
+  price: { fontVariant: ['tabular-nums'] },
+  where: { flexDirection: 'row', alignItems: 'flex-start', gap: 9 },
+  message: { fontSize: 18, lineHeight: 26, fontWeight: '500', letterSpacing: -0.35 },
+  services: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15 },
+  terms: { paddingHorizontal: 14, paddingBottom: 14 },
+  decline: { backgroundColor: '#34343A' },
+  stub: { paddingHorizontal: 22, paddingTop: 10, paddingBottom: 22, gap: 10 },
 });

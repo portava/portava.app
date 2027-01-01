@@ -299,7 +299,7 @@ describe('§16 L151 / §20 L233 — the plan and the certified area survive the 
     // Asserted on the PLAN card's own node: the deadline card carries a
     // staleness line of its own and a bare text query matches both.
     const note = screen.getByTestId('layover-cached-plan-staleness');
-    expect(String(note.props.children)).toMatch(/Last certified \d+ min ago/i);
+    expect(String(note.props.children)).toMatch(/Last confirmed \d+ min ago/i);
 
     // L151's area half, and the one sentence it may never say. `certifiedInward`
     // is false for every envelope this tree emits: inside the disc is NOT a

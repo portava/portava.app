@@ -9,12 +9,12 @@
  */
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  View, Text, Pressable, FlatList, ActivityIndicator, Alert, StyleSheet,
+  View, Text, FlatList, ActivityIndicator, Alert, StyleSheet,
 } from 'react-native'; import { Modal } from '../../../src/components/ui/Modal.tsx'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
 import { router } from 'expo-router';
 import { useSession } from '../../../src/context/SessionContext';
 import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey.ts';
-import { Check, TriangleAlert, X } from 'lucide-react-native';
+import { TriangleAlert } from 'lucide-react-native';
 import { supabase } from '../../../src/lib/supabase';
 import { adminGet } from '../../../src/services/adminApi';
 import {
@@ -23,11 +23,10 @@ import {
   type SchemaDriftReport,
 } from '../../../src/screens/admin/schemaDrift.machine';
 import {
-  SettingsScreen, SettingsSection, SettingsRow, SettingsDivider, ToggleRow,
+  PanelMessage, RadioMark, SettingsScreen, SettingsSection, SettingsRow, SettingsDivider, SettingsSheetHeader, ToggleRow,
 } from '../../../src/components/settings/SettingsUI';
-import { ErrorState } from '../../../src/components/ui/ErrorState';
-import { PP } from '../../../src/theme/passportTokens';
-import { space, radius, type as t, icon, dot} from '../../../src/theme/tokens';
+import { brand } from '../../../src/theme/brand.ts';
+import { space, radius } from '../../../src/theme/tokens';
 import { useTelegraphSettings } from '../../../src/components/settings/TelegraphSettings.tsx';
 import {
   getTagPermission, updateTagPermission,
@@ -151,7 +150,7 @@ function ViewerConnected({userId}: {userId:string | null}) {
     setTagBusy(false);
     if (!res.ok) {
       setTagPermission(prev);
-      Alert.alert('Error', errorCopy(res.error, 'Could not update tag permission. Try again.'));
+      Alert.alert('There was a problem', errorCopy(res.error, 'Could not update tag permission. Try again.'));
     }
   }, [tagPermission]);
 
@@ -162,7 +161,7 @@ function ViewerConnected({userId}: {userId:string | null}) {
     const res = await updateLanguage(code);
     setLangBusy(false);
     if (!res.ok) {
-      Alert.alert('Error', errorCopy(res.message, 'Could not update translation language. Try again.'));
+      Alert.alert('There was a problem', errorCopy(res.message, 'Could not update translation language. Try again.'));
     }
   }, [preferredLanguage, updateLanguage]);
 
@@ -230,14 +229,14 @@ function ViewerConnected({userId}: {userId:string | null}) {
             title="Schema Drift"
             subtitle={
               driftReport?.status === 'drift'
-                ? `Drift detected — ${driftCount(driftReport)} missing object${driftCount(driftReport) === 1 ? '' : 's'}`
+                ? `Drift detected: ${driftCount(driftReport)} missing object${driftCount(driftReport) === 1 ? '' : 's'}`
                 : 'Database health vs. migrations'
             }
             onPress={() => router.push('/admin/schema-drift' as any)}
             right={
               driftReport?.status === 'drift' ? (
                 <View style={styles.driftBadge} testID="schema-drift-warning">
-                  <TriangleAlert size={14} color={PP.paper} />
+                  <TriangleAlert size={16} color={brand.accent} strokeWidth={2.2} />
                   <Text style={styles.driftBadgeText}>{driftCount(driftReport)}</Text>
                 </View>
               ) : undefined
@@ -341,31 +340,24 @@ function ViewerConnected({userId}: {userId:string | null}) {
         subtitle="Choose who can @mention you in posts and messages."
       >
         {tagLoading ? (
-          <View style={styles.loadRow}><ActivityIndicator color={PP.ink} /></View>
+          <View style={styles.loadRow}><ActivityIndicator color={brand.ink} /></View>
         ) : tagUnread ? (
-          <ErrorState message="Who can tag you could not be loaded, so no choice is shown here." onRetry={() => setTagAttempt((n) => n + 1)} />
+          <PanelMessage onRetry={() => setTagAttempt((n) => n + 1)}>Who can tag you could not be loaded, so no choice is shown here.</PanelMessage>
         ) : (
           tagPermissionOptions(approvalAvailable, tagPermission).map((opt, i) => (
             <View key={opt.key}>
               {i > 0 && <SettingsDivider />}
-              <Pressable
-                style={({ pressed }) => [styles.radioRow, pressed && { opacity: 0.7 }]}
+              <SettingsRow
+                title={opt.label}
+                subtitle={opt.desc}
                 onPress={() => handleTagPermission(opt.key)}
                 disabled={tagBusy}
                 accessibilityRole="radio" accessibilityLabel={opt.label} accessibilityHint={opt.desc}
                 accessibilityState={{ checked: tagPermission === opt.key, selected: tagPermission === opt.key, busy: tagBusy && tagPermission === opt.key }}
-              >
-                <View style={[styles.radio, tagPermission === opt.key && styles.radioOn]}>
-                  {tagPermission === opt.key && <View style={styles.radioDot} />}
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.radioLabel}>{opt.label}</Text>
-                  <Text style={styles.radioDesc}>{opt.desc}</Text>
-                </View>
-                {tagBusy && tagPermission === opt.key ? (
-                  <ActivityIndicator size="small" color={PP.inkMuted} />
-                ) : null}
-              </Pressable>
+                right={tagBusy && tagPermission === opt.key
+                  ? <ActivityIndicator size="small" color={brand.ink} />
+                  : <RadioMark on={tagPermission === opt.key} />}
+              />
             </View>
           ))
         )}
@@ -383,7 +375,7 @@ function ViewerConnected({userId}: {userId:string | null}) {
           title="Preferred language" accessibilityState={{ busy: langBusy }}
           subtitle={languageUnread ? 'Could not be loaded. Tap to try again.' : languageLabel(preferredLanguage ?? null)}
           onPress={() => { if (languageUnread) reloadLanguage(); else setLangPickerVisible(true); }}
-          right={langBusy ? <ActivityIndicator size="small" color={PP.inkMuted} /> : undefined}
+          right={langBusy ? <ActivityIndicator size="small" color={brand.ink} /> : undefined}
         />
       </SettingsSection>
 
@@ -394,28 +386,17 @@ function ViewerConnected({userId}: {userId:string | null}) {
         onRequestClose={() => setLangPickerVisible(false)}
       ><ClockRoom sheet />
         <View style={styles.modalRoot}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>Translation language</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close language picker" onPress={() => setLangPickerVisible(false)} hitSlop={11}>
-              <X size={22} color={PP.ink} />
-            </Pressable>
-          </View>
+          <SettingsSheetHeader title="Translation language" closeLabel="Close language picker" onClose={() => setLangPickerVisible(false)} />
           <FlatList
             data={[{ code: null as string | null, label: 'Same as message settings' }, ...LANGUAGE_OPTIONS]}
             keyExtractor={(item) => item.code ?? 'default'}
+            contentContainerStyle={styles.langList}
             renderItem={({ item }) => {
               const selected = (preferredLanguage ?? null) === item.code;
               return (
-                <Pressable
-                  style={({ pressed }) => [styles.langRow, pressed && { opacity: 0.7 }]}
-                  accessibilityRole="button" accessibilityState={{ selected }} onPress={() => handleSelectLanguage(item.code)}
-                >
-                  <Text style={styles.langLabel}>{item.label}</Text>
-                  {selected && <Check size={18} color={PP.inkLight} />}
-                </Pressable>
+                <SettingsRow title={item.label} accessibilityRole="radio" accessibilityState={{ selected, checked: selected }} onPress={() => handleSelectLanguage(item.code)} right={<RadioMark on={selected} />} />
               );
             }}
-            ItemSeparatorComponent={() => <View style={styles.langSep} />}
           />
         </View>
       </Modal>
@@ -424,37 +405,14 @@ function ViewerConnected({userId}: {userId:string | null}) {
 }
 
 const styles = StyleSheet.create({
-  loadRow: { padding: space.lg, alignItems: 'center' },
-  radioRow: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    paddingHorizontal: space.lg, paddingVertical: space.md, minHeight: 52,
-  },
-  radio: {
-    width: icon.s22, height: icon.s22, borderRadius: icon.s22 / 2, borderWidth: 2, borderColor: PP.border,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  radioOn: { borderColor: PP.inkLight },
-  radioDot: { width: dot.s10, height: dot.s10, borderRadius: dot.s10 / 2, backgroundColor: PP.inkLight },
-  radioLabel: { ...t.body, color: PP.ink, fontWeight: '600' },
-  radioDesc: { ...t.small, color: PP.inkMuted, fontSize: 12, marginTop: 1, lineHeight: 16 },
+  loadRow: { padding: space.xl, alignItems: 'center' },
 
   driftBadge: {
-    flexDirection: 'row', alignItems: 'center', gap: 4,
-    backgroundColor: '#C05621', borderRadius: radius.pill ?? 999,
-    paddingHorizontal: space.sm, paddingVertical: 3,
+    flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: brand.ink, borderRadius: radius.pill,
+    paddingHorizontal: space.md, paddingVertical: 6,
   },
-  driftBadgeText: { ...t.small, color: PP.paper, fontWeight: '700', fontSize: 12 },
+  driftBadgeText: { fontSize: 14, lineHeight: 18, fontWeight: '700', color: brand.paper },
 
-  modalRoot: { flex: 1, backgroundColor: PP.paper },
-  modalHeader: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    padding: space.lg, borderBottomWidth: 1, borderBottomColor: PP.borderLight,
-  },
-  modalTitle: { ...t.heading, color: PP.ink },
-  langRow: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: space.lg, paddingVertical: space.md, minHeight: 48,
-  },
-  langLabel: { ...t.body, color: PP.ink },
-  langSep: { height: StyleSheet.hairlineWidth, backgroundColor: PP.borderLight, marginLeft: space.lg },
+  modalRoot: { flex: 1, backgroundColor: brand.paper },
+  langList: { paddingHorizontal: space.sm, paddingBottom: 40, width: '100%', maxWidth: 720, alignSelf: 'center' },
 });

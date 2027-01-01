@@ -8,10 +8,10 @@
  *   Saved memories       — anyone: the shelf `POST /memories/:id/save` fills.
  */
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { View } from 'react-native';
 import { router } from 'expo-router';
-import { Bookmark, Clock, MapPin } from 'lucide-react-native';
-import { color, space, type as t } from '../../../theme/tokens.ts';
+import { BookOpen, Bookmark, History, MapPin } from 'lucide-react-native';
+import { BookRow } from '../../passport/book.tsx';
 import { memoryPlaceHistoryId } from '../../../services/memorySocial.ts';
 import type { Memory } from '../../../services/memories.ts';
 
@@ -19,40 +19,22 @@ export function MemoryBrowseLinks({ memory, isOwner }: { memory: Memory; isOwner
   const placeId = isOwner ? memoryPlaceHistoryId(memory) : null;
   const placeLabel = [memory.locationCity, memory.locationCountry].filter(Boolean).join(', ') || 'this place';
   return (
-    <View style={s.wrap}>
+    <View>
       {isOwner ? (
-        <Pressable testID="memory-open-chapters" style={s.link} onPress={() => router.push('/memory/chapters' as never)} accessibilityRole="button">
-          <Clock size={14} color={color.deep} />
-          <Text style={s.text}>Your Life Chapters</Text>
-        </Pressable>
+        <BookRow testID="memory-open-chapters" icon={BookOpen} title="Your Life Chapters" onPress={() => router.push('/memory/chapters' as never)} />
       ) : null}
       {isOwner ? (
-        <Pressable testID="memory-open-timeline" style={s.link} onPress={() => router.push('/memory/timeline' as never)} accessibilityRole="button">
-          <Clock size={14} color={color.deep} />
-          <Text style={s.text}>Your timeline</Text>
-        </Pressable>
+        <BookRow testID="memory-open-timeline" icon={History} title="Your timeline" onPress={() => router.push('/memory/timeline' as never)} />
       ) : null}
       {placeId ? (
-        <Pressable
+        <BookRow
           testID="memory-open-place-history"
-          style={s.link}
+          icon={MapPin}
+          title={`Your history at ${placeLabel}`}
           onPress={() => router.push({ pathname: '/memory/place-history' as never, params: { placeId, label: placeLabel } } as never)}
-          accessibilityRole="button"
-        >
-          <MapPin size={14} color={color.deep} />
-          <Text style={s.text}>Your history at {placeLabel}</Text>
-        </Pressable>
+        />
       ) : null}
-      <Pressable testID="memory-open-saved" style={s.link} onPress={() => router.push('/memory/saved' as never)} accessibilityRole="button">
-        <Bookmark size={14} color={color.deep} />
-        <Text style={s.text}>Saved memories</Text>
-      </Pressable>
+      <BookRow testID="memory-open-saved" icon={Bookmark} title="Saved memories" onPress={() => router.push('/memory/saved' as never)} />
     </View>
   );
 }
-
-const s = StyleSheet.create({
-  wrap: { marginTop: space.md, gap: space.sm },
-  link: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  text: { ...(t.small as object), color: color.deep, fontWeight: '600' },
-});

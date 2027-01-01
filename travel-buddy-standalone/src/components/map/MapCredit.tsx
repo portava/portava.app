@@ -2,7 +2,9 @@
 import React from 'react';
 import { Alert, Linking, Pressable, StyleSheet, Text } from 'react-native';
 import { MAP_CREDIT } from '../../constants/mapStyle.ts';
+import { mapChrome } from '../../theme/mapChrome.ts';
 import { radius } from '../../theme/tokens.ts';
+import { mapInk } from './mapLook.ts';
 
 export function MapCredit() {
   return (
@@ -22,6 +24,6 @@ export function MapCredit() {
 }
 
 const s = StyleSheet.create({
-  badge: { backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 4 },
-  text: { color: '#fff', fontSize: 10 },
+  badge: { backgroundColor: mapChrome.surface, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 5 },
+  text: { color: mapInk.quiet, fontSize: 12, lineHeight: 17, fontWeight: '600', letterSpacing: -0.1 },
 });

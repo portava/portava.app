@@ -6,6 +6,8 @@ import { createOfficialPost } from '../../../src/services/officialPosts.ts';
 import { uploadMedia } from '../../../src/services/media.ts';
 let mockUserId='admin'; let mockOperation=0;
 const mockPick=jest.fn();
+// NOTE: intentionally exhaustive; insets are not under test.
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 // NOTE: the account and route boundary are controlled; the real editor and submit lifecycle run.
 jest.mock('../../../src/context/SessionContext.tsx',()=>({useSession:()=>({userId:mockUserId})}));
 // NOTE: server role enforcement is tested in PostgreSQL; this fixture exercises the already-authorized editor.

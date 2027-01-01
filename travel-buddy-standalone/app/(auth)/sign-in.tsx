@@ -15,6 +15,8 @@ import {
   StyleSheet,
   Platform,
   Alert,
+  Animated,
+  Easing,
   useWindowDimensions,
 } from 'react-native';
 import { useAuthAnnouncement } from '../../src/hooks/useAuthAnnouncement.ts';
@@ -23,10 +25,13 @@ import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView';
 import { Image } from 'expo-image';
 import { useReducedMotionSetting } from '../../src/features/wall/hooks/useReducedMotionSetting.ts';
 import { LinearGradient } from 'expo-linear-gradient';
-import Svg, { Path, Rect } from 'react-native-svg';
-import { brand } from '../../src/theme/brand.ts';
+import Svg, { Path } from 'react-native-svg';
+import { brand, corner, voice } from '../../src/theme/brand.ts';
 import { avatar } from '../../src/theme/tokens.ts';
-import { TiltWord } from '../../src/components/ui/TiltWord.tsx';
+import { FitHeading } from '../../src/components/auth/FitHeading.tsx';
+import { ARRIVAL_COLUMN, arrivalShade, HERO_CORNER } from '../../src/components/auth/PhotoHero.tsx';
+import { RoundField, roundField } from '../../src/components/auth/RoundField.tsx';
+import { TicketShape, TicketTear } from '../../src/components/ui/Ticket.tsx';
 import { RumaziMark } from '../../src/components/ui/RumaziMark.tsx';
 import { useOnScreen } from '../../src/hooks/useIsOnScreen.ts';
 import { Ionicons } from '@expo/vector-icons';
@@ -38,7 +43,9 @@ import {
   EyeOff,
   ArrowRight,
   ArrowLeft,
-  ChevronRight,
+  ArrowUpRight,
+  BookUser,
+  Check,
   User as UserIcon,
   Mail,
 } from 'lucide-react-native';
@@ -51,7 +58,7 @@ import { isSupabaseConfigured } from '../../src/lib/supabase';
 import { getAuthProviderAvailability, type AuthProviderAvailability } from '../../src/services/authProviders';
 import { visibleSignInProviders } from '../../src/lib/signInProviders';
 import { buildCanSignInWithApple, testBuildBrowserSignInClosedLine, testBuildDiagnosticsLine } from '../../src/lib/buildCapabilities';
-import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
+import { PageClock } from '../../src/components/ui/DarkPage.tsx'; import { useHeroClock } from '../../src/components/auth/useHeroClock.ts'; import { webState } from '../../src/lib/spokenOnWeb.ts';
 import { beginSignInRoute, routeSignedInViewer } from '../../src/lib/postAuthRedirect.ts';
 import {
   LOGIN_BACKGROUNDS,
@@ -85,24 +92,24 @@ function accountError(reason: unknown, fallback: string): string {
   }
 }
 
+/** The small orange ticket of the logo, with a passport on it. */
 function PassportCard() {
   return (
-    <Svg width={39} height={50} viewBox="0 0 39 50" accessibilityLabel="Rumazi passport" style={s.passport}>
-      <Rect x="2" y="2" width="35" height="46" rx="5" fill={brand.dark} />
-      <Rect x="6" y="5" width="28" height="40" rx="3" fill="none" stroke={brand.strong} />
-      <Path d="M14 12h12M16 39h8M12 25h16M20 17a8 8 0 1 1 0 16a8 8 0 1 1 0-16m0 0c-5 4-5 12 0 16 5-4 5-12 0-16z"
-        stroke={brand.accent} strokeWidth={1.2} strokeLinecap="round" fill="none" />
-    </Svg>
+    <View style={s.passport}>
+      <TicketShape width={58} height={42} tilted />
+      <View accessibilityLabel="Rumazi passport" style={s.passportIcon}>
+        <BookUser size={22} strokeWidth={2.2} color={brand.ink} />
+      </View>
+    </View>
   );
 }
 
 // ─── Main screen ──────────────────────────────────────────────────────────────
 
 export default function SignIn() {
-  const insets   = useSafeAreaInsets(), inSight = useFormInSight(insets.top);
+  const insets   = useSafeAreaInsets(), inSight = useFormInSight(insets.top), formList = inSight.list;
   const { width, height, fontScale } = useWindowDimensions();
-  const wide = width >= 900;
-  const headingSize = wide ? Math.min(78, width * 0.049) : Math.min(62, width * 0.116);
+  const wide = width >= 900, clock = useHeroClock();
   const { isAuthed, userId } = useSession();
   const { mode: modeParam } = useLocalSearchParams<{ mode?: string }>();
 
@@ -134,6 +141,20 @@ export default function SignIn() {
   const [destination, setDestination] = useState(0);
   const reduceMotion = useReducedMotionSetting();
   const visible = useOnScreen();
+  // The photograph stands still behind the list. It ends just below the headline, so that the part of it that is worth
+  // looking at is not under the form, and the form slides over it when the page is scrolled.
+  const [stage, setStage] = useState({ width: 0, height: 0 });
+  const [headline, setHeadline] = useState(0);
+  const rise = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (reduceMotion) { rise.setValue(1); return; }
+    const arrive = Animated.timing(rise, {
+      toValue: 1, duration: 620, easing: Easing.out(Easing.cubic),
+      useNativeDriver: Platform.OS !== 'web', isInteraction: false,
+    });
+    arrive.start();
+    return () => arrive.stop();
+  }, [reduceMotion, rise]);
 
   const switchMode = useCallback((next: Mode) => {
     formRevision.current++;
@@ -145,7 +166,8 @@ export default function SignIn() {
     setRememberMe(false);
     setError(null);
     setNotice(null);
-  }, []);
+    formList.current?.scrollTo({ y: 0, animated: false }); // the way here is at the foot of the page, and the new title at its head
+  }, [formList]);
 
   // An expired link can arrive while an ordinary session is being restored.
   // Apply each route change once, so Back can still leave the email request.
@@ -247,7 +269,7 @@ export default function SignIn() {
       const res = await requestPasswordReset(email.trim());
       if (form !== formRevision.current) return;
       if (res.error) { setError(accountError(res.error, 'Could not send the reset email. Please try again.')); return; }
-      setNotice({ text: 'Password reset email sent — check your inbox (and spam folder).', announce: true });
+      setNotice({ text: 'Password reset email sent. Check your inbox and spam folder.', announce: true });
     } catch {
       if (form === formRevision.current) setError('Something went wrong. Please try again.');
     } finally {
@@ -369,56 +391,63 @@ export default function SignIn() {
   const buildDiagnostics = testBuildDiagnosticsLine();
 
   const bothProviders = socialProviders.apple && socialProviders.google;
-  const title = isSignin ? ['Welcome', 'back.'] : mode === 'signup' ? ['Your', 'Passport.']
-    : mode === 'forgot-password' ? ['Reset', 'password.'] : ['Find your', 'username.'];
-  const headingStyle = {
-    fontSize: headingSize,
-    lineHeight: Math.ceil(headingSize * 1.14),
-    letterSpacing: -headingSize * 0.05,
-    fontWeight: '700' as const,
-  };
+  const title = isSignin ? 'Welcome back.' : mode === 'signup' ? 'Your Passport.'
+    : mode === 'forgot-password' ? 'Reset password.' : 'Find your username.';
+  // A new account has one field more, so its photograph gives up a little room.
+  const heroHeight = Math.max(264, Math.min(height * (mode === 'signup' ? 0.4 : isForgot ? 0.52 : 0.46), 560));
+  const sheetSide = Math.max(24, (width - ARRIVAL_COLUMN) / 2 + 24);
+
+  // On a wide screen the form stands beside the headline, on the same photograph, so the shade is as wide as that.
+  const shade = (
+    <LinearGradient
+      {...arrivalShade(stage.height + (wide ? 0 : SHEET_CORNER), headline + (wide ? 58 : 26 + SHEET_CORNER), insets.top)}
+      style={wide ? StyleSheet.absoluteFill : s.shade}
+      pointerEvents="none"
+    />
+  );
 
   return (
     <View style={s.root}>
-      <FrontStatusBar style="light" />
+      <PageClock past={!wide && clock.past} />
+      <View style={wide ? StyleSheet.absoluteFill : [s.photo, { height: Math.max(stage.height, heroHeight) + SHEET_CORNER }]}>
+        <Image
+          source={LOGIN_BACKGROUNDS[destination]} placeholder={require('../../assets/fallbacks/beach.webp')}
+          style={StyleSheet.absoluteFill} contentFit="cover" placeholderContentFit="cover"
+          accessible={false} transition={reduceMotion ? 0 : BG_FADE_DURATION_MS}
+        />
+        {wide ? shade : null}
+      </View>
       <KeyboardSafeView
         scrollViewRef={inSight.list}
         contentContainerStyle={[s.scroll, wide && s.wide]}
-        scrollViewProps={{ onLayout: inSight.show, bounces: false }}
+        scrollViewProps={{ onLayout: inSight.show, onScroll: clock.onScroll, scrollEventThrottle: 32, bounces: false }}
       >
-        <View style={[
-          s.hero, wide && s.heroWide,
-          { minHeight: wide ? height : Math.max(248, Math.min(height * 0.42, 460)), paddingTop: insets.top + (wide ? 42 : 18) },
-        ]}>
-          <Image
-            source={LOGIN_BACKGROUNDS[destination]} placeholder={require('../../assets/fallbacks/beach.webp')}
-            style={StyleSheet.absoluteFill} contentFit="cover" placeholderContentFit="cover"
-            accessible={false} transition={reduceMotion ? 0 : BG_FADE_DURATION_MS}
-          />
-          <LinearGradient
-            colors={['rgba(18,15,12,0.66)', 'rgba(18,15,12,0.52)', 'rgba(18,15,12,0.04)', 'rgba(18,15,12,0.12)', 'rgba(18,15,12,0.84)', 'rgba(18,15,12,0.96)']}
-            locations={wide ? [0, 0.11, 0.33, 0.67, 0.85, 1] : [0, 0.28, 0.44, 0.53, 0.73, 1]}
-            style={StyleSheet.absoluteFill}
-            pointerEvents="none"
-          />
+        <View onLayout={event => { const { width: w, height: h } = event.nativeEvent.layout; setStage({ width: w, height: h }); clock.onHero(event); }}
+          style={[
+            s.hero, wide && s.heroWide,
+            !wide && { paddingHorizontal: sheetSide },
+            { minHeight: wide ? height : heroHeight, paddingTop: insets.top + (wide ? 42 : 18) },
+          ]}>
+          {wide ? null : shade}
           <View style={s.masthead}>
             {!isSignin && (
               <Pressable accessibilityRole="button" accessibilityLabel="Back to sign in"
                 onPress={() => switchMode('signin')} style={s.backBtn}>
-                <ArrowLeft size={21} color="#fff" />
+                <ArrowLeft size={22} strokeWidth={2.3} color={brand.paper} />
               </Pressable>
             )}
-            <RumaziMark size={34} inverse />
+            <RumaziMark size={36} inverse />
             <Text style={s.wordmark} accessibilityLabel="Rumazi">Rumazi</Text>
           </View>
-          <View accessible accessibilityRole="header" accessibilityLabel={title.join(' ')} style={s.headline}>
-            <Text style={[headingStyle, s.heading]}>{title[0]}</Text>
-            <TiltWord key={mode} style={headingStyle}>{title[1]}</TiltWord>
+          <View onLayout={event => setHeadline(event.nativeEvent.layout.height)}>
+            <FitHeading title={title} color={brand.paper} max={wide ? 132 : 104}
+              width={(stage.width || (wide ? width * 0.5 : width)) - (wide ? 92 : 2 * sheetSide)} />
           </View>
         </View>
 
-        <View style={[
-          s.card, wide && s.cardWide, { paddingBottom: insets.bottom + 20 },
+        <Animated.View style={[
+          s.card, wide ? s.cardWide : { paddingHorizontal: sheetSide }, { paddingBottom: insets.bottom + 24 },
+          { transform: [{ translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [SHEET_CORNER - 4, 0] }) }] }, // no lower than the photo reaches
         ]} accessibilityLabel="Sign in form" onLayout={inSight.onBox}>
           {/* Invite-only beta / closed sign-ups — shown before the form is filled */}
           {mode === 'signup' && signupGate && !checkingSignup && (
@@ -432,10 +461,9 @@ export default function SignIn() {
           <View style={s.form} onLayout={inSight.onForm}>
             {/* Name field (signup only) */}
             {mode === 'signup' && (
-              <View style={[s.field, activeField === 'name' && s.focused]}>
-                <UserIcon size={19} color={brand.secondary} />
+              <RoundField label="Name" named icon={UserIcon} focused={activeField === 'name'}>
                 <TextInput
-                  style={s.input}
+                  style={roundField.input}
                   placeholder="Your name"
                   placeholderTextColor={brand.secondary}
                   selectionColor={brand.strong}
@@ -445,14 +473,13 @@ export default function SignIn() {
                   autoCapitalize="words" returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => emailField.current?.focus()}
                   accessibilityLabel="Name"
                 />
-              </View>
+              </RoundField>
             )}
 
             {/* Email field */}
-            <View style={[s.field, activeField === 'email' && s.focused]}>
-              <Mail size={19} color={brand.secondary} />
+            <RoundField label="Email" named icon={Mail} focused={activeField === 'email'}>
               <TextInput ref={emailField}
-                style={s.input}
+                style={roundField.input}
                 placeholder="Your email address"
                 placeholderTextColor={brand.secondary}
                 selectionColor={brand.strong}
@@ -464,15 +491,14 @@ export default function SignIn() {
                 autoComplete="email"
                 accessibilityLabel="Email"
               />
-            </View>
+            </RoundField>
 
             {/* Password field (signin / signup only) */}
             {!isForgot && (
-              <View style={[s.field, activeField === 'password' && s.focused]}>
-                <Lock size={19} color={brand.secondary} />
+              <RoundField label="Password" named icon={Lock} focused={activeField === 'password'}>
                 <TextInput ref={passwordField}
-                  style={s.input}
-                  placeholder="Password"
+                  style={roundField.input}
+                  placeholder="Your password"
                   placeholderTextColor={brand.secondary}
                   selectionColor={brand.strong}
                   value={password}
@@ -489,10 +515,10 @@ export default function SignIn() {
                   accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
                 >
                   {showPassword
-                    ? <EyeOff size={19} color={brand.secondary} />
-                    : <Eye    size={19} color={brand.secondary} />}
+                    ? <EyeOff size={20} strokeWidth={2.1} color={brand.secondary} />
+                    : <Eye    size={20} strokeWidth={2.1} color={brand.secondary} />}
                 </Pressable>
-              </View>
+              </RoundField>
             )}
 
             {/* Remember me + Forgot password row (signin only) */}
@@ -505,10 +531,10 @@ export default function SignIn() {
                   accessibilityRole="checkbox"
                   accessibilityLabel="Remember me"
                   accessibilityHint="Stay signed in when you reopen the app on this device."
-                  accessibilityState={{ checked: rememberMe, disabled: busy || !!oauthBusy }}
+                  accessibilityState={{ checked: rememberMe, disabled: busy || !!oauthBusy }} {...webState({ checked: rememberMe }, 'checkbox')}
                 >
                   <View style={[s.checkbox, rememberMe && s.checkboxOn]}>
-                    {rememberMe && <Ionicons name="checkmark" size={14} color="#fff" />}
+                    {rememberMe && <Check size={16} strokeWidth={3} color={brand.paper} />}
                   </View>
                   <Text style={s.rememberText}>Remember me</Text>
                 </Pressable>
@@ -547,10 +573,10 @@ export default function SignIn() {
               accessibilityLabel={isSignin ? 'Sign In' : submitLabel}
               accessibilityState={{ busy: busy || checkingSignup, disabled }}
             >
-              {busy || checkingSignup ? <ActivityIndicator color={brand.paper} /> : (
+              {busy || checkingSignup ? <ActivityIndicator color={brand.ink} /> : (
                 <>
                   <Text style={s.primaryText}>{isSignin ? 'Sign In' : submitLabel}</Text>
-                  <ArrowRight size={19} color={brand.accent} />
+                  <ArrowRight size={21} strokeWidth={2.5} color={brand.ink} />
                 </>
               )}
             </Pressable>
@@ -606,12 +632,17 @@ export default function SignIn() {
               <Pressable style={({ pressed }) => [s.passportRow, pressed && s.pressed]}
                 onPress={() => switchMode('signup')}
                 accessibilityRole="button" accessibilityLabel="Create your Passport">
-                <PassportCard />
-                <View style={s.passportContent}>
-                  <Text style={s.passportHead}>New to Rumazi?</Text>
-                  <Text style={s.createPassportText}>Create your Passport</Text>
+                <View style={[s.passportBody, fontScale > 1.35 && s.passportBodyTall]}>
+                  <PassportCard />
+                  <View style={s.passportContent}>
+                    <Text style={s.passportHead}>New to Rumazi?</Text>
+                    <Text style={s.createPassportText}>Create your Passport</Text>
+                  </View>
                 </View>
-                <ChevronRight size={20} color={brand.strong} />
+                <TicketTear vertical ground={brand.paper} line="#5A5A62" />
+                <View style={s.passportStub}>
+                  <ArrowUpRight size={24} strokeWidth={2.3} color={brand.paper} />
+                </View>
               </Pressable>
               <Text style={s.features}>
                 Meet travelers, discover events and join local plans. Explore nightlife and share your trip.
@@ -619,92 +650,95 @@ export default function SignIn() {
             </>
           )}
           <Text style={s.legal}>By continuing you agree to travel kindly and respect fellow travelers.</Text>
-        </View>
+        </Animated.View>
       </KeyboardSafeView>
     </View>
   );
 }
 
+const SHEET_CORNER = HERO_CORNER;
+
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: brand.paper },
+  root: { flex: 1, backgroundColor: brand.ink },
+  photo: { position: 'absolute', top: 0, left: 0, right: 0 },
   scroll: { flexGrow: 1 },
   wide: { flexDirection: 'row' },
-  hero: {
-    backgroundColor: brand.dark,
-    paddingHorizontal: 24, paddingBottom: 60, gap: 48,
-    justifyContent: 'space-between', overflow: 'hidden',
-  },
-  heroWide: { flex: 1, paddingHorizontal: 46, paddingBottom: 64 },
+  hero: { paddingBottom: 26, gap: 34, justifyContent: 'space-between' },
+  // The shade goes on below the round corners of the form, which lies over the lower end of the photograph.
+  shade: { position: 'absolute', top: 0, left: 0, right: 0, bottom: -SHEET_CORNER },
+  heroWide: { flex: 1, paddingHorizontal: 46, paddingBottom: 58 },
   masthead: { flexDirection: 'row', alignItems: 'center', gap: 11 },
   backBtn: {
     width: avatar.s48, height: avatar.s48, alignItems: 'center', justifyContent: 'center',
-    borderRadius: avatar.s48 / 2, backgroundColor: 'rgba(18,15,12,0.65)', marginRight: 6,
+    borderRadius: avatar.s48 / 2, backgroundColor: 'rgba(20,20,22,0.6)', marginRight: 6,
   },
-  wordmark: { color: '#fff', fontWeight: '800', fontSize: 26, letterSpacing: -1.2, flexShrink: 1 },
-  headline: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 10, rowGap: 1 },
-  heading: { color: brand.paper },
+  wordmark: { color: brand.paper, fontWeight: '900', fontSize: 29, letterSpacing: -1.1, flexShrink: 1 },
 
   card: {
-    marginTop: -28, borderTopLeftRadius: 28, borderTopRightRadius: 28,
-    backgroundColor: brand.paper, paddingTop: 28, paddingHorizontal: 24,
+    flexGrow: 1, borderTopLeftRadius: SHEET_CORNER, borderTopRightRadius: SHEET_CORNER,
+    backgroundColor: brand.paper, paddingTop: 28,
   },
   cardWide: {
-    marginTop: 0, justifyContent: 'center', paddingHorizontal: 48, paddingTop: 40,
-    width: '43%', minWidth: 426, maxWidth: 600,
+    flexGrow: 0, margin: 20, marginLeft: 0, borderRadius: SHEET_CORNER, justifyContent: 'center', paddingHorizontal: 48, paddingTop: 40,
+    width: '43%', minWidth: 426, maxWidth: 560,
   },
-  form: { gap: 12 },
-  field: {
-    flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16,
-    backgroundColor: '#fff', borderColor: '#DAD6CF', borderWidth: 1, borderRadius: 16, minHeight: 54,
-  },
-  focused: { borderColor: brand.strong, outlineColor: brand.strong, outlineWidth: 1 },
-  input: { flex: 1, minWidth: 0, outlineWidth: 0, color: brand.ink, fontSize: 16, minHeight: 50, paddingVertical: 12 },
-  visibilityBtn: { width: avatar.s48, height: avatar.s48, alignItems: 'center', justifyContent: 'center', marginRight: -12 },
+  form: { gap: 16 },
+  visibilityBtn: { width: avatar.s48, height: avatar.s48, alignItems: 'center', justifyContent: 'center', marginRight: -14 },
   rememberRow: {
     flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between',
-    columnGap: 8, marginVertical: -6,
+    columnGap: 6, marginVertical: -6, paddingHorizontal: 2,
   },
   rememberLeft: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
   checkbox: {
-    width: 20, height: 20, backgroundColor: '#fff', borderRadius: 6, borderWidth: 1.4,
-    borderColor: '#86817B', alignItems: 'center', justifyContent: 'center',
+    width: 24, height: 24, backgroundColor: brand.paper, borderRadius: 8, borderWidth: 2,
+    borderColor: '#86868E', alignItems: 'center', justifyContent: 'center',
   },
-  checkboxOn: { backgroundColor: brand.strong, borderColor: brand.strong },
-  rememberText: { color: brand.ink, fontSize: 14, flexShrink: 1 },
+  checkboxOn: { backgroundColor: brand.ink, borderColor: brand.ink },
+  rememberText: { color: brand.ink, fontSize: 15, fontWeight: '500', letterSpacing: -0.2, flexShrink: 1 },
   forgotBtn: { minHeight: 44, justifyContent: 'center' },
-  forgotLink: { color: brand.strong, fontSize: 14, fontWeight: '700' },
-  forgotHint: { color: brand.secondary, fontSize: 15, lineHeight: 21 },
-  errorText: { color: '#A33324', fontSize: 14, fontWeight: '600', lineHeight: 20 },
-  noticeText: { color: brand.ink, fontSize: 14, lineHeight: 20, fontWeight: '600', marginBottom: 12 },
+  forgotLink: { color: brand.strong, fontSize: 15, fontWeight: '700', letterSpacing: -0.3 },
+  forgotHint: { color: brand.secondary, fontSize: 16, lineHeight: 23, letterSpacing: -0.2, paddingHorizontal: 4 },
+  errorText: {
+    color: '#A33324', fontSize: 15, fontWeight: '600', lineHeight: 21, letterSpacing: -0.2,
+    backgroundColor: brand.tint, borderRadius: 18, overflow: 'hidden', paddingHorizontal: 18, paddingVertical: 14,
+  },
+  noticeText: {
+    color: brand.ink, fontSize: 15, lineHeight: 21, fontWeight: '600', letterSpacing: -0.2, marginBottom: 12,
+    backgroundColor: brand.soft, borderRadius: 18, overflow: 'hidden', paddingHorizontal: 18, paddingVertical: 14,
+  },
 
   primary: {
     flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10,
-    minHeight: 54, paddingVertical: 14, paddingHorizontal: 18, borderRadius: 28, backgroundColor: brand.dark,
+    minHeight: 60, paddingVertical: 16, paddingHorizontal: 22, borderRadius: 30, backgroundColor: brand.orange,
   },
-  primaryText: { color: brand.paper, fontWeight: '700', fontSize: 17, letterSpacing: -0.3, flexShrink: 1 },
+  primaryText: { ...voice.button, color: brand.ink, fontWeight: '800', fontSize: 18, lineHeight: 23, flexShrink: 1 },
   disabled: { opacity: 0.6 },
-  pressed: { opacity: 0.76 },
-  orRow: { flexDirection: 'row', alignItems: 'center', gap: 14, marginVertical: 17 },
+  pressed: { opacity: 0.88, transform: [{ scale: 0.975 }] },
+  orRow: { flexDirection: 'row', alignItems: 'center', gap: 14, marginVertical: 16 },
   orLine: { flex: 1, height: 1, backgroundColor: brand.line },
-  orText: { color: brand.secondary, fontSize: 11, fontWeight: '600', letterSpacing: 1.2 },
-  providers: { flexDirection: 'row', gap: 12 },
+  orText: { color: brand.secondary, fontSize: 13, fontWeight: '600' },
+  providers: { flexDirection: 'row', gap: 10 },
   stack: { flexDirection: 'column' },
   socialBtn: {
     flexGrow: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: 10, backgroundColor: '#fff', borderRadius: 26, minHeight: 50, paddingHorizontal: 10,
-    paddingVertical: 10, borderWidth: 1, borderColor: '#DAD6CF',
+    gap: 10, backgroundColor: brand.soft, borderRadius: 28, minHeight: 56, paddingHorizontal: 14,
+    paddingVertical: 12,
   },
-  socialBtnText: { fontSize: 15, fontWeight: '600', color: brand.ink, flexShrink: 1 },
+  socialBtnText: { ...voice.button, color: brand.ink, flexShrink: 1 },
   diagnosticsText: { fontSize: 12, color: brand.secondary, textAlign: 'center', marginTop: 12 },
 
   passportRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 24, paddingVertical: 18,
-    borderTopWidth: 1, borderBottomWidth: 1, borderColor: brand.line,
+    flexDirection: 'row', alignItems: 'stretch', marginTop: 28, borderRadius: corner.ticket, overflow: 'hidden', backgroundColor: brand.ink,
   },
-  passport: { transform: [{ rotate: '-8deg' }] },
-  passportContent: { flex: 1, gap: 3 },
-  passportHead: { color: brand.secondary, fontSize: 14 },
-  createPassportText: { color: brand.ink, fontSize: 17, letterSpacing: -0.4, fontWeight: '700' },
-  features: { color: brand.secondary, fontSize: 14, lineHeight: 21, marginTop: 18, textAlign: 'center' },
-  legal: { color: brand.secondary, fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 24, paddingHorizontal: 12 },
+  passportBody: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 16, paddingLeft: 18, paddingVertical: 22 },
+  passportStub: { width: 52, alignItems: 'center', justifyContent: 'center', paddingRight: 10 },
+  passport: { width: 58, height: 42 },
+  passportIcon: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+  // With large words the ticket stands above them, so that "Passport" fits on a line.
+  passportBodyTall: { flexDirection: 'column', alignItems: 'flex-start' },
+  passportContent: { flexGrow: 1, flexShrink: 1, gap: 2 },
+  passportHead: { color: brand.onInk, fontSize: 14, lineHeight: 19, letterSpacing: -0.2 },
+  createPassportText: { ...voice.card, fontSize: 20, lineHeight: 24, color: brand.paper },
+  features: { color: brand.secondary, fontSize: 15, lineHeight: 22, letterSpacing: -0.2, marginTop: 24, textAlign: 'center' },
+  legal: { color: brand.secondary, fontSize: 13, lineHeight: 19, textAlign: 'center', marginTop: 18, paddingHorizontal: 12 },
 });

@@ -12,7 +12,8 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import { useSession } from '../../src/context/SessionContext';
 import { TripFareFollowup } from '../../src/features/trips/planning/TrailFarePayments';
-import { color, space, type as t } from '../../src/theme/tokens';
+import { RoundButton } from '../../src/components/auth/RoundButton.tsx';
+import { brand } from '../../src/theme/brand.ts';
 import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
 
 export default function TripPaymentsScreen() {
@@ -23,19 +24,23 @@ export default function TripPaymentsScreen() {
     <View style={s.root}>
       <AppHeader variant="detail" title="Trail payments" onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/trips'))} />
       {isAuthed && typeof tripId === 'string' ? (
-        <ScrollView contentContainerStyle={[s.list, { paddingBottom: bottomInset + space.lg }]} testID="trip-payments-screen">
+        <ScrollView contentContainerStyle={[s.list, { paddingBottom: bottomInset + 24 }]} testID="trip-payments-screen">
           <Text style={s.body}>Ending a trip, or leaving it, does not cancel or refund a payment.</Text>
           <TripFareFollowup tripId={tripId} open />
         </ScrollView>
       ) : (
-        <View style={s.list}><Text style={s.body}>Sign in to see your payments.</Text></View>
+        <View style={s.list}>
+          <Text style={s.body}>Sign in to see your payments.</Text>
+          <RoundButton title="Sign in" onPress={() => router.push('/(auth)/sign-in' as never)} style={s.button} />
+        </View>
       )}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.paper },
-  list: { padding: space.lg, gap: space.md },
-  body: { ...t.small, color: color.mute },
+  root: { flex: 1, backgroundColor: brand.paper },
+  list: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingTop: 10, paddingHorizontal: 20, gap: 14 },
+  body: { fontSize: 19, lineHeight: 27, fontWeight: '600', letterSpacing: -0.35, color: brand.ink },
+  button: { marginTop: 10 },
 });

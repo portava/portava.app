@@ -36,8 +36,8 @@ import { acceptProjection, type TripProjectionEnvelope } from '../../../services
  * catch a mistake, so the list now comes from the one place that matches
  * `domain/trips/services/TripOperationalPhase.ts`.
  */
-import { phasePresentation, currentPlanWords, freeWords, nextWords, pausedWords, type OperationalPhase } from './tripPhase.ts';
-import { actionWords, countOf, healthWords, plainSentence } from '../shared/tripWords.ts';
+import { phaseWords, comesNext, currentPlanWords, freeWords, pausedWords, repeatingUnread, type OperationalPhase } from './tripPhase.ts';
+import { actionWords, countOf, healthWords, plainSentence } from '../shared/tripWords.ts'; import { NOT_KNOWN_IF_FREE } from '../opportunities/freeTimeWithheld.ts';
 export type { OperationalPhase };
 export type PriorityMode = 'NORMAL' | 'AT_RISK_MODE' | 'SAFETY_EVENT';
 export type HealthLevel = 'HEALTHY' | 'ATTENTION' | 'AT_RISK' | 'DISRUPTED';
@@ -71,7 +71,7 @@ export interface TripToday extends TripProjectionEnvelope {
   opportunities: TodayLayer<{ id: string; title?: string; label?: string }>;
   unresolvedActions: TodayUnresolvedAction[];
   attention: TodayAttention;
-  sensing: TodaySensing; /** What the server could not read but answered without, by table name. */ unreadSources?: string[];
+  sensing: TodaySensing; /** What the server could not read but answered without, by table name. */ unreadSources?: string[]; /** How the repeating plans were read: ok, unread, or no_source where the server cannot keep any. An older server does not send it. */ routineSource?: { status: string; reason: string | null };
   /** §11.2's five questions, in order, each naming the field that answers it. */
   answers: { now: string; next: string; who: string; canDo: string; changed: string };
 }
@@ -117,12 +117,12 @@ export async function fetchTripToday(tripId: string, opts: { now?: number } = {}
 /** The headline: the phase in words, or the honest "not in progress" the projection gives. */
 export function todayHeadline(t: TripToday): string {
   if (!t.nowState.phase && t.currentPlan?.layoverSessionId) return 'In a layover'; // it runs on the days before and after the trip too
-  return t.nowState.phase ? phasePresentation(t.nowState.phase)?.label ?? 'Today' : 'Not in progress today';
+  return t.nowState.phase ? phaseWords(t)?.label ?? 'Today' : 'Not in progress today';
 }
 
 /** Why it is so, in one sentence. The server's `reason` names record ids and rules, so it only decides which one. */
 export function todayWhy(t: TripToday): string {
-  const phase = phasePresentation(t.nowState.phase);
+  const phase = phaseWords(t);
   if (phase) return phase.why;
   if (t.currentPlan?.layoverSessionId) return '';
   const reason = t.nowState.reason ?? '';
@@ -141,7 +141,7 @@ export interface TodayAnswer { key: 'now' | 'next' | 'who' | 'canDo' | 'changed'
  */
 export function todayAnswers(t: TripToday, now: number = Date.now()): TodayAnswer[] {
   const here = t.currentPlan ? currentPlanWords(t.currentPlan) : [todayHeadline(t), todayWhy(t)].filter(Boolean).join('. ');
-  const next = t.nextCommitment ? nextWords(t.nextCommitment, t.timezone, now) : 'Nothing with a fixed time comes next.';
+  const next = t.nextCommitment ? comesNext(t, t.nextCommitment, now) : repeatingUnread(t) ? 'We cannot say what comes next, because we could not check the repeating plans of this trip.' : 'Nothing with a fixed time comes next.';
   const c = t.crewSummary;
   const who = !c.featureEnabled
     ? `${c.accepted} of ${c.total} on this trip. Where they are is not shared here.`
@@ -150,7 +150,7 @@ export function todayAnswers(t: TripToday, now: number = Date.now()): TodayAnswe
   const ideas = t.opportunities.status === 'ok' ? t.opportunities.items.length : 0;
   const canDo = t.attention.suppression.discovery ? pausedWords(t)
     : w ? `Free time: ${freeWords(w, t.timezone, now)}.${ideas > 0 ? ` ${countOf(ideas, 'idea')} for it.` : ''}`
-      : 'No open slot between fixed times right now.';
+      : t.routineSource && t.routineSource.status !== 'ok' ? NOT_KNOWN_IF_FREE /* the server then keeps the free time back */ : 'No free time was found between your fixed plans.';
   const changes = [
     ...new Set(t.health !== 'HEALTHY' ? (t.healthReasons.length > 0 ? t.healthReasons.map(healthWords) : ['Something on this trip needs a look']) : []),
     t.unresolvedActions.length > 0 ? `${countOf(t.unresolvedActions.length, 'thing')} ${t.unresolvedActions.length === 1 ? 'needs' : 'need'} a decision` : '',

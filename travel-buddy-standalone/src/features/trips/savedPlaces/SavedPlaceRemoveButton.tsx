@@ -9,7 +9,7 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, type StyleProp, type ViewStyle } from 'react-native';
 import { X } from 'lucide-react-native';
-import { color } from '../../../theme/tokens.ts';
+import { brand } from '../../../theme/brand.ts';
 import { showAlert } from '../../../lib/showAlert.ts';
 import { forThisAccount } from '../../../services/forThisAccount.ts';
 import { currentAccountKey } from '../../../services/observedOwnerSnapshot.ts';
@@ -73,13 +73,12 @@ export function SavedPlaceRemoveButton({ place, isOwner, isRemoving, remove, sty
     <Pressable
       testID={`saved-place-remove-${place.id}`}
       style={style}
-      hitSlop={{ top: 10, right: 16, bottom: 10, left: 4 }}
       onPress={onPress}
       disabled={busy}
       accessibilityRole="button" accessibilityState={{ disabled: busy, busy }}
       accessibilityLabel={busy ? `Still removing a save of ${place.name}` : crew ? `Remove ${place.name}, saved by a crewmate` : `Remove ${place.name} from saved places`}
     >
-      {busy ? <ActivityIndicator size="small" color={color.mute} /> : <X size={13} color={color.mute} />}
+      {busy ? <ActivityIndicator size="small" color={brand.ink} /> : <X size={20} strokeWidth={2.3} color={brand.ink} />}
     </Pressable>
   );
 }

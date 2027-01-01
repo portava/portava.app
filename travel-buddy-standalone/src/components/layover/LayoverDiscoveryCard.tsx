@@ -42,8 +42,8 @@
 import { gemLayoverWords } from '../../lib/gemWords.ts';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Gem, RefreshCw } from 'lucide-react-native';
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import { RefreshCw } from 'lucide-react-native';
+import { brand, corner } from '../../theme/brand.ts'; import { lay, press } from './layoverKit.tsx';
 import { getLayoverDiscovery, type LayoverDiscoveryRead } from '../../services/layover.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 interface Props {
@@ -83,7 +83,7 @@ export function LayoverDiscoveryCard({ availableMinutes, city, refreshKey = 0 }:
     return (
       <View style={styles.card} testID="layover-discovery-loading">
         <Header />
-        <ActivityIndicator color={color.deep} style={{ marginTop: space.md }} />
+        <ActivityIndicator color={brand.ink} style={lay.start} />
       </View>
     );
   }
@@ -99,16 +99,16 @@ export function LayoverDiscoveryCard({ availableMinutes, city, refreshKey = 0 }:
         <Header />
         {/* The server's sentence, quoted. Not a sentence written here about
             what might have gone wrong. */}
-        <Text style={styles.errorText}>{errorCopy(read.message, 'This could not be loaded right now.')}</Text>
+        <Text style={lay.lead}>{errorCopy(read.message, 'This could not be loaded right now.')}</Text>
         {read.retryable ? (
           <Pressable
             accessibilityRole="button"
-            style={styles.retryBtn}
+            style={press(lay.button, lay.start)}
             onPress={() => { void run(); }}
             testID="layover-discovery-retry"
           >
-            <RefreshCw size={13} color={color.ink} />
-            <Text style={styles.retryText}>Try again</Text>
+            <RefreshCw size={18} strokeWidth={2.4} color={brand.paper} />
+            <Text style={lay.buttonText}>Try again</Text>
           </Pressable>
         ) : null}
       </View>
@@ -119,7 +119,7 @@ export function LayoverDiscoveryCard({ availableMinutes, city, refreshKey = 0 }:
     return (
       <View style={styles.card} testID="layover-discovery-empty">
         <Header />
-        <Text style={styles.emptyText}>
+        <Text style={lay.body}>
           Nothing local is logged{city ? ` in ${city}` : ''} for a layover this length yet.
         </Text>
       </View>
@@ -129,8 +129,8 @@ export function LayoverDiscoveryCard({ availableMinutes, city, refreshKey = 0 }:
   return (
     <View style={styles.card} testID="layover-discovery-card">
       <Header />
-      <Text style={styles.sub}>
-        Places other travellers logged that fit a layover of this length.
+      <Text style={lay.quiet}>
+        Places other travelers logged that fit a layover of this length.
       </Text>
       {read.gems.map((gem) => (
         <View key={gem.id} style={styles.row} testID={`layover-discovery-gem-${gem.id}`}>
@@ -153,27 +153,14 @@ export function LayoverDiscoveryCard({ availableMinutes, city, refreshKey = 0 }:
 
 function Header() {
   return (
-    <View style={styles.headRow}>
-      <Gem size={18} color={color.ink} />
-      <Text style={styles.heading}>Worth leaving for</Text>
-    </View>
+    <Text accessibilityRole="header" style={lay.chapter}>Worth leaving for</Text>
   );
 }
 
 const styles = StyleSheet.create({
-  card:      { backgroundColor: color.paperRaised, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, padding: space.lg, gap: space.sm },
-  headRow:   { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  heading:   { ...t.heading, color: color.ink },
-  sub:       { ...t.small, color: color.mute },
-
-  row:       { backgroundColor: color.paper, borderRadius: radius.md, padding: space.md, gap: 2 },
-  gemName:   { ...t.bodyStrong, color: color.ink },
-  metaRow:   { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
-  meta:      { ...t.stamp, color: color.mute },
-
-  // A measured empty is not a problem, so it is not coloured like one.
-  emptyText: { ...t.small, color: color.mute },
-  errorText: { ...t.small, color: color.ink, fontWeight: '600' },
-  retryBtn:  { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: space.xs, paddingHorizontal: space.sm, borderRadius: radius.sm, backgroundColor: color.haze },
-  retryText: { ...t.small, color: color.ink, fontWeight: '600' },
+  card:      { gap: 12 },
+  row:       { backgroundColor: brand.soft, borderRadius: corner.card, padding: 18, gap: 6 },
+  gemName:   { ...lay.title, flex: undefined },
+  metaRow:   { flexDirection: 'row', alignItems: 'center', columnGap: 14, rowGap: 4, flexWrap: 'wrap' },
+  meta:      { ...lay.quiet, fontVariant: ['tabular-nums'] },
 });

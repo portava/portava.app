@@ -90,7 +90,7 @@ it('says why a booking could not be dismissed, and shows it again', async () => 
   await fireEvent.press(screen.getByText('Dismiss'));
   expect(await screen.findByText(words)).toBeTruthy();
   await fireEvent.press(screen.getByText('Dismiss'));
-  expect(await screen.findByText('Failed to dismiss — try again')).toBeTruthy();
+  expect(await screen.findByText('Failed to dismiss. Try again.')).toBeTruthy();
 });
 
 it('asks before a corrected kind of booking is dropped, and not once that booking is decided', async () => {

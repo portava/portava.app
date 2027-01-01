@@ -26,7 +26,7 @@ export function buildCompassPrompt(
 
   const context =
     clauses.length > 0
-      ? `${who} and I have some overlap — ${joinClauses(clauses)}.`
+      ? `${who} and I have some overlap: ${joinClauses(clauses)}.`
       : `${who} and I share some travel context.`;
 
   return `${context} What are a few things we could do together that would fit both of us?`;

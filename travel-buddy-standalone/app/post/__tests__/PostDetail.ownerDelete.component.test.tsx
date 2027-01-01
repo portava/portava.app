@@ -192,7 +192,7 @@ it('owner: Delete asks first, reports a failed delete, and goes back after a del
   mockDeletePost.mockResolvedValueOnce(false);
   await act(async () => { await confirm.onPress!(); });
   expect(mockDeletePost).toHaveBeenCalledWith('post-abc');
-  expect(alertSpy).toHaveBeenLastCalledWith('Error', 'Could not delete post. Please try again.');
+  expect(alertSpy).toHaveBeenLastCalledWith('There was a problem', 'Could not delete post. Please try again.');
   expect(router.back).not.toHaveBeenCalled();
 
   mockDeletePost.mockResolvedValueOnce(true);

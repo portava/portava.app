@@ -1,7 +1,7 @@
 /** Admin recovery and explicit permanent deletion, using the existing request. */
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, RefreshControl, Text, TextInput, View } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ActivityIndicator, Alert, RefreshControl, Text, View } from 'react-native';
+import { Check, X } from 'lucide-react-native';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
 import { readDeletionReport, type ReportResult } from '../../src/services/adminDeletionReport.ts';
@@ -17,36 +17,31 @@ import {
   type DeletionOutcome,
   type DeletionRequest,
 } from '../../src/services/adminConsole';
+import { ConsolePage } from '../../src/components/admin/AdminConsoleParts';
 import {
-  AdminButton,
-  AdminEmpty,
-  AdminError,
-  AdminHeader,
-  AdminLoading,
-  adminStyles as a,
-} from '../../src/components/admin/AdminConsoleParts';
+  AdminActions, AdminButton, AdminChecking, AdminEmpty, AdminError, AdminField, AdminLoading, AdminNotice, AdminPanel, AdminRecord, AdminScroll, StatusWord, adminLook as a, adminTone, type AdminTone,
+} from '../../src/components/admin/AdminKit'; import { dayOnly } from '../../src/lib/dateTime/dayTime.ts';
 
 type Load = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; rows: DeletionRequest[]; switchedOff?: boolean };
 
 function day(iso: string | null): string {
   if (!iso) return 'unknown';
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? 'unknown' : d.toLocaleDateString();
+  return Number.isNaN(d.getTime()) ? 'unknown' : dayOnly(d);
 }
 
 export default function AdminDeletionRequestsScreen() {
   'use no memo'; const pending = useRequireAdmin();
   const { isAuthed, role, userId } = useSession();
   const scope = usePrivateSurfaceKey();
-  if (pending) return <ActivityIndicator accessible accessibilityLabel="Checking admin access" />;
+  if (pending) return <AdminChecking />;
   if (!isAuthed || role !== 'admin') return null;
   const operator = captureMessagingOwnerRequest();
-  if (!operator || operator.ownerId !== userId) return <AdminHeader title="Reopen the deletion queue" />;
+  if (!operator || operator.ownerId !== userId) return <ConsolePage title="Reopen the deletion queue">{null}</ConsolePage>;
   return <DeletionQueue key={scope} operator={operator} />;
 }
 
 function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
-  const insets = useSafeAreaInsets();
   const owner = useRef(operator).current;
   const active = useRef(false);
   const revision = useRef(0);
@@ -58,7 +53,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
   const [actionError, setActionError] = useState<{ id: string; message: string; uncertain: boolean; warnings: string[] } | null>(null);
   const [result, setResult] = useState<DeletionOutcome | null>(null);
   const [reasons, setReasons] = useState<Record<string, string>>({});
-  const [recoveredNotice, setRecoveredNotice] = useState<string | null>(null);
+  const [recoveredNotice, setRecoveredNotice] = useState<string | null>(null), [openEnd, setOpenEnd] = useState(false);
   const [finished, setFinished] = useState(0);
 
   React.useLayoutEffect(() => () => { active.current = false; revision.current++; }, []);
@@ -161,10 +156,11 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
       }
       if ('released' in r.data) { // The request is still there, and waits for a new review.
         await load();
-        if (current(version + 1)) setRecoveredNotice('The interrupted attempt was released. The release deleted nothing, but the attempt may already have removed part of the account. Recovery stays closed. Permanent deletion needs a new review.');
+        if (current(version + 1)) { setOpenEnd(true); setRecoveredNotice('The interrupted attempt was released. The release deleted nothing, but the attempt may already have removed part of the account. Recovery stays closed. Permanent deletion needs a new review.'); }
         return;
       }
       if (action !== 'recover') setFinished(old => old + 1);
+      setOpenEnd('completed' in r.data && !r.data.clean);
       if ('steps' in r.data) setResult(r.data);
       else if ('completed' in r.data) setRecoveredNotice(r.data.clean ? 'Permanent deletion was verified.' : leftOpenText(r.data.marks));
       else setRecoveredNotice(r.data.accountStatus === 'active' ? 'Profile recovered. Existing moderation restrictions still apply.' : 'Profile recovered to its previous deactivated state.');
@@ -180,7 +176,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
     if (!current(reviewed) || submitting.current) return;
     Alert.alert(
       'Delete this account now?',
-      'This permanently deletes the account, its posts and media, and the sign-in. It cannot be undone.',
+      `Account ${row.user_id}. This permanently deletes the account, its posts and media, and the sign-in. It cannot be undone.`,
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Delete now', style: 'destructive', onPress: () => void submit('execute', row) },
@@ -188,37 +184,39 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
     );
   }
 
-  const failureWarnings = actionError?.warnings.map((w) => <Text key={w} style={a.formError}>Warning: {w}</Text>);
+  const failureWarnings = actionError?.warnings.map((w) => <Text key={w} style={a.error}>Warning: {w}</Text>);
 
   return (
-    <View style={[a.screen, { paddingTop: insets.top }]}>
-      <AdminHeader title="Account deletions" subtitle="Recover profiles or explicitly permanently delete them" />
-      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={a.body} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { if (!submitting.current) void load(true); }} />}>
-        <View style={a.card} testID="deletion-retention-policy">
-          <Text style={a.meta}>Users can recover their own profiles for 90 days. Admin recovery remains available until an admin permanently deletes the profile.</Text>
-          <Text style={a.meta}>Permanent deletion cannot be undone. Recovery does not lift bans or suspensions.</Text>
-          {data.state === 'ready' && data.switchedOff && <Text style={a.notice} testID="deletion-switched-off">Permanent deletion is switched off on this server. You can still recover a profile, read the evidence and check a result.</Text>}
-        </View>
-        {recoveredNotice && <Text style={a.notice} accessibilityLiveRegion="polite" testID="deletion-recovered">{recoveredNotice}</Text>}
+    <ConsolePage title="Account deletions" subtitle="Recover profiles or explicitly permanently delete them">
+      <AdminScroll refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { if (!submitting.current) void load(true); }} />}>
+        <AdminNotice testID="deletion-retention-policy">
+          <Text style={a.body}>Users can recover their own profiles for 90 days. Admin recovery remains available until an admin permanently deletes the profile.</Text>
+          <Text style={a.bodyStrong}>Permanent deletion cannot be undone. Recovery does not lift bans or suspensions.</Text>
+          {data.state === 'ready' && data.switchedOff && <Text style={[a.bodyStrong, { color: adminTone('bad') }]} testID="deletion-switched-off">Permanent deletion is switched off on this server. You can still recover a profile, read the evidence and check a result.</Text>}
+        </AdminNotice>
+        {recoveredNotice && <AdminNotice polite tone={openEnd ? 'warn' : 'good'} testID="deletion-recovered">{recoveredNotice}</AdminNotice>}
 
         {data.state === 'ready' && actionError?.uncertain && (
-          <>
-            <Text style={a.formError} accessibilityRole="alert">Outcome unconfirmed. {actionError.message}</Text>
+          <AdminNotice tone="bad">
+            <Text style={a.error} accessibilityRole="alert">Outcome unconfirmed. {actionError.message}</Text>
             {failureWarnings}
-          </>
+          </AdminNotice>
         )}
         {result && (
-          <View style={a.card} testID="deletion-result">
-            <Text style={a.notice} accessibilityLiveRegion="polite">
+          <AdminPanel testID="deletion-result">
+            <Text style={a.title} accessibilityLiveRegion="polite">
               {!result.ok ? 'Finished with problems. Check the steps below.' : result.clean ? 'Permanent deletion verified.' : leftOpenText(result.marks)}
             </Text>
             {result.steps.map((s) => (
-              <Text key={s.step} style={s.ok ? a.meta : a.formError} testID={`deletion-step-${s.step}`}>
-                {s.ok ? '✓' : '✗'} {s.step}{typeof s.count === 'number' ? ` (${s.count})` : ''}{s.error ? `: ${s.error}` : ''}
-              </Text>
+              <View key={s.step} style={step}>
+                {s.ok ? <Check size={17} color={adminTone('good')} strokeWidth={2.8} style={stepMark} /> : <X size={17} color={adminTone('bad')} strokeWidth={2.8} style={stepMark} />}
+                <Text style={[s.ok ? a.body : a.error, stepWords]} testID={`deletion-step-${s.step}`}>
+                  {s.ok ? 'Done: ' : 'Failed: '}{s.step}{typeof s.count === 'number' ? ` (${s.count})` : ''}{s.error ? `: ${s.error}` : ''}
+                </Text>
+              </View>
             ))}
-            {result.warnings.map((w) => <Text key={w} style={a.formError}>Warning: {w}</Text>)}
-          </View>
+            {result.warnings.map((w) => <Text key={w} style={a.error}>Warning: {w}</Text>)}
+          </AdminPanel>
         )}
 
         {data.state === 'loading' && <AdminLoading testID="deletions-loading" />}
@@ -233,47 +231,48 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
           const selected = report?.id === r.id ? report : null;
           const reading = report?.state === 'loading';
           const disabled = reading || busyId !== null || !r.recovery_generation || (reasons[r.id]?.trim().length ?? 0) < 3;
+          const [tone, word]: [AdminTone, string] = canRecover ? ['good', 'Recoverable'] : r.status === 'executing' || r.can_release ? ['wait', 'In progress'] : r.status === 'failed' ? ['bad', 'Incomplete'] : ['wait', 'Needs a review'];
           return (
-            <View key={r.id} style={a.card} testID={`deletion-${r.id}`}>
-              <Text style={a.mono} selectable>{r.user_id ?? `Deletion receipt ${r.id}`}</Text>
+            <AdminRecord key={r.id} testID={`deletion-${r.id}`} title={<Text style={[a.bodyStrong, stepWords]} selectable>{r.user_id ?? `Deletion receipt ${r.id}`}</Text>} status={<StatusWord tone={tone} label={word} />}>
               <Text style={a.meta}>Deleted {day(r.requested_at)} · {canRecover ? 'Recoverable by an admin' : r.can_release ? 'Permanent deletion in progress; an attempt that never reported back can be released after 15 minutes' : r.status === 'executing' ? 'Permanent deletion in progress; reconcile an interrupted attempt before retrying' : r.status === 'failed' ? 'Permanent deletion incomplete; recovery is unavailable' : 'Recovery requires an integrity review'}</Text>
               {r.deletion_request_id && r.recovery_generation && (
-                <AdminButton label={!selected ? 'View deletion evidence' : selected.state === 'unavailable'
+                <AdminActions><AdminButton label={!selected ? 'View deletion evidence' : selected.state === 'unavailable'
                   ? 'Retry evidence' : 'Close evidence'} disabled={busyId !== null}
-                  testID={`deletion-report-${r.id}`} onPress={() => void inspect(r)} />
+                  testID={`deletion-report-${r.id}`} onPress={() => void inspect(r)} /></AdminActions>
               )}
-              {selected?.state === 'loading' && <ActivityIndicator accessible accessibilityLabel="Reading deletion evidence" />}
-              {selected?.state === 'unavailable' && <Text style={a.formError} accessibilityRole="alert">Deletion evidence unavailable. Try again.</Text>}
+              {selected?.state === 'loading' && <ActivityIndicator accessible accessibilityLabel="Reading deletion evidence" color={adminTone('on')} />}
+              {selected?.state === 'unavailable' && <Text style={a.error} accessibilityRole="alert">Deletion evidence unavailable. Try again.</Text>}
               {selected?.state === 'ready' && (
-                <View accessibilityLiveRegion="polite">
-                  <Text style={a.notice} accessibilityRole="header">Deletion evidence · Read only</Text>
+                <View accessibilityLiveRegion="polite" style={{ gap: 4 }}>
+                  <Text style={a.bodyStrong} accessibilityRole="header">Deletion evidence · Read only</Text>
                   {selected.lines.map((line, i) => <Text key={i} style={a.meta}>{line}</Text>)}
                 </View>
               )}
-              <TextInput style={a.input} accessibilityLabel="Reason for profile recovery or permanent deletion" placeholder="Reason for this action" value={reasons[r.id] ?? ''} editable={!reading && busyId === null} onChangeText={value => {
+              <AdminField label="Reason" accessibilityLabel="Reason for profile recovery or permanent deletion" placeholder="Reason for this action" value={reasons[r.id] ?? ''} editable={!reading && busyId === null} onChangeText={value => {
                 if (reading || !current(reviewed) || submitting.current) return;
                 revision.current++;
                 setReasons(old => ({ ...old, [r.id]: value }));
               }} testID={`deletion-reason-${r.id}`} />
-              <View style={a.row}>
-                <AdminButton label="Recover profile" disabled={disabled || !canRecover} testID={`deletion-recover-${r.id}`} onPress={() => void submit('recover', r)} />
+              <AdminActions>
+                <AdminButton label="Recover profile" tone="primary" disabled={disabled || !canRecover} testID={`deletion-recover-${r.id}`} onPress={() => void submit('recover', r)} />
                 <AdminButton label="Permanently delete" tone="danger" disabled={disabled || data.switchedOff || !r.user_id || r.status === 'executing'} testID={`deletion-run-${r.id}`}
                   onPress={() => confirmRun(r)} />
                 {r.can_reconcile && <AdminButton label="Check deletion result" disabled={disabled || !r.deletion_request_id} testID={`deletion-reconcile-${r.id}`} onPress={() => void submit('reconcile', r)} />}
                 {r.can_release && <AdminButton label="Release interrupted attempt" disabled={disabled} testID={`deletion-release-${r.id}`} onPress={() => void submit('reconcile', r)} />}
-              </View>
+              </AdminActions>
               {actionError?.id === r.id && !actionError.uncertain && (
                 <>
-                  <Text style={a.formError} accessibilityRole="alert">Action not completed: {actionError.message}</Text>
+                  <Text style={a.error} accessibilityRole="alert">Action not completed: {actionError.message}</Text>
                   {failureWarnings}
                 </>
               )}
-            </View>
+            </AdminRecord>
           );
         })}
         {/* The first read of the queue makes it 1, so opening the screen asks once. */}
         {finished > 0 && <DeletionReceipts owner={owner} version={finished} />}
-      </FormScrollView>
-    </View>
+      </AdminScroll>
+    </ConsolePage>
   );
 }
+const step = { flexDirection: 'row', gap: 8 } as const, stepMark = { marginTop: 3 } as const, stepWords = { flexShrink: 1 } as const;

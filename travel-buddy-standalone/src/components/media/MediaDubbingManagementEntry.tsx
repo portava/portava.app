@@ -4,15 +4,18 @@ import { useSession } from '../../context/SessionContext.tsx';
 import { resolveCaptionSource, type CaptionSource } from '../../services/media/captions.ts';
 import { subscribeDubbingAuth } from '../../services/media/dubbing.ts'; import { isDeviceFile } from '../../lib/deviceFile.ts';
 import { MediaDubbingManagement } from './MediaDubbingManagement.tsx';
+import { look } from './consentSheetLook.tsx';
+import { brand, corner } from '../../theme/brand.ts'; import { useOnWatch, WatchSlot, watchLook } from './WatchVideoControls.tsx';
 
-export function MediaDubbingManagementEntry({ source, active, onWithdrawn }: { source: string; active: boolean; onWithdrawn: () => void }) {
+/** `watch`: the video of this id on Watch. The words over it show the button to whoever made the video. */
+export function MediaDubbingManagementEntry({ source, active, onWithdrawn, watch }: { source: string; active: boolean; onWithdrawn: () => void; watch?: string }) {
   const { userId, isAuthed } = useSession();
   if (!active || !isAuthed || !userId || isDeviceFile(source)) return null; // a file that is still only on this phone has no AI audio to manage
-  return <OwnerEntry key={JSON.stringify([source, userId])} source={source} userId={userId} onWithdrawn={onWithdrawn} />;
+  return <OwnerEntry key={JSON.stringify([source, userId])} source={source} userId={userId} onWithdrawn={onWithdrawn} watch={watch} />;
 }
 
-function OwnerEntry({ source, userId, onWithdrawn }: { source: string; userId: string; onWithdrawn: () => void }) {
-  const [opened, setOpened] = useState(false);
+function OwnerEntry({ source, userId, onWithdrawn, watch }: { source: string; userId: string; onWithdrawn: () => void; watch?: string }) {
+  const [opened, setOpened] = useState(false); const onWatch = useOnWatch(watch);
   const [descriptor, setDescriptor] = useState<CaptionSource | null>(null);
   const [message, setMessage] = useState('');
   const pending = useRef<AbortController | null>(null);
@@ -52,12 +55,12 @@ function OwnerEntry({ source, userId, onWithdrawn }: { source: string; userId: s
     } finally { if (pending.current === controller) cancel(); }
   }
   return <>
-    <Pressable style={styles.open} accessibilityRole="button" accessibilityLabel="Manage AI audio permission" onPress={() => { void open(); }}><Text style={styles.light}>AI audio privacy</Text></Pressable>
+    <WatchSlot id={watch} part="privacy"><Pressable style={onWatch ? watchLook.button : styles.open} accessibilityRole="button" accessibilityLabel="Manage AI audio permission" onPress={() => { void open(); }}><Text style={onWatch ? watchLook.text : styles.light}>AI audio privacy</Text></Pressable></WatchSlot>
     <Modal visible={opened} transparent animationType="slide" onRequestClose={close}>
-      <View style={styles.shade}><ScrollView style={styles.sheet}>
+      <View style={styles.shade}><ScrollView style={styles.sheet} contentContainerStyle={styles.inside}>
         {descriptor ? <MediaDubbingManagement source={descriptor} userId={userId} open={opened} onClose={close} onWithdrawn={onWithdrawn} /> : <>
-          <Text accessibilityLiveRegion="polite">{message}</Text>
-          <Pressable style={styles.close} accessibilityRole="button" accessibilityLabel="Close AI audio privacy" onPress={close}><Text>Close</Text></Pressable>
+          <Text accessibilityLiveRegion="polite" style={look.copy}>{message}</Text>
+          <Pressable style={look.quiet} accessibilityRole="button" accessibilityLabel="Close AI audio privacy" onPress={close}><Text style={look.quietText}>Close</Text></Pressable>
         </>}
       </ScrollView></View>
     </Modal>
@@ -65,9 +68,9 @@ function OwnerEntry({ source, userId, onWithdrawn }: { source: string; userId: s
 }
 
 const styles = StyleSheet.create({
-  open: { position: 'absolute', top: 62, right: 10, /* below the player's full-screen button (top 10, 44 high) */ backgroundColor: '#111', minHeight: 44, padding: 12, borderRadius: 6 },
-  light: { color: '#fff', fontSize: 14 },
-  shade: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#0008', paddingTop: 64 },
-  sheet: { flexGrow: 0, backgroundColor: '#fff', padding: 16, maxHeight: '85%' },
-  close: { minHeight: 44, padding: 12, alignSelf: 'flex-end' },
+  open: { position: 'absolute', top: 62, right: 10, /* below the player's full-screen button (top 10, 44 high) */ backgroundColor: 'rgba(20,20,22,0.82)', minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 999 },
+  light: { color: '#fff', fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25 },
+  shade: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(20,20,22,0.5)', paddingTop: 64 },
+  sheet: { flexGrow: 0, backgroundColor: brand.paper, maxHeight: '85%', borderTopLeftRadius: corner.card, borderTopRightRadius: corner.card, width: '100%', maxWidth: 560, alignSelf: 'center' },
+  inside: { padding: 20, paddingBottom: 34, gap: 16 },
 });

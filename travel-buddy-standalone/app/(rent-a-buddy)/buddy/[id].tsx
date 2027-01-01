@@ -1,17 +1,23 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'; import { BuddyPageHeader } from '../../../src/components/rentabuddy/BuddyPageHeader';
 import {
-  View, Text, Pressable, StyleSheet, Alert,
+  View, Text, Pressable, StyleSheet, Alert, useWindowDimensions,
 } from 'react-native';
-import { CachedImage } from '../../../src/components/CachedImage'; import { PhotoScroll } from '../../../src/components/ui/DarkPage.tsx';
+import { PhotoScroll } from '../../../src/components/ui/DarkPage.tsx';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import {
-  ArrowLeft, Star, Shield, CheckCircle, Globe, Clock,
-  Bookmark, Flag, ChevronDown, ChevronRight, ChevronUp, MapPin,
+  ArrowLeft, ArrowRight, BadgeCheck, Bookmark, CalendarClock, Check, ChevronDown, ChevronUp, Flag, MapPin, Minus, ShieldCheck, Star,
 } from 'lucide-react-native';
 import { StampButton } from '../../../src/components/stamps/StampButton';
-import { color, space, radius, type as t, shadow, layout, avatar } from '../../../src/theme/tokens';
-import { TravelLoadingState, TravelErrorState, TravelCard } from '../../../src/components/primitives';
-import { Stamp } from '../../../src/components/ui';
+import { avatar, dot } from '../../../src/theme/tokens';
+import { brand, corner, displayText, voice } from '../../../src/theme/brand.ts';
+import { ErrorState } from '../../../src/components/ui/ErrorState.tsx';
+import { ShimmerBox } from '../../../src/components/ui/ShimmerBox.tsx';
+import { TicketTear } from '../../../src/components/ui/Ticket.tsx';
+import { TiltHeading } from '../../../src/components/ui/TiltHeading.tsx';
+import { BuddyPortrait, groundOf, nameOf, ratingOf } from '../../../src/components/rentBuddy/BuddyPortrait.tsx';
+import { PhotoShade } from '../../../src/components/events/PhotoShade.tsx';
+import { widthOf } from '../../../src/components/rentBuddy/widthOf.ts';
+import { Big, DayBlock, PAD, Section, Words, aboveBar, column, lastWord, lineSize, roomFor } from '../../../src/components/rentabuddy/BookingKit.tsx';
 import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
 import {
   getBuddyProfile, saveBuddy, unsaveBuddy, getBuddyReviews, getBuddyBlockedDates,
@@ -19,7 +25,6 @@ import {
   type BuddyPackage, type BuddyAddon, type BuddyReview, type BuddyAvailability,
   type BuddyBlockedRange,
 } from '../../../src/services/rentABuddy';
-import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
 import { READ_ANSWER_MS } from '../../../src/lib/answerWithin.ts';
 import { bookingErrorCopy, changeNotice, noReply, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors';
 import { ReportSheet } from '../../../src/components/ReportSheet';
@@ -31,6 +36,19 @@ import { MeetupAreaPreview } from '../../../src/components/location/MeetupAreaPr
 import { formatAwayRange, upcomingAwayRanges } from '../../../src/lib/awayDates';
 import { formatISODay } from '../../../src/lib/dateTime/formatters';
 import { dollarsText } from '../../../src/lib/currencyDigits.ts';
+import { webState } from '../../../src/lib/spokenOnWeb.ts';
+
+const firstName = (name: string) => name.trim().split(/\s+/)[0]!;
+
+function Stars({ rating, size }: { rating: number; size: number }) {
+  return (
+    <View accessible accessibilityLabel={`${rating} out of 5 stars`} style={{ flexDirection: 'row', gap: 3 }}>
+      {[1, 2, 3, 4, 5].map(i => (
+        <Star key={i} size={size} strokeWidth={2.2} color={i <= rating ? brand.orange : '#A9A9B1'} fill={i <= rating ? brand.orange : 'none'} />
+      ))}
+    </View>
+  );
+}
 
 function ReviewSection({ buddyId, initialReviews, total, avgRating }: {
   buddyId: string;
@@ -57,73 +75,74 @@ function ReviewSection({ buddyId, initialReviews, total, avgRating }: {
   };
 
   return (
-    <View style={{ paddingHorizontal: space.lg, marginTop: space.xl }}>
-      <View style={styles.reviewsHeader}>
-        <Text style={styles.heading}>Reviews</Text>
-        <Text style={styles.reviewsAvg}>
-          {avgRating > 0 ? avgRating.toFixed(1) : '—'} · {total} reviews
-        </Text>
-      </View>
-      {reviews.map(r => (
-        <View key={r.id} style={styles.reviewCard}>
-          <View style={styles.reviewTop}>
-            <View style={{ flexDirection: 'row', gap: 2 }}>
-              {[1, 2, 3, 4, 5].map(i => (
-                <Star key={i} size={12} color={color.warn} fill={i <= r.rating ? color.warn : 'none'} />
-              ))}
-            </View>
-            <Text style={styles.reviewDate}>{new Date(r.createdAt).toLocaleDateString()}</Text>
+    <Section title="Reviews" style={styles.farther} right={
+      <Text style={styles.reviewsAvg}>
+        {avgRating > 0 ? `${avgRating.toFixed(1)} from ` : ''}{total} {total === 1 ? 'review' : 'reviews'}
+      </Text>
+    }>
+      {reviews.map((r, i) => (
+        <View key={r.id} style={[styles.review, i === 0 && !!r.body && styles.reviewFirst]}>
+          {r.body ? <Text style={[styles.reviewBody, i === 0 && styles.reviewBodyFirst]}>{r.body}</Text> : null}
+          <View style={styles.reviewFoot}>
+            <Stars rating={r.rating} size={16} />
+            <Text style={styles.reviewDate}>{new Date(r.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</Text>
           </View>
-          {r.body && <Text style={styles.reviewBody}>{r.body}</Text>}
         </View>
       ))}
-      {failed && <Text accessibilityRole="alert" style={styles.reviewBody}>More reviews could not be loaded. Please try again.</Text>}
+      {failed && <Words as="danger" accessibilityRole="alert">More reviews could not be loaded. Please try again.</Words>}
       {hasMore && (
         <Pressable accessibilityRole="button"
-          style={[styles.loadMoreBtn, loading && { opacity: 0.5 }]}
+          style={({ pressed }) => [styles.button, styles.quiet, loading && { opacity: 0.5 }, pressed && styles.pressed]}
           onPress={loadMore}
           disabled={loading}
         >
-          <Text style={styles.loadMoreText}>{loading ? 'Loading…' : `Load more reviews (${total - reviews.length} remaining)`}</Text>
+          <Text style={styles.buttonText}>{loading ? 'Loading…' : `Load more reviews (${total - reviews.length} remaining)`}</Text>
         </Pressable>
       )}
-    </View>
+    </Section>
   );
 }
 
-function StarRow({ rating, size = 14 }: { rating: number; size?: number }) {
+/** A plan of the Buddy as a ticket: what it is called, how long, for how many and the price. Open, it shows the way through the day. */
+function PackageCard({ pkg, open, onBook }: { pkg: BuddyPackage; /** The first one shows right away what a day could look like. */ open: boolean; onBook: () => void }) {
+  const [expanded, setExpanded] = useState(open);
+  const stops = pkg.stops ?? [];
+  const Turn = expanded ? ChevronUp : ChevronDown;
   return (
-    <View style={{ flexDirection: 'row', gap: 2 }}>
-      {[1, 2, 3, 4, 5].map(i => (
-        <Star key={i} size={size} color={color.warn} fill={i <= Math.round(rating) ? color.warn : 'none'} />
-      ))}
-    </View>
-  );
-}
-
-function PackageCard({ pkg, onBook }: { pkg: BuddyPackage; onBook: () => void }) {
-  const [expanded, setExpanded] = useState(false);
-  return (
-    <TravelCard style={{ marginBottom: space.md }}>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded(e => !e)}>
-        <View style={styles.pkgHeader}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.pkgTitle}>{pkg.title}</Text>
-            <Text style={styles.pkgMeta}>{pkg.durationH}h · Up to {pkg.maxGroup} people</Text>
-          </View>
-          <View style={styles.pkgPrice}>
-            <Text style={styles.pkgPriceText}>{dollarsText(pkg.priceUsd)}</Text>
-          </View>
-          {expanded ? <ChevronUp size={16} color={color.mute} /> : <ChevronDown size={16} color={color.mute} />}
+    <View style={styles.ticket}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} {...webState({ expanded })} onPress={() => setExpanded(e => !e)} style={({ pressed }) => [styles.pkgHeader, pressed && { opacity: 0.85 }]}>
+        <View style={{ flex: 1, gap: 6 }}>
+          <Text style={styles.pkgTitle}>{pkg.title}</Text>
+          <Text style={styles.pkgMeta}>{pkg.durationH}h · Up to {pkg.maxGroup} people</Text>
         </View>
-        {expanded && pkg.description ? (
-          <Text style={[styles.pkgDesc, { marginTop: space.sm }]}>{pkg.description}</Text>
-        ) : null}
+        <View style={styles.pkgTurn}><Turn size={21} strokeWidth={2.4} color={brand.paper} /></View>
       </Pressable>
-      <Pressable accessibilityRole="button" style={styles.bookPkgBtn} onPress={onBook}>
-        <Text style={styles.bookPkgBtnText}>Book This Package</Text>
-      </Pressable>
-    </TravelCard>
+      {expanded && (pkg.description || stops.length > 0) ? (
+        <View style={styles.pkgBody}>
+          {pkg.description ? <Text style={styles.pkgDesc}>{pkg.description}</Text> : null}
+          {stops.length > 0 && (
+            <View style={styles.stops}>
+              {stops.map((stop, i) => (
+                <View key={i} style={styles.stop}>
+                  <View style={styles.stopRail}>
+                    <View style={styles.stopDot} />
+                    {i < stops.length - 1 && <View style={styles.stopLine} />}
+                  </View>
+                  <Text style={styles.stopText}>{stop}</Text>
+                </View>
+              ))}
+            </View>
+          )}
+        </View>
+      ) : null}
+      <TicketTear ground={brand.paper} line="#6B6B73" />
+      <View style={styles.pkgStub}>
+        <Big most={36} inset={4 * PAD} style={styles.pkgPrice}>{dollarsText(pkg.priceUsd)}</Big>
+        <Pressable accessibilityRole="button" style={({ pressed }) => [styles.button, styles.pkgBook, pressed && styles.pressed]} onPress={onBook}>
+          <Text style={styles.buttonText}>Book This Package</Text>
+        </Pressable>
+      </View>
+    </View>
   );
 }
 
@@ -136,7 +155,10 @@ export default function BuddyProfileScreen() {
 function BuddyDetails({ id, userId }: { id: string; userId: string | null }) {
   'use no memo';
   const insets = useSafeAreaInsets();
-  const { inset: barInset, onBarLayout } = useStickyBarInset();
+  const { inset: barInset, onBarLayout } = useStickyBarInset(88);
+  const { height: windowHeight, width: windowWidth, fontScale } = useWindowDimensions();
+  const [width, setWidth] = useState(Math.min(windowWidth, 720));
+  const [wordsHeight, setWordsHeight] = useState(260);
   const [data, setData] = useState<{
     buddy: BuddyProfileType | null;
     packages: BuddyPackage[];
@@ -214,11 +236,21 @@ function BuddyDetails({ id, userId }: { id: string; userId: string | null }) {
     setSavingToggle(false);
   };
 
-  if (loading || error || !data?.buddy) return (
+  if (loading) return (
     <View style={styles.page}>
-      <BuddyPageHeader title="Buddy profile" />
-      {loading ? <TravelLoadingState label="Loading Buddy profile…" />
-        : <View style={{ paddingTop: space.lg }}><TravelErrorState title="Couldn't load profile" sub={error ?? 'Profile not found'} onRetry={load} /></View>}
+      <BuddyPageHeader quiet title="Buddy profile" />
+      <View style={[column, { flex: 1, paddingHorizontal: PAD, paddingTop: 12, gap: 18 }]}>
+        <ShimmerBox width="100%" height={Math.round(windowHeight * 0.42)} borderRadius={corner.card} />
+        <ShimmerBox width="72%" height={46} borderRadius={16} />
+        <ShimmerBox width="44%" height={46} borderRadius={16} />
+        <Words as="quiet" accessibilityRole="progressbar">Loading Buddy profile…</Words>
+      </View>
+    </View>
+  );
+  if (error || !data?.buddy) return (
+    <View style={styles.page}>
+      <BuddyPageHeader quiet title="Buddy profile" />
+      <ErrorState message={`Couldn't load profile. ${error ?? 'Profile not found'}`} onRetry={load} />
     </View>
   );
 
@@ -226,268 +258,169 @@ function BuddyDetails({ id, userId }: { id: string; userId: string | null }) {
   const mine = !!userId && buddy.userId === userId;
   const avgRating = buddy.averageRating ?? 0;
   const upcomingAway = upcomingAwayRanges(blockedRanges);
+  const hourly = buddy.hourlyRateUsd != null ? `${dollarsText(buddy.hourlyRateUsd)}/hr` : null;
+  const name = nameOf(buddy), called = lastWord(name), rating = ratingOf(buddy), look = groundOf(buddy.id);
+  // Without a photograph the ground is a colour, and the words on it take the ones that are read there.
+  const photo = !!buddy.coverPhotoUrl, words = photo ? brand.paper : look.words;
+  const hanging = photo || look.ground === brand.ink ? brand.accent : look.ground === brand.orange ? brand.ink : brand.strong;
+  const nameSize = lineSize([called.lead ?? '', called.accent], width - 2 * PAD - 4, fontScale, 88, 32);
+  const heroHeight = Math.max(420, Math.min(620, Math.round(windowHeight * 0.64)));
+  const trust = buddy.trustScore ?? null; // only the server's score, never one worked out here
 
   return (
     <View style={styles.page}>
-      <PhotoScroll photoHeight={HERO_HEIGHT} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: barInset }}>
+      <PhotoScroll photoHeight={heroHeight} style={aboveBar(barInset)} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: barInset }}>
+        <View style={column} onLayout={widthOf(setWidth)}>
         {/* Hero */}
-        <View style={styles.heroBox}>
-          {buddy.coverPhotoUrl ? (
-            <CachedImage source={{ uri: buddy.coverPhotoUrl }} style={styles.heroImage} resizeMode="cover" />
-          ) : (
-            <View style={[styles.heroImage, styles.heroFallback]}>
-              <Text style={styles.heroInitial}>{buddy.displayName?.[0]?.toUpperCase() ?? '?'}</Text>
-            </View>
-          )}
+        <View style={[styles.hero, { minHeight: heroHeight }]}>
+          {/* Their letter, where there is no photograph, stands between the buttons and the name and never under either */}
+          <BuddyPortrait buddy={buddy} letter={Math.round(Math.max(70, Math.min(width * 0.6, heroHeight - insets.top - 64 - wordsHeight) * 0.96))} below={wordsHeight - insets.top - 64} />
+          {photo && <PhotoShade shade="hero" />}
           {/* Nav overlay */}
-          <View style={[styles.heroNav, { top: insets.top + space.sm }]}>
+          <View style={[styles.heroNav, { paddingTop: insets.top + 10 }]}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Back"
-              style={({ pressed }) => [styles.navBtn, pressed && { opacity: layout.pressedOpacity }]} hitSlop={2}
+              style={({ pressed }) => [styles.navBtn, pressed && styles.pressed]} hitSlop={6}
               onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)}
             >
-              <ArrowLeft size={18} color={color.onInk} />
+              <ArrowLeft size={22} strokeWidth={2.4} color={brand.paper} />
             </Pressable>
+            <View style={{ flex: 1 }} />
             <StampButton
               entityType="buddy_profile"
               entityId={buddy.userId}
               initialCount={0}
               initialIsStamped={false}
-              iconSize={18}
+              iconSize={20}
               tone="onDark"
               style={styles.navBtn}
             />
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={saved ? 'Remove saved Buddy' : 'Save Buddy'}
-              style={({ pressed }) => [styles.navBtn, pressed && { opacity: layout.pressedOpacity }]} hitSlop={2}
+              style={({ pressed }) => [styles.navBtn, pressed && styles.pressed]} hitSlop={{ top: 6, bottom: 6, left: 3, right: 3 }}
               onPress={toggleSave}
             >
-              <Bookmark size={18} color={saved ? color.signal : color.onInk} fill={saved ? color.signal : 'none'} />
+              <Bookmark size={21} strokeWidth={2.3} color={saved ? brand.orange : brand.paper} fill={saved ? brand.orange : 'none'} />
             </Pressable>
             <View style={styles.navBtn}>
               <UserOverflowMenu
                 userId={buddy.userId}
                 displayName={buddy.displayName ?? 'Local Buddy'}
                 onBlockSuccess={leaveAfterBlock}
-                iconColor={color.onInk}
+                iconColor={brand.paper}
               />
             </View>
           </View>
 
           {/* Hero info */}
-          <View style={styles.heroInfo}>
-            <Text style={styles.heroName}>{buddy.displayName ?? 'Local Buddy'}</Text>
-            <Text style={styles.heroCity}>{buddy.city}{buddy.country ? `, ${buddy.country}` : ''}</Text>
-            <View style={styles.heroTags}>
-              {buddy.categories.map(cat => (
-                <Stamp key={cat} label={buddyServiceName(cat)} tone="onInk" rotate={0} />
-              ))}
+          <View style={styles.heroInfo} onLayout={e => { if (e.nativeEvent.layout.height > 0) setWordsHeight(e.nativeEvent.layout.height); }}>
+            <TiltHeading lead={called.lead} accent={called.accent} size={nameSize} label={name} color={words} accentColor={hanging} />
+            {buddy.tagline ? <Text style={[styles.tagline, { color: words }]}>“{buddy.tagline}”</Text> : null}
+            <View style={styles.heroPlace}>
+              <MapPin size={18} strokeWidth={2.4} color={words} />
+              <Text style={[styles.heroCity, { color: words }]}>{buddy.city}{buddy.country ? `, ${buddy.country}` : ''}</Text>
             </View>
           </View>
         </View>
 
-        {/* Trust row */}
-        <View style={styles.trustRow}>
-          <View style={styles.trustItem}>
-            <Shield size={18} color={buddy.verified ? color.success : color.mute} />
-            <Text style={styles.trustLabel}>{buddy.verified ? 'Verified' : 'Unverified'}</Text>
-          </View>
-          <View style={styles.trustDivider} />
-          <View style={styles.trustItem}>
-            <Star size={18} color={color.warn} fill={color.warn} />
-            <Text style={styles.trustLabel}>
-              {avgRating > 0 ? avgRating.toFixed(1) : '—'} ({buddy.reviewCount})
-            </Text>
-          </View>
-          <View style={styles.trustDivider} />
-          <View style={styles.trustItem}>
-            <Clock size={18} color={color.deep} />
-            <Text style={styles.trustLabel}>
-              {buddy.responseTimeH != null ? `~${buddy.responseTimeH}h reply` : 'Response varies'}
-            </Text>
-          </View>
-        </View>
-
-        {/* Tagline / Bio */}
-        {(buddy.tagline || buddy.bio) && (
-          <View style={{ paddingHorizontal: space.lg, marginTop: space.lg }}>
-            {buddy.tagline && <Text style={styles.tagline}>"{buddy.tagline}"</Text>}
-            {buddy.bio && <Text style={styles.bio}>{buddy.bio}</Text>}
-          </View>
-        )}
-
-        {/* Trust Score */}
-        <View style={styles.section}>
-          <View style={styles.sectionRow}>
-            <Shield size={16} color={color.success} />
-            <Text style={styles.sectionTitle}>Trust Score</Text>
-            {buddy.trustLabel ? (
-              <View style={styles.trustLabelBadge}>
-                <Text style={styles.trustLabelBadgeText}>{buddy.trustLabel}</Text>
-              </View>
-            ) : null}
-          </View>
-          <View style={styles.trustRingRow}>
-            <View style={styles.trustRing}>
-              <Text style={styles.trustRingNum}>
-                {buddy.trustScore ?? Math.min(100, Math.round((buddy.verified ? 35 : 0) + (avgRating / 5) * 35 + Math.min(buddy.reviewCount, 30)))}
-              </Text>
-              <Text style={styles.trustRingLabel}>/ 100</Text>
-            </View>
-            <View style={styles.trustFactors}>
-              {buddy.trustScoreBreakdown?.factors.map(f => {
-                const positive = f.maxPoints > 0;
-                const earned = positive ? f.points > 0 : f.points < 0;
-                return (
-                  <View key={f.key} style={styles.trustFactor}>
-                    <CheckCircle
-                      size={12}
-                      color={positive ? (earned ? color.success : color.haze) : color.warn}
-                      fill={positive ? (earned ? color.success : color.haze) : color.warn}
-                    />
-                    <Text style={[styles.trustFactorText, !earned && positive && { color: color.mute }]}>
-                      {f.label}
-                      {f.points !== 0 ? (
-                        <Text style={styles.trustFactorPts}>
-                          {f.points > 0 ? ` +${f.points}` : ` ${f.points}`}
-                        </Text>
-                      ) : null}
-                    </Text>
-                  </View>
-                );
-              }) ?? (
-                // Fallback when breakdown is absent (API didn't return it yet)
-                [
-                  { label: 'ID verified', ok: buddy.verified },
-                  { label: `${buddy.reviewCount} verified reviews`, ok: buddy.reviewCount > 0 },
-                  { label: `${avgRating > 0 ? avgRating.toFixed(1) : '—'} average rating`, ok: avgRating >= 4.0 },
-                ].map(f => (
-                  <View key={f.label} style={styles.trustFactor}>
-                    <CheckCircle size={12} color={f.ok ? color.success : color.haze} fill={f.ok ? color.success : color.haze} />
-                    <Text style={[styles.trustFactorText, !f.ok && { color: color.mute }]}>{f.label}</Text>
-                  </View>
-                ))
-              )}
-            </View>
-          </View>
-        </View>
-
-        {/* Languages */}
-        {buddy.languages.length > 0 && (
-          <View style={styles.section}>
-            <View style={styles.sectionRow}>
-              <Globe size={16} color={color.deep} />
-              <Text style={styles.sectionTitle}>Languages</Text>
-            </View>
-            <View style={styles.tagWrap}>
-              {buddy.languages.map(lang => (
-                <View key={lang} style={styles.langTag}>
-                  <Text style={styles.langTagText}>{lang}</Text>
-                </View>
-              ))}
-            </View>
-          </View>
-        )}
-
-        <Pressable accessibilityRole="button" style={[styles.section, styles.linkRow]} onPress={() => router.push({
-          pathname: '/(rent-a-buddy)/appointments' as any, params: { market: buddy.city, buddyId: buddy.id },
-        })}>
-          <Text style={[styles.sectionTitle, { flex: 1 }]}>Compare appointment times for this Buddy</Text>
-          <ChevronRight size={18} color={color.mute} />
-        </Pressable>
-
-        {/* Availability calendar */}
-        {(data.availability.length > 0 || upcomingAway.length > 0) && (
-          <View style={styles.section}>
-            <View style={styles.sectionRow}>
-              <Clock size={16} color={color.deep} />
-              <Text style={styles.sectionTitle}>Availability</Text>
-            </View>
-            {upcomingAway.length > 0 && (
-              <View style={styles.awayWrap}>
-                {upcomingAway.map(r => (
-                  <View key={r.id} style={styles.awayChip}>
-                    <Text style={styles.awayChipText}>Away {formatAwayRange(r)}</Text>
-                  </View>
-                ))}
+        {/* What decides: how others rate them, how fast they answer, whether they were checked, what they speak */}
+        <View style={styles.facts}>
+          <View style={[styles.fact, { flexBasis: 130 * Math.max(1, fontScale) }]} accessible accessibilityLabel={rating ? `Rated ${rating.stars} from ${buddy.reviewCount} ${buddy.reviewCount === 1 ? 'review' : 'reviews'}` : 'No rating yet'}>
+            {rating && (
+              <View style={styles.factTop}>
+                <Text style={styles.factNumber}>{rating.stars}</Text>
+                <Star size={25} strokeWidth={2.2} color={brand.orange} fill={brand.orange} />
               </View>
             )}
-            <View style={styles.availGrid}>
-              {data.availability.slice(0, 14).map(av => {
-                const dayName = formatISODay(av.date, 'en', { weekday: 'short' });
-                const dayNum = formatISODay(av.date, 'en', { day: 'numeric' });
-                return (
-                  <View key={av.id} style={[styles.availCell, av.isAvailable && styles.availCellActive]}>
-                    <Text style={[styles.availDay, av.isAvailable && styles.availDayActive]}>{dayName}</Text>
-                    <Text style={[styles.availDate, av.isAvailable && styles.availDateActive]}>{dayNum}</Text>
-                    {av.isAvailable && av.timeSlots.length > 0 && (
-                      <Text style={styles.availSlots}>{av.timeSlots[0]}</Text>
-                    )}
-                  </View>
-                );
-              })}
-            </View>
+            <Text style={rating ? styles.factWord : styles.factLine}>{buddy.reviewCount > 0 ? `${buddy.reviewCount} ${buddy.reviewCount === 1 ? 'review' : 'reviews'}` : 'No reviews yet'}</Text>
           </View>
-        )}
-
-        {/* Meetup guidance */}
-        <View style={styles.section}>
-          <View style={styles.sectionRow}>
-            <MapPin size={16} color={color.signal} />
-            <Text style={styles.sectionTitle}>Public meetup locations</Text>
+          <View style={[styles.fact, { flexBasis: 130 * Math.max(1, fontScale) }]}>
+            {buddy.responseTimeH != null ? (
+              <><Text style={styles.factNumber}>~{buddy.responseTimeH}h</Text><Text style={styles.factWord}>reply</Text></>
+            ) : <Text style={styles.factLine}>Response varies</Text>}
           </View>
-          {buddy.meetupBaseLat != null && buddy.meetupBaseLng != null && (
-            <View style={{ marginBottom: space.sm }}>
-              <MeetupAreaPreview lat={buddy.meetupBaseLat} lng={buddy.meetupBaseLng} />
+        </View>
+        <View style={styles.plain}>
+          <View style={styles.plainRow}>
+            {buddy.verified ? <BadgeCheck size={27} strokeWidth={2.2} color={brand.paper} fill={brand.ink} /> : <Minus size={25} strokeWidth={2.6} color={brand.secondary} />}
+            <Text style={[styles.factLine, !buddy.verified && { color: brand.secondary }]}>{buddy.verified ? 'Verified' : 'Unverified'}</Text>
+          </View>
+          {buddy.languages.length > 0 && <Text style={styles.factLine}>Speaks {buddy.languages.join(', ')}</Text>}
+          {buddy.categories.length > 0 && (
+            <View style={styles.services}>
+              {buddy.categories.map(cat => (
+                <View key={cat} style={styles.service}><Text style={styles.serviceText}>{buddyServiceName(cat)}</Text></View>
+              ))}
             </View>
           )}
-          <Text style={styles.safetySub}>
-            All first meetups must take place in a busy, well-lit public space of your choosing — a hotel lobby, busy café, or transit hub. Never agree to a private location for your first meeting.
-          </Text>
         </View>
 
-        {/* Safety notice */}
-        <View style={[styles.safetyBanner, { marginHorizontal: space.lg, marginTop: space.lg }]}>
-          <CheckCircle size={16} color={color.success} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.safetyTitle}>Safety-first meetups</Text>
-            <Text style={styles.safetySub}>
-              All meetups begin at public, pre-approved locations. You set the boundaries.
-            </Text>
-          </View>
-        </View>
+        {/* Bio */}
+        {buddy.bio ? <Section style={{ marginTop: 28 }}><Words as="lead">{buddy.bio}</Words></Section> : null}
 
         {/* Packages */}
         {data.packages.length > 0 && (
-          <View style={{ paddingHorizontal: space.lg, marginTop: space.xl }}>
-            <Text style={styles.heading}>Packages</Text>
-            {data.packages.map(pkg => (
-              <PackageCard
-                key={pkg.id}
-                pkg={pkg}
-                onBook={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: buddy.id, packageId: pkg.id } })}
-              />
-            ))}
-          </View>
+          <Section style={styles.farther}>
+            <TiltHeading lead="A plan with" accent={firstName(name)} size={lineSize(['A plan with', firstName(name)], width - 2 * PAD, fontScale, 50, 30)} accentColor={brand.strong} label={`Packages of ${name}`} />
+            <View style={{ gap: 14 }}>
+              {data.packages.map((pkg, i) => (
+                <PackageCard
+                  key={pkg.id}
+                  pkg={pkg}
+                  open={i === 0}
+                  onBook={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: buddy.id, packageId: pkg.id } })}
+                />
+              ))}
+            </View>
+          </Section>
         )}
 
         {/* Add-ons */}
         {data.addons.length > 0 && (
-          <View style={{ paddingHorizontal: space.lg, marginTop: space.lg }}>
-            <Text style={styles.heading}>Add-ons</Text>
+          <Section title="Add-ons">
             {data.addons.map(addon => (
-              <View key={addon.id} style={styles.addonRow}>
+              <View key={addon.id} style={styles.addon}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.addonTitle}>{addon.title}</Text>
-                  {addon.description && <Text style={styles.addonDesc}>{addon.description}</Text>}
+                  <Words as="strong">{addon.title}</Words>
+                  {addon.description ? <Words as="quiet">{addon.description}</Words> : null}
                 </View>
                 <Text style={styles.addonPrice}>+{dollarsText(addon.priceUsd)}</Text>
               </View>
             ))}
-          </View>
+          </Section>
         )}
+
+        {/* Availability calendar */}
+        {(data.availability.length > 0 || upcomingAway.length > 0) && (
+          <Section title="Availability">
+            {data.availability.length > 0 && (
+              <View style={styles.days}>
+                {data.availability.slice(0, 14).map(av => {
+                  const hour = av.isAvailable && av.timeSlots.length > 0 ? av.timeSlots[0] : null;
+                  return (
+                    <View key={av.id} accessible accessibilityLabel={[formatISODay(av.date, 'en', { weekday: 'long', month: 'long', day: 'numeric' }), av.isAvailable ? 'available' : 'not available', hour && `from ${hour}`].filter(Boolean).join(', ')}
+                      style={!av.isAvailable && styles.dayOff}>
+                      <DayBlock date={av.date} tone={av.isAvailable ? 'ink' : 'soft'} below={hour} />
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+            {upcomingAway.map(r => (
+              <Words key={r.id} as="strong" style={{ color: '#5E5E65' }}>Away {formatAwayRange(r)}</Words>
+            ))}
+          </Section>
+        )}
+
+        <Pressable accessibilityRole="button" style={({ pressed }) => [styles.compare, pressed && styles.pressed]} onPress={() => router.push({
+          pathname: '/(rent-a-buddy)/appointments' as any, params: { market: buddy.city, buddyId: buddy.id },
+        })}>
+          <CalendarClock size={25} strokeWidth={2.2} color={brand.ink} />
+          <Text style={styles.compareText}>Compare appointment times for this Buddy</Text>
+          <ArrowRight size={21} strokeWidth={2.3} color={brand.ink} />
+        </Pressable>
 
         {/* Reviews */}
         {data.reviews.length > 0 && (
@@ -499,14 +432,85 @@ function BuddyDetails({ id, userId }: { id: string; userId: string | null }) {
           />
         )}
 
+        {/* Trust Score */}
+        <View style={styles.trust}>
+          <View style={styles.trustTop}>
+            <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 78 * Math.max(1, fontScale) }}>
+              <Text accessibilityRole="header" style={styles.trustTitle}>Trust Score</Text>
+              {buddy.trustLabel ? <Text style={styles.trustLabel}>{buddy.trustLabel}</Text> : null}
+            </View>
+            {trust == null ? <Text style={styles.trustNone}>There is no score to show for {name} here.</Text> : <View style={styles.trustNumbers} accessible accessibilityLabel={`${trust} out of 100`}>
+              <Big most={76} inset={4 * PAD + 70} style={styles.trustNumber}>{String(trust)}</Big>
+              <Text style={styles.trustOf}>/ 100</Text>
+            </View>}
+          </View>
+          <View style={styles.trustFactors}>
+            {buddy.trustScoreBreakdown?.factors.map(f => {
+              const positive = f.maxPoints > 0;
+              const earned = positive ? f.points > 0 : f.points < 0;
+              return (
+                <View key={f.key} style={{ gap: 7 }}>
+                  <View style={styles.trustFactor}>
+                    <Text style={[styles.trustFactorText, !earned && positive && { color: brand.onInk }]}>{f.label}</Text>
+                    {f.points !== 0 ? (
+                      <Text style={[styles.trustFactorPts, !positive && { color: brand.accent }]}>
+                        {f.points > 0 ? `+${f.points}` : `${f.points}`}
+                      </Text>
+                    ) : null}
+                  </View>
+                  {positive && (
+                    <View style={styles.bar} aria-hidden importantForAccessibility="no-hide-descendants">
+                      <View style={[styles.barDone, { width: `${Math.max(0, Math.min(100, (f.points / f.maxPoints) * 100))}%` }]} />
+                    </View>
+                  )}
+                </View>
+              );
+            }) ?? (
+              // Fallback when breakdown is absent (API didn't return it yet)
+              [
+                { label: buddy.verified ? 'ID verified' : 'ID not verified', ok: buddy.verified },
+                { label: `${buddy.reviewCount} ${buddy.reviewCount === 1 ? 'review' : 'reviews'}`, ok: buddy.reviewCount > 0 },
+                { label: avgRating > 0 ? `${avgRating.toFixed(1)} average rating` : 'No average rating yet', ok: avgRating >= 4.0 },
+              ].map(f => (
+                <View key={f.label} style={styles.trustFactor}>
+                  {f.ok ? <Check size={20} strokeWidth={2.8} color={brand.accent} /> : <Minus size={20} strokeWidth={2.4} color={brand.onInk} />}
+                  <Text style={[styles.trustFactorText, !f.ok && { color: brand.onInk }]}>{f.label}</Text>
+                </View>
+              ))
+            )}
+          </View>
+        </View>
+
+        {/* Meetup guidance */}
+        <Section title="Public meetup locations" style={styles.farther}>
+          {buddy.meetupBaseLat != null && buddy.meetupBaseLng != null && (
+            <MeetupAreaPreview lat={buddy.meetupBaseLat} lng={buddy.meetupBaseLng} />
+          )}
+          <Words>
+            All first meetups must take place in a busy, well-lit public space of your choosing: a hotel lobby, busy café, or transit hub. Never agree to a private location for your first meeting.
+          </Words>
+        </Section>
+
+        {/* Safety notice */}
+        <View style={styles.safety}>
+          <ShieldCheck size={27} strokeWidth={2.2} color={brand.ink} />
+          <View style={{ flex: 1, gap: 3 }}>
+            <Text style={styles.safetyTitle}>Safety-first meetups</Text>
+            <Words>
+              Every meetup has to start in a public place. You set the boundaries.
+            </Words>
+          </View>
+        </View>
+
         {/* Report listing */}
         <Pressable accessibilityRole="button"
-          style={styles.reportRow}
+          style={({ pressed }) => [styles.reportRow, pressed && styles.pressed]}
           onPress={() => setReportSheetVisible(true)}
         >
-          <Flag size={12} color={color.mute} />
+          <Flag size={17} strokeWidth={2.2} color={brand.secondary} />
           <Text style={styles.reportText}>Report this listing</Text>
         </Pressable>
+        </View>
       </PhotoScroll>
 
       {/* Report listing sheet */}
@@ -520,138 +524,116 @@ function BuddyDetails({ id, userId }: { id: string; userId: string | null }) {
       />
 
       {/* Sticky Book */}
-      <View style={[styles.stickyBottom, { paddingBottom: insets.bottom + space.md }]} onLayout={onBarLayout}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.priceLabel}>Starting from</Text>
-          <Text style={styles.priceValue}>
-            {buddy.hourlyRateUsd != null ? `${dollarsText(buddy.hourlyRateUsd)}/hr` : 'Price on request'}
-          </Text>
+      <View style={[styles.foot, { paddingBottom: insets.bottom + 12 }]} onLayout={onBarLayout}>
+        <View style={[column, styles.footRow]}>
+          <View style={[styles.footPrice, fontScale > 1.3 ? styles.footPriceWide : hourly != null && { minWidth: roomFor(hourly, 28, fontScale) }]}>
+            <Text style={styles.priceLabel}>Starting from</Text>
+            <Text style={[styles.priceValue, hourly == null ? styles.priceWords : displayText(lineSize([hourly], width - 2 * PAD, fontScale, 28, 14))]}>
+              {hourly ?? 'Price on request'}
+            </Text>
+          </View>
+          <Pressable
+            style={({ pressed }) => [styles.button, styles.book, pressed && styles.pressed]}
+            accessibilityRole="button"
+            onPress={() => router.push(mine ? '/(rent-a-buddy)/buddy-dashboard' as any : { pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: buddy.id } })}
+          >
+            <Text style={styles.bookText}>{mine ? 'Your dashboard' : 'Book Now'}</Text>
+          </Pressable>
         </View>
-        <Pressable
-          style={({ pressed }) => [styles.bookBtn, pressed && { opacity: layout.pressedOpacity }]}
-          accessibilityRole="button"
-          onPress={() => router.push(mine ? '/(rent-a-buddy)/buddy-dashboard' as any : { pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: buddy.id } })}
-        >
-          <Text style={styles.bookBtnText}>{mine ? 'Your dashboard' : 'Book Now'}</Text>
-        </Pressable>
       </View>
     </View>
   );
 }
 
-const HERO_HEIGHT = 300; const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: color.paper },
-  heroBox: { position: 'relative', height: HERO_HEIGHT },
-  heroImage: { width: '100%', height: '100%' },
-  heroFallback: { backgroundColor: color.deep, alignItems: 'center', justifyContent: 'center' },
-  heroInitial: { fontSize: 80, fontWeight: '700', color: color.onInk, opacity: 0.7 },
-  heroNav: { position: 'absolute', left: 0, right: 0, flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: space.lg },
-  navBtn: { width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2, backgroundColor: 'rgba(17,17,15,0.5)', alignItems: 'center', justifyContent: 'center' },
-  heroInfo: { position: 'absolute', bottom: 0, left: 0, right: 0, padding: space.lg, backgroundColor: 'rgba(17,17,15,0.55)' },
-  heroName: { ...t.title, color: color.onInk, fontSize: 24 },
-  heroCity: { ...t.body, color: color.onInkMute, marginTop: 2, marginBottom: space.sm },
-  heroTags: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
-  trustRow: {
-    flexDirection: 'row', alignItems: 'center',
-    backgroundColor: color.paperRaised, borderBottomWidth: 1, borderBottomColor: color.haze,
-    paddingVertical: space.lg,
-  },
-  trustItem: { flex: 1, alignItems: 'center', gap: 4 },
-  trustLabel: { ...t.small, fontWeight: '600', color: color.ink, textAlign: 'center' },
-  trustDivider: { width: 1, height: 30, backgroundColor: color.haze },
-  tagline: { ...t.bodyStrong, color: color.deep, fontStyle: 'italic', fontSize: 17, marginBottom: space.sm },
-  bio: { ...t.body, color: color.ink, lineHeight: 22 },
-  section: { paddingHorizontal: space.lg, marginTop: space.lg },
-  sectionRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.sm },
-  sectionTitle: { ...t.bodyStrong, color: color.ink },
-  linkRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 44 },
-  tagWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  langTag: { backgroundColor: '#EAF2F5', borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 4 },
-  langTagText: { ...t.small, fontWeight: '600', color: color.deep },
-  awayWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginBottom: space.sm },
-  awayChip: {
-    backgroundColor: '#F4EFE9', borderRadius: radius.pill,
-    paddingHorizontal: space.md, paddingVertical: 4,
-    borderWidth: 1, borderColor: color.haze,
-  },
-  awayChipText: { ...t.small, fontWeight: '600', color: color.mute },
-  safetyBanner: {
-    flexDirection: 'row', alignItems: 'flex-start', gap: space.sm,
-    backgroundColor: '#EEF8F3', borderRadius: radius.md, padding: space.md,
-    borderWidth: 1, borderColor: color.success,
-  },
-  safetyTitle: { ...t.small, fontWeight: '700', color: color.success },
-  safetySub: { ...t.small, color: color.mute, marginTop: 2, lineHeight: 16 },
-  heading: { ...t.heading, color: color.ink, marginBottom: space.md },
-  pkgHeader: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  pkgTitle: { ...t.bodyStrong, color: color.ink },
-  pkgMeta: { ...t.small, color: color.mute, marginTop: 2 },
-  pkgPrice: { backgroundColor: '#EAF2F5', borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: 3 },
-  pkgPriceText: { ...t.small, fontWeight: '800', color: color.deep },
-  pkgDesc: { ...t.body, color: color.mute },
-  bookPkgBtn: {
-    backgroundColor: color.signal, borderRadius: radius.sm,
-    paddingVertical: space.sm, alignItems: 'center', marginTop: space.md,
-  },
-  bookPkgBtnText: { ...t.bodyStrong, color: color.onInk },
-  addonRow: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: color.haze,
-  },
-  addonTitle: { ...t.bodyStrong, color: color.ink },
-  addonDesc: { ...t.small, color: color.mute, marginTop: 2 },
-  addonPrice: { ...t.bodyStrong, color: color.signal },
-  reviewsHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.md },
-  reviewsAvg: { ...t.small, color: color.mute, fontWeight: '600' },
-  reviewCard: { paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: color.haze },
-  reviewTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.xs },
-  reviewDate: { ...t.small, color: color.mute },
-  reviewBody: { ...t.body, color: color.ink, lineHeight: 20 },
-  reportRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, justifyContent: 'center', padding: space.xl },
-  reportText: { ...t.small, color: color.mute },
-  trustRingRow: { flexDirection: 'row', alignItems: 'center', gap: space.lg },
-  trustRing: {
-    width: avatar.s72, height: avatar.s72, borderRadius: avatar.s72 / 2,
-    borderWidth: 4, borderColor: color.success,
-    alignItems: 'center', justifyContent: 'center',
-    backgroundColor: '#EEF8F3',
-  },
-  trustRingNum: { fontSize: 22, fontWeight: '800', color: color.success, fontFamily: 'Courier' },
-  trustRingLabel: { fontSize: 10, color: color.mute, fontFamily: 'Courier' },
-  trustLabelBadge: { backgroundColor: '#EEF8F3', borderRadius: radius.pill, paddingHorizontal: space.sm, paddingVertical: 2 },
-  trustLabelBadgeText: { ...t.small, fontWeight: '700', color: color.success },
-  trustFactors: { flex: 1, gap: 6 },
-  trustFactor: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  trustFactorText: { ...t.small, color: color.ink },
-  trustFactorPts: { ...t.small, color: color.mute, fontWeight: '600' },
-  availGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  availCell: {
-    width: 44, alignItems: 'center', paddingVertical: 6,
-    borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-  },
-  availCellActive: { backgroundColor: '#EEF8F3', borderColor: color.success },
-  availDay: { fontSize: 9, fontWeight: '700', color: color.mute, fontFamily: 'Courier' },
-  availDayActive: { color: color.success },
-  availDate: { fontSize: 16, fontWeight: '700', color: color.mute },
-  availDateActive: { color: color.ink },
-  availSlots: { fontSize: 8, color: color.success, fontFamily: 'Courier', marginTop: 2 },
-  zoneRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: color.haze },
-  zoneText: { ...t.small, color: color.ink, flex: 1 },
-  loadMoreBtn: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, alignItems: 'center', marginTop: space.md },
-  loadMoreText: { ...t.small, fontWeight: '600', color: color.deep },
-  stickyBottom: {
-    position: 'absolute', bottom: 0, left: 0, right: 0,
-    flexDirection: 'row', alignItems: 'center',
-    backgroundColor: color.paperRaised, borderTopWidth: 1, borderTopColor: color.haze,
-    paddingHorizontal: space.lg, paddingTop: space.md,
-    ...shadow.float,
-  },
-  priceLabel: { ...t.small, color: color.mute },
-  priceValue: { ...t.bodyStrong, color: color.ink, fontSize: 18 },
-  bookBtn: {
-    backgroundColor: color.signal, borderRadius: radius.md,
-    paddingHorizontal: space.xl, paddingVertical: space.md,
-  },
-  bookBtnText: { ...t.bodyStrong, color: color.onInk },
+const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: brand.paper },
+  farther: { marginTop: 52 },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
+
+  hero: { overflow: 'hidden', justifyContent: 'space-between', borderBottomLeftRadius: corner.card, borderBottomRightRadius: corner.card, backgroundColor: brand.ink },
+  heroNav: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: PAD },
+  navBtn: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(20,20,22,0.82)' }, // dark enough for the orange marks (saved, stamped) on the tint too
+  heroInfo: { paddingHorizontal: PAD, paddingTop: 60, paddingBottom: 26, gap: 10 },
+  tagline: { fontSize: 20, lineHeight: 26, fontWeight: '700', letterSpacing: -0.5 },
+  heroPlace: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  heroCity: { fontSize: 16, lineHeight: 22, fontWeight: '700', letterSpacing: -0.3, flexShrink: 1 },
+
+  facts: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 18, rowGap: 10, paddingHorizontal: PAD, marginTop: 26 },
+  fact: { flexGrow: 1 },
+  factTop: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  factNumber: { ...displayText(52), letterSpacing: -2.4, color: brand.ink },
+  factWord: { fontSize: 16, lineHeight: 21, fontWeight: '600', letterSpacing: -0.25, color: brand.secondary },
+  factLine: { ...voice.card, color: brand.ink, flexShrink: 1 },
+  plain: { paddingHorizontal: PAD, marginTop: 24, gap: 12 },
+  plainRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  services: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
+  service: { minHeight: 42, justifyContent: 'center', borderRadius: 21, paddingHorizontal: 17, paddingVertical: 9, backgroundColor: brand.tint },
+  serviceText: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+
+  button: { minHeight: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 28, paddingHorizontal: 22, paddingVertical: 13 },
+  quiet: { backgroundColor: brand.soft },
+  buttonText: { ...voice.button, color: brand.ink, textAlign: 'center' },
+
+  ticket: { borderRadius: corner.ticket + 4, overflow: 'hidden', backgroundColor: brand.ink },
+  pkgHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, padding: PAD, paddingBottom: 12 },
+  pkgTitle: { ...voice.section, color: brand.paper },
+  pkgMeta: { fontSize: 16, lineHeight: 21, fontWeight: '600', letterSpacing: -0.25, color: brand.onInk },
+  pkgTurn: { width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.inkLine },
+  pkgBody: { paddingHorizontal: PAD, paddingBottom: 8, gap: 18 },
+  pkgDesc: { fontSize: 16, lineHeight: 24, letterSpacing: -0.2, color: '#E4E4E8' },
+  stops: { paddingBottom: 4 },
+  stop: { flexDirection: 'row', gap: 14 },
+  stopRail: { width: 12, alignItems: 'center' },
+  stopDot: { width: dot.s12, height: dot.s12, borderRadius: dot.s12 / 2, marginTop: 6, backgroundColor: brand.orange },
+  stopLine: { flex: 1, width: 2, minHeight: 12, marginTop: 3, marginBottom: -3, backgroundColor: '#55555D' },
+  stopText: { fontSize: 17, lineHeight: 24, fontWeight: '700', letterSpacing: -0.35, color: brand.paper, flex: 1, paddingBottom: 12 },
+  pkgStub: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: PAD, paddingTop: 4, paddingBottom: PAD },
+  pkgPrice: { color: brand.paper, fontVariant: ['tabular-nums'] },
+  pkgBook: { flexShrink: 1, backgroundColor: brand.paper },
+
+  addon: { flexDirection: 'row', alignItems: 'baseline', gap: 16 },
+  addonPrice: { ...voice.card, color: brand.ink, fontVariant: ['tabular-nums'] },
+
+  days: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  dayOff: { opacity: 0.55 },
+  compare: { flexDirection: 'row', alignItems: 'center', gap: 13, minHeight: 70, marginHorizontal: PAD, marginTop: 28, borderRadius: corner.tile, paddingHorizontal: 20, paddingVertical: 14, backgroundColor: brand.tint },
+  compareText: { ...voice.card, fontSize: 18, lineHeight: 23, color: brand.ink, flex: 1 },
+
+  reviewsAvg: { fontSize: 16, lineHeight: 24, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
+  review: { gap: 10, marginTop: 14 },
+  reviewFirst: { marginTop: 0, borderRadius: corner.card, padding: 22, gap: 18, backgroundColor: brand.soft },
+  reviewBody: { fontSize: 18, lineHeight: 26, fontWeight: '600', letterSpacing: -0.35, color: brand.ink },
+  reviewBodyFirst: { fontSize: 23, lineHeight: 30, fontWeight: '800', letterSpacing: -0.75 },
+  reviewFoot: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 4 },
+  reviewDate: { fontSize: 14, lineHeight: 19, fontWeight: '600', letterSpacing: -0.15, color: '#5E5E65' },
+
+  trust: { marginHorizontal: PAD, marginTop: 52, borderRadius: corner.card, padding: 24, gap: 24, backgroundColor: brand.ink },
+  trustTop: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', gap: 14 },
+  trustTitle: { ...voice.section, color: brand.paper }, trustNone: { fontSize: 17, lineHeight: 23, letterSpacing: -0.3, color: brand.onInk, flexShrink: 1 },
+  trustLabel: { ...voice.card, color: brand.accent, marginTop: 2 },
+  trustNumbers: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: 6 },
+  trustNumber: { color: brand.paper },
+  trustOf: { fontSize: 17, lineHeight: 22, fontWeight: '700', color: brand.onInk },
+  trustFactors: { gap: 17 },
+  trustFactor: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  trustFactorText: { fontSize: 17, lineHeight: 23, fontWeight: '700', letterSpacing: -0.35, color: brand.paper, flex: 1 },
+  trustFactorPts: { fontSize: 17, lineHeight: 23, fontWeight: '800', letterSpacing: -0.35, color: brand.paper, fontVariant: ['tabular-nums'] },
+  bar: { height: 6, borderRadius: 3, overflow: 'hidden', backgroundColor: '#3A3A41' },
+  barDone: { height: 6, borderRadius: 3, backgroundColor: brand.orange },
+
+  safety: { flexDirection: 'row', gap: 14, marginHorizontal: PAD, marginTop: 26, borderRadius: corner.tile, padding: 20, backgroundColor: brand.tint },
+  safetyTitle: { ...voice.card, color: brand.ink },
+  reportRow: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 9, minHeight: 48, paddingHorizontal: PAD, marginTop: 24 },
+  reportText: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.secondary },
+
+  foot: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingTop: 12, backgroundColor: brand.paper, shadowColor: brand.ink, shadowOpacity: 0.12, shadowRadius: 20, shadowOffset: { width: 0, height: -6 }, elevation: 14 },
+  footRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, paddingHorizontal: PAD },
+  /** In large print the price stands above the button, on a line of its own. */
+  footPriceWide: { flexBasis: '100%', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 12 },
+  footPrice: { flexGrow: 1, flexShrink: 1, flexBasis: 100 },
+  priceLabel: { fontSize: 14, lineHeight: 18, fontWeight: '600', letterSpacing: -0.15, color: brand.secondary },
+  priceValue: { color: brand.ink },
+  priceWords: { fontSize: 19, lineHeight: 24, fontWeight: '900', letterSpacing: -0.5 },
+  book: { minHeight: 58, borderRadius: 29, flexGrow: 1, flexBasis: 160, backgroundColor: brand.orange },
+  bookText: { fontSize: 18, lineHeight: 23, fontWeight: '800', letterSpacing: -0.45, color: brand.ink, textAlign: 'center' },
 });

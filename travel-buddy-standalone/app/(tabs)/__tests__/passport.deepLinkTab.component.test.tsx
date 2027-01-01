@@ -143,7 +143,8 @@ it('shared stamp page closes the collection on a viewer change and keeps the new
   const stampsNew = [{ id: 'only-this-account' }];
   (usePassport as jest.Mock).mockReturnValue({ ...state, stampsNew, stampsTotal: 200 });
   await render(<PassportScreen />);
-  await fireEvent.press(screen.getByRole('button', { name: 'Stamp collection' }));
+  // The stamps lie open on the page; the heading still folds them away.
+  expect(screen.getByRole('button', { name: 'Stamp collection', expanded: true })).toBeTruthy();
   await fireEvent.press(screen.getByTestId('open-all-stamps'));
   expect(screen.getByRole('button', { name: 'Close stamps' })).toBeTruthy();
   expect(mockStampTabProps).toEqual(expect.objectContaining({

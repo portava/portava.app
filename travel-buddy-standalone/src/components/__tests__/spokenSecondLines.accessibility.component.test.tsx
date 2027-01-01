@@ -104,8 +104,8 @@ it('a suggestion of Compass in a chat: its kind, its city and what it is', async
 it('before you go: visa, the side of the road, plugs, the emergency number and both notices', async () => {
   await render(<PassportTravelInfoSection trips={[{ id: 't', title: 'Autumn', destinationCity: 'Tokyo', status: 'planning', startDate: null } as never]} />);
   await act(async () => {});
-  const card = screen.getByRole('button', { name: 'Autumn — view trip details' });
-  for (const fact of ['Tokyo', 'visa required', 'Check with the embassy.', 'Left-hand drive', 'Plug type A, B', '110', 'Numbers may change.']) expect(said(card)).toContain(fact.toLowerCase());
+  const card = screen.getByRole('button', { name: 'Autumn, view trip details' });
+  for (const fact of ['Tokyo', 'visa required', 'Check with the embassy.', 'Drives on the left', 'Plug type A, B', '110', 'Numbers may change.']) expect(said(card)).toContain(fact.toLowerCase());
 });
 
 it('a stamp: how rare it is, and that it is still locked', async () => {

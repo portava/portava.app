@@ -60,7 +60,7 @@ beforeEach(() => {
       members: [{ userId: 'a', areaLabel: 'Cebu City', liveShareActive: true, expiresAt, exactCoords: { lat: 10.3, lng: 123.9 } }],
       totalCount: 1, featureEnabled: true,
     }) };
-    const session = { userId: 'alice', sessionId: 'share', expiresAt: clockAhead ? new Date(Date.now() - 60_000).toISOString() : expiresAt, allowedMemberIds: sharedWith };
+    const session = { userId: 'alice', sessionId: 'share', expiresAt: clockAhead ? new Date(Date.now() - 60_000).toISOString() : expiresAt, allowedMemberIds: sharedWith, visibilityLevel: 'neighborhood' };
     const answer = (data: unknown, status = 200) => ({ ok: status === 200, status, json: async () => data });
     if (route === 'undefined live-shares') return answer({ liveShares: active ? [session] : [] });
     if (route === 'undefined location-preferences' && !unreadable) {
@@ -87,6 +87,7 @@ it('starts sharing, retains the stop control on refusal and removes it after con
   await fireEvent.press(await screen.findByText('Share location temporarily'));
   await fireEvent.press(screen.getByLabelText('Start sharing'));
   expect(await screen.findByText(/Audience .*Ana/)).toBeTruthy();
+  expect(screen.getByText('How exact · Neighborhood')).toBeTruthy();
   await fireEvent.press(screen.getByText('Stop sharing'));
   expect(await screen.findByText(/Could not confirm that sharing stopped/)).toBeTruthy();
   expect(calls.filter(x => x === 'POST live-share/stop')).toHaveLength(1);

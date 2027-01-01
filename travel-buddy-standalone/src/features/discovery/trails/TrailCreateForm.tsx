@@ -7,10 +7,10 @@
  * created until the server answered 201 with the Trail.
  */
 import React, { useState } from 'react';
-import { View, Text, TextInput, Pressable, ActivityIndicator } from 'react-native'; import { FormScrollView } from '../../../components/ui/FormScrollView.tsx';
+import { Text, View, StyleSheet } from 'react-native';
 
-import { color, space } from '../../../theme/tokens.ts';
-import { ds } from '../shared/discoveryStyles.ts';
+import { brand, corner, voice } from '../../../theme/brand.ts'; import { returnToPreviousScreen } from '../../../components/ui/RouteBackButton.tsx';
+import { Field, FormPage, GoOn } from '../../../components/place/FormPage.tsx'; import { FieldInput } from '../../../components/ui/formKit.tsx'; import { PillButton, Words } from '../../../components/place/PhotoPage.tsx';
 import { proposeTrail, type ProposeResult, type Trail } from './trailsApi.ts';
 import { canonicalCheckCopy } from './trailModel.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
@@ -18,9 +18,10 @@ interface Props {
   initialDestination?: string | null;
   onCreated: (trail: Trail) => void;
   propose?: typeof proposeTrail;
+  onBack?: () => void;
 }
 
-export function TrailCreateForm({ initialDestination = null, onCreated, propose = proposeTrail }: Props) {
+export function TrailCreateForm({ initialDestination = null, onCreated, propose = proposeTrail, onBack = () => returnToPreviousScreen('/trails') }: Props) {
   const [title, setTitle] = useState('');
   const [destination, setDestination] = useState(initialDestination ?? '');
   const [description, setDescription] = useState('');
@@ -39,32 +40,41 @@ export function TrailCreateForm({ initialDestination = null, onCreated, propose 
   };
 
   return (
-    <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets testID="trail-create">
-      <TextInput style={ds.input} value={title} onChangeText={setTitle} placeholder="Trail name, e.g. Kyoto Hidden Temples" maxLength={120} accessibilityLabel="Trail name" testID="trail-create-title" />
-      <TextInput style={ds.input} value={destination} onChangeText={setDestination} placeholder="City (optional)" maxLength={120} accessibilityLabel="City" testID="trail-create-destination" />
-      <TextInput style={[ds.input, { minHeight: 88, textAlignVertical: 'top' }]} value={description} onChangeText={setDescription} placeholder="What is this Trail about? (optional)" multiline maxLength={2000} accessibilityLabel="Description" testID="trail-create-description" />
-      {!valid && title.length > 0 ? <Text style={[ds.detail, { paddingHorizontal: space.lg }]}>A Trail name needs 2 to 120 characters.</Text> : null}
-      <Pressable style={[ds.button, (!valid || busy) && { opacity: 0.5 }]} onPress={() => { void submit(null); }} disabled={!valid || busy} accessibilityRole="button" accessibilityLabel="Start this Trail" accessibilityState={{ disabled: !valid || busy, busy }} testID="trail-create-submit">
-        {busy ? <ActivityIndicator color={color.onInk} /> : <Text style={ds.buttonText}>Start this Trail</Text>}
-      </Pressable>
-
+    <FormPage
+      title="Start a Trail" testID="trail-create" onBack={onBack}
+      foot={<GoOn label="Start this Trail" onPress={() => { void submit(null); }} disabled={!valid || busy} busy={busy} testID="trail-create-submit" />}
+    >
       {result?.state === 'canonicalization_refused' ? (
-        <View style={[ds.card, { padding: space.lg }]} testID="trail-create-refused">
-          <Text style={ds.title}>This Trail can't be started as it is.</Text>
+        <View style={s.refused} accessibilityRole="alert" testID="trail-create-refused">
+          <Text style={s.title}>This Trail can't be started as it is.</Text>
           {result.checks.length > 0
-            ? result.checks.map((c, i) => <Text key={`${c.check}:${i}`} style={ds.detail}>{canonicalCheckCopy(c.check)}</Text>)
-            : <Text style={ds.detail}>It overlaps the Trails that already exist.</Text>}
+            ? result.checks.map((c, i) => <Words key={`${c.check}:${i}`}>{canonicalCheckCopy(c.check)}</Words>)
+            : <Words>It overlaps the Trails that already exist.</Words>}
           {result.suggestedParentTrailId ? (
-            <Pressable onPress={() => { void submit(result.suggestedParentTrailId); }} disabled={busy} accessibilityRole="button" testID="trail-create-as-child" style={{ marginTop: space.sm }}>
-              <Text style={ds.link}>Start it inside the existing Trail instead</Text>
-            </Pressable>
+            <View style={s.start}><PillButton tone="ink" label="Start it inside the existing Trail instead" onPress={() => { void submit(result.suggestedParentTrailId); }} disabled={busy} testID="trail-create-as-child" /></View>
           ) : null}
         </View>
       ) : result?.state === 'refused' ? (
-        <Text style={[ds.warn, { padding: space.lg }]} testID="trail-create-error">{errorCopy(result.detail, 'This Trail could not be started.')}</Text>
+        <View style={s.refused} accessibilityRole="alert"><Words testID="trail-create-error">{errorCopy(result.detail, 'This Trail could not be started.')}</Words></View>
       ) : result?.state === 'unavailable' ? (
-        <Text style={[ds.warn, { padding: space.lg }]} testID="trail-create-error">We could not confirm that this Trail was started. Look for it under Trails before you try again. {errorCopy(result.detail, '')}</Text>
+        <View style={s.refused} accessibilityRole="alert"><Words testID="trail-create-error">We could not confirm that this Trail was started. Look for it under Trails before you try again. {errorCopy(result.detail, '')}</Words></View>
       ) : null}
-    </FormScrollView>
+
+      <Field label="Trail name" error={!valid && title.length > 0 ? 'A Trail name needs 2 to 120 characters.' : null}>
+        <FieldInput wrong={!valid && title.length > 0} value={title} onChangeText={setTitle} placeholder="e.g. Kyoto Hidden Temples" maxLength={120} accessibilityLabel="Trail name" testID="trail-create-title" />
+      </Field>
+      <Field label="City" note="optional">
+        <FieldInput value={destination} onChangeText={setDestination} placeholder="e.g. Kyoto" maxLength={120} accessibilityLabel="City" testID="trail-create-destination" />
+      </Field>
+      <Field label="What is this Trail about?" note="optional">
+        <FieldInput value={description} onChangeText={setDescription} multiline maxLength={2000} accessibilityLabel="Description" testID="trail-create-description" />
+      </Field>
+    </FormPage>
   );
 }
+
+const s = StyleSheet.create({
+  refused: { marginTop: 22, gap: 8, borderRadius: corner.card, padding: 20, backgroundColor: brand.tint },
+  title: { ...voice.card, color: brand.ink },
+  start: { alignItems: 'flex-start', marginTop: 10 },
+});

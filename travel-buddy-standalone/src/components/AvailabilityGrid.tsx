@@ -16,17 +16,19 @@ import {
 import { AvatarImage } from './ui/DisplayMediaImage.tsx';
 import { closeThenNavigate } from '../lib/deferredNavigate.ts';
 import { localTodayKey } from '../utils/localDate.ts';
-import { CalendarPlus, X } from 'lucide-react-native';
+import { CalendarPlus, Check, PenLine, X } from 'lucide-react-native';
 import { type MemberAvailability, type Weekday } from '../services/availability.ts';
-import { color, space, radius, type as t } from '../theme/tokens.ts'; import { spokenValue } from '../lib/spokenValue.ts'; import { primaryIdentityText } from '../lib/displayIdentity.ts';
+import { space, radius, avatar, icon, maxTextScale } from '../theme/tokens.ts';
+import { brand, voice } from '../theme/brand.ts';
+import { choice, field, sheet } from './ui/formKit.tsx'; import { spokenValue } from '../lib/spokenValue.ts'; import { primaryIdentityText } from '../lib/displayIdentity.ts';
 
 // ── Layout constants ──────────────────────────────────────────────────────────
 
-const NAME_W  = 92;  // sticky left column width
-const DAY_W   = 46;  // each day column width
-const CELL    = 22;  // square cell size
-const HEAD_H  = 46;  // header row height
-const ROW_H   = 36;  // member row height
+const NAME_W  = 112; // sticky left column width
+const DAY_W   = 48;  // each day column width
+const CELL    = 40;  // square cell size
+const HEAD_H  = 60;  // header row height
+const ROW_H   = 48;  // member row height
 
 // ── Cell status helpers ───────────────────────────────────────────────────────
 
@@ -78,6 +80,7 @@ function MemberAvatar({ m, size = 22 }: { m: MemberAvailability; size?: number }
       uri={m.avatarUrl}
       user={{ name: m.name ?? undefined, handle: m.handle ?? undefined }}
       size={size}
+      bg={brand.ink}
     />
   );
 }
@@ -92,7 +95,8 @@ function Cell({ status, isOwn }: { status: CellStatus; isOwn?: boolean }) {
       status === 'nodata'  ? g.cellNoData  : g.cellUnknown,
       isOwn && g.cellMine,
     ]}>
-      {status === 'nodata' && <Text style={g.cellQ}>?</Text>}
+      {status === 'free' && <Check size={19} color={brand.ink} strokeWidth={3} />}
+      {status === 'nodata' && <Text style={g.cellQ} maxFontSizeMultiplier={maxTextScale.tight}>?</Text>}
     </View>
   );
 }
@@ -116,16 +120,17 @@ function DaySummaryModal({ date, members, mode, onClose, onPlanMeetup }: Summary
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <Pressable accessible={false} style={ds.overlay} onPress={onClose}>
-        <Pressable accessible={false} style={ds.sheet} onPress={() => {}}>
-          <View style={ds.handle} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Close day summary" style={ds.closeBtn} onPress={onClose} hitSlop={9}>
-            <X size={18} color={color.mute} />
-          </Pressable>
+        <Pressable accessible={false} style={[sheet.body, ds.sheet]} onPress={() => {}}>
+          <View style={ds.head}>
+            <Text accessibilityRole="header" style={ds.dateTitle}>{formatFullDate(date)}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close day summary" style={({ pressed }) => [sheet.close, pressed && choice.pressed]} onPress={onClose} hitSlop={8}>
+              <X size={21} color={brand.ink} strokeWidth={2.3} />
+            </Pressable>
+          </View>
 
-          <Text style={ds.dateTitle}>{formatFullDate(date)}</Text>
-
+          <ScrollView style={ds.people} showsVerticalScrollIndicator={false}>
           {/* Free */}
-          <Text style={ds.sectionLabel}>🟢 Free</Text>
+          <Text accessibilityRole="header" style={ds.sectionLabel}>Free</Text>
           {freeMembers.length === 0 ? (
             <Text style={ds.empty}>No one has marked this day free yet.</Text>
           ) : (
@@ -137,7 +142,7 @@ function DaySummaryModal({ date, members, mode, onClose, onPlanMeetup }: Summary
                 accessibilityLabel={m.handle ? `View profile, ${primaryIdentityText(m)}` : undefined} accessibilityValue={spokenValue(m.handle && m.quickStatus?.status === 'free_now' && 'Free now')}
                 onPress={m.handle ? () => closeThenNavigate(onClose, `/u/${m.handle}`) : undefined}
               >
-                <MemberAvatar m={m} size={28} />
+                <MemberAvatar m={m} size={avatar.s44} />
                 <Text style={ds.memberName}>{primaryIdentityText(m)}</Text>
                 {m.quickStatus?.status === 'free_now' && (
                   <View style={ds.nowChip}><Text style={ds.nowChipText}>Now</Text></View>
@@ -149,24 +154,26 @@ function DaySummaryModal({ date, members, mode, onClose, onPlanMeetup }: Summary
           {/* Not free / no data */}
           {notFreeMembers.length > 0 && (
             <>
-              <Text style={[ds.sectionLabel, { marginTop: space.md }]}>⚫ Not set / Unavailable</Text>
+              <Text accessibilityRole="header" style={[ds.sectionLabel, ds.laterLabel]}>Not set or unavailable</Text>
               {notFreeMembers.map((m) => (
-                <View key={m.userId} style={[ds.memberRow, { opacity: 0.4 }]}>
-                  <MemberAvatar m={m} size={28} />
-                  <Text style={ds.memberName}>{primaryIdentityText(m)}</Text>
+                <View key={m.userId} style={ds.memberRow}>
+                  <View style={ds.quietFace}><MemberAvatar m={m} size={avatar.s44} /></View>
+                  <Text style={[ds.memberName, ds.quietName]}>{primaryIdentityText(m)}</Text>
                 </View>
               ))}
             </>
           )}
 
+          </ScrollView>
+
           {/* Plan meetup CTA */}
           {onPlanMeetup && (
             <Pressable
-              accessibilityRole="button" style={ds.planBtn}
+              accessibilityRole="button" style={({ pressed }) => [sheet.main, ds.planBtn, pressed && choice.pressed]}
               onPress={() => { onClose(); onPlanMeetup(date); }}
             >
-              <CalendarPlus size={15} color={color.onInk} />
-              <Text style={ds.planBtnText}>Plan meetup this day</Text>
+              <CalendarPlus size={20} color={brand.ink} strokeWidth={2.3} />
+              <Text style={sheet.mainText}>Plan meetup this day</Text>
             </Pressable>
           )}
         </Pressable>
@@ -240,13 +247,14 @@ export function AvailabilityGrid({
                 onPress={isMe ? onEditOwn : undefined}
                 hitSlop={4}
               >
-                <MemberAvatar m={m} size={22} />
+                <MemberAvatar m={m} size={icon.s26} />
                 <Text
                   style={[g.nameTxt, isMe && g.nameTxtMe]}
-                  numberOfLines={1}
+                  numberOfLines={1} maxFontSizeMultiplier={maxTextScale.tight}
                 >
-                  {isMe ? 'You ✏️' : primaryIdentityText(m, '…')}
+                  {isMe ? 'You' : primaryIdentityText(m, '…')}
                 </Text>
+                {isMe && onEditOwn ? <PenLine size={15} color={brand.ink} strokeWidth={2.3} /> : null}
               </Pressable>
             );
           })}
@@ -267,8 +275,8 @@ export function AvailabilityGrid({
                     accessibilityRole="button" accessibilityLabel={`Day summary, ${formatFullDate(d)}`} accessibilityValue={spokenValue(isToday && "Today")}
                     onPress={() => setSelectedDay(d)}
                   >
-                    <Text style={[g.dayAbbr, isToday && g.dayAbbrToday]}>{abbr}</Text>
-                    <Text style={[g.dayNum, isToday && g.dayNumToday]}>{num}</Text>
+                    <Text style={[g.dayAbbr, isToday && g.dayAbbrToday]} maxFontSizeMultiplier={maxTextScale.tight}>{abbr}</Text>
+                    <Text style={[g.dayNum, isToday && g.dayNumToday]} maxFontSizeMultiplier={maxTextScale.tight}>{num}</Text>
                   </Pressable>
                 );
               })}
@@ -314,11 +322,11 @@ export function AvailabilityGrid({
 
       {/* Legend */}
       <View style={g.legend}>
-        <View style={[g.legendDot, { backgroundColor: '#22C55E' }]} />
+        <View style={[g.legendDot, g.cellFree]} />
         <Text style={g.legendTxt}>Free</Text>
-        <View style={[g.legendDot, { backgroundColor: color.haze }]} />
+        <View style={[g.legendDot, g.cellUnknown]} />
         <Text style={g.legendTxt}>Not set</Text>
-        <View style={[g.legendDot, { backgroundColor: '#F0EDE8' }]} />
+        <View style={[g.legendDot, g.cellNoData]}><Text style={g.legendQ} maxFontSizeMultiplier={1}>?</Text></View>
         <Text style={g.legendTxt}>No data</Text>
       </View>
 
@@ -340,71 +348,48 @@ const g = StyleSheet.create({
   root: { flexDirection: 'row', overflow: 'hidden' },
 
   nameCol: { flexShrink: 0 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingLeft: 2, paddingRight: 4 },
-  nameTxt: { ...t.small, color: color.ink, flex: 1, fontSize: 11, lineHeight: 14 },
-  nameTxtMe: { color: color.signal, fontWeight: '700' },
-
-  avatarFb: { backgroundColor: color.haze, alignItems: 'center', justifyContent: 'center' },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingRight: 8 },
+  nameTxt: { flexShrink: 1, fontSize: 14, lineHeight: 18, fontWeight: '600', letterSpacing: -0.2, color: brand.ink },
+  nameTxtMe: { fontWeight: '800' },
 
   headerRow: { flexDirection: 'row' },
-  dayHead: { alignItems: 'center', justifyContent: 'center', gap: 1 },
-  dayHeadToday: { backgroundColor: color.haze, borderRadius: 6 },
-  dayAbbr: { fontSize: 9, fontWeight: '700', color: color.mute, textTransform: 'uppercase', letterSpacing: 0.3 },
-  dayAbbrToday: { color: color.signal },
-  dayNum: { fontSize: 13, fontWeight: '800', color: color.ink, lineHeight: 15 },
-  dayNumToday: { color: color.signal },
+  dayHead: { alignItems: 'center', justifyContent: 'center', borderRadius: 16 },
+  dayHeadToday: { backgroundColor: brand.ink },
+  dayAbbr: { fontSize: 12, lineHeight: 16, fontWeight: '600', color: brand.secondary },
+  dayAbbrToday: { color: brand.onInk },
+  dayNum: { fontSize: 20, lineHeight: 24, fontWeight: '800', letterSpacing: -0.6, color: brand.ink, fontVariant: ['tabular-nums'] },
+  dayNumToday: { color: brand.paper },
 
   memberRow: { flexDirection: 'row' },
   cellWrap: { alignItems: 'center', justifyContent: 'center' },
-  cell: { width: CELL, height: CELL, borderRadius: 5, alignItems: 'center', justifyContent: 'center' },
-  cellFree:    { backgroundColor: '#22C55E' },
-  cellUnknown: { backgroundColor: color.haze },
-  cellNoData:  { backgroundColor: '#F0EDE8' },
-  cellMine:    { borderWidth: 1.5, borderColor: color.signal + '80' },
-  cellQ: { fontSize: 9, fontWeight: '700', color: color.mute },
+  cell: { width: CELL, height: CELL, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  cellFree:    { backgroundColor: brand.orange },
+  cellUnknown: { backgroundColor: '#E2E3E8' },
+  cellNoData:  { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: '#D3D4DA' },
+  cellMine:    { borderWidth: 2, borderColor: brand.ink },
+  cellQ: { fontSize: 14, lineHeight: 18, fontWeight: '700', color: brand.secondary },
 
-  legend: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: space.sm, flexWrap: 'wrap' },
-  legendDot: { width: 10, height: 10, borderRadius: 3 },
-  legendTxt: { ...t.small, color: color.mute, fontSize: 10, marginRight: 6 },
+  legend: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: space.md, flexWrap: 'wrap' },
+  legendDot: { width: 18, height: 18, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
+  legendQ: { fontSize: 10, lineHeight: 12, fontWeight: '700', color: brand.secondary },
+  legendTxt: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: brand.secondary, marginRight: 8 },
 });
 
 const ds = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: 'rgba(17,17,15,0.48)',
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    backgroundColor: color.paperRaised,
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    padding: space.lg,
-    paddingTop: space.md,
-    paddingBottom: Platform.OS === 'ios' ? 40 : space.xl,
-    maxHeight: '78%',
-  },
-  handle: {
-    width: 36, height: 4, borderRadius: 2,
-    backgroundColor: color.haze,
-    alignSelf: 'center', marginBottom: space.md,
-  },
-  closeBtn: { position: 'absolute', top: space.md + 4, right: space.lg, padding: 4 },
-  dateTitle: { ...t.heading, color: color.ink, marginBottom: space.md, paddingRight: 28 },
-  sectionLabel: { ...t.small, fontWeight: '700', color: color.ink, marginBottom: 6, fontSize: 12 },
-  empty: { ...t.small, color: color.mute, marginBottom: space.sm },
-  memberRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: 5 },
-  memberName: { ...t.small, color: color.ink, flex: 1, fontWeight: '600' },
-  nowChip: {
-    backgroundColor: '#DCFCE7',
-    paddingHorizontal: 6, paddingVertical: 2,
-    borderRadius: radius.pill,
-  },
-  nowChipText: { fontSize: 10, fontWeight: '700', color: '#16A34A' },
-  planBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    backgroundColor: color.signal, borderRadius: radius.pill,
-    paddingHorizontal: space.lg, paddingVertical: space.sm + 2,
-    marginTop: space.lg, alignSelf: 'flex-start',
-  },
-  planBtnText: { ...t.small, color: color.onInk, fontWeight: '700' },
+  overlay: { flex: 1, backgroundColor: 'rgba(20,20,22,0.55)', justifyContent: 'flex-end' },
+  sheet: { paddingHorizontal: 20, paddingBottom: Platform.OS === 'ios' ? 40 : space.xl, maxHeight: '82%' },
+  head: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, marginBottom: space.md },
+  dateTitle: { ...voice.section, fontSize: 29, lineHeight: 33, flex: 1, paddingTop: 4, color: brand.ink },
+  // Its own height, and no more than the sheet leaves: a circle can have more people than fit.
+  people: { flexGrow: 0, flexShrink: 1 },
+  sectionLabel: { fontSize: 18, lineHeight: 23, fontWeight: '800', letterSpacing: -0.45, color: brand.ink, marginBottom: space.xs },
+  laterLabel: { marginTop: space.lg },
+  empty: { ...field.hint, fontSize: 16, lineHeight: 22, marginBottom: space.sm },
+  memberRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 60 },
+  memberName: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.ink, flex: 1 },
+  quietFace: { opacity: 0.55 },
+  quietName: { fontWeight: '600', color: brand.secondary },
+  nowChip: { backgroundColor: brand.orange, paddingHorizontal: 12, paddingVertical: 5, borderRadius: radius.pill },
+  nowChipText: { fontSize: 13, lineHeight: 17, fontWeight: '800', color: brand.ink },
+  planBtn: { marginTop: space.lg },
 });

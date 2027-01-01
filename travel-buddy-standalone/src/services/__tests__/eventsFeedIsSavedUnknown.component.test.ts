@@ -50,7 +50,7 @@ describe('GET /events `isSaved: null` (unknown) never becomes a bookmark claim',
       read(rel).split('\n').flatMap((l) => (l.match(/\S*\.isSaved\b(?:\s*===\s*\S+)?/g) ?? []).map((r) => `${rel} ${l.includes("typeof " + r.split(' ')[0].replace(/^.*\{/, '')) ? 'typeof' : r}`)),
     );
     for (const r of reads) expect(r).toMatch(/ typeof$|\.isSaved === true/);
-    expect(new Set(reads.map((r) => r.split(' ')[0]))).toEqual(new Set(['app/events/list.tsx']));
+    expect(new Set(reads.map((r) => r.split(' ')[0]))).toEqual(new Set(['app/events/list.tsx', 'src/components/media/useRoamWeave.ts'])); // Roam keeps a hidden event only when it is known to be saved, and draws no bookmark from it
   });
 
   it('the events tab draws every bookmark from the saved list, and the list screen only a known one', () => {

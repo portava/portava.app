@@ -11,7 +11,9 @@ beforeEach(()=>noteDiscoveryViewer('u:fixture'));
  * Run with: pnpm test:component
  */
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { render, waitFor, fireEvent } from '@testing-library/react-native';
+import { brand } from '../../../../theme/brand.ts';
 
 import { TripOfflineCard } from '../TripOfflineCard.tsx';
 import type { StoredBundle, QueuedEntry, ReplayResult, SignedBundle } from '../tripOffline.ts';
@@ -53,7 +55,7 @@ describe('TripOfflineCard', () => {
     const enqueue=jest.fn(async()=>({ok:true as const,entry:entry('c','COMPLETE_ACTIVITY')}));
     const view=await render(<TripOfflineCard tripId={TRIP_ID} now={()=>NOW} {...seams({stored:stored()})} enqueue={enqueue}/>);
     fireEvent.press(await view.findByTestId('trip-offline-complete-p1'));
-    await view.findByText('Saved on this phone. Send it when you are online.');
+    await view.findByText('Saved on this device. Send it when you are online.');
     expect(enqueue).toHaveBeenCalledWith(TRIP_ID,{type:'COMPLETE_ACTIVITY',expectedTripVersion:7,payload:{item_id:'p1',patch:{status:'done'}}});
   });
   const plans=(...over:Array<{id:string;mayChange?:boolean}>)=>({contents:{...signed().bundle.contents,plans:over.map(o=>({...signed().bundle.contents.plans[0]!,title:o.id,...o}))}});
@@ -91,7 +93,11 @@ describe('TripOfflineCard', () => {
     expect(view.queryByTestId('trip-offline-replay')).toBeNull();
     expect(view.getByTestId('trip-offline-discard-a')).toBeTruthy();
     fireEvent.press(view.getByTestId('trip-offline-refresh'));
-    fireEvent.press(await view.findByTestId('trip-offline-retry-a'));
+    const keep=await view.findByTestId('trip-offline-retry-a');
+    // The changes stand on white: the two answers have to be seen as buttons there.
+    for (const button of [keep,view.getByTestId('trip-offline-discard-a')]) expect(StyleSheet.flatten(button.props.style).backgroundColor).toBe(brand.soft);
+    expect(StyleSheet.flatten(view.getByTestId('trip-offline-queue').props.style).backgroundColor).toBe(brand.paper);
+    fireEvent.press(keep);
     await waitFor(()=>expect(resolveConflict).toHaveBeenCalledWith(TRIP_ID,'a',8));
     expect(props.replay).not.toHaveBeenCalled();
   });
@@ -103,7 +109,14 @@ describe('TripOfflineCard', () => {
     fireEvent.press(await findByTestId('trip-offline-refresh'));
     await waitFor(() => expect(s.store).toHaveBeenCalled());
     await waitFor(() => expect(getByText('Offline copy ready')).toBeTruthy());
-    expect(getByText(/^Good until .*\. In it: 1 plan, 0 fixed times, 1 address, 0 meeting places\.$/)).toBeTruthy();
+    expect(getByText(/^Saved .*\. Good until .*\. In it: 1 plan, 0 fixed times, 1 address, 0 meeting places\.$/)).toBeTruthy();
+  });
+  it('says when the copy was saved, with its day once that is not today, and does not promise anything of one that ran out', async () => {
+    const old = NOW + 3 * 24 * 60 * 60 * 1000;
+    const view = await render(<TripOfflineCard tripId={TRIP_ID} now={() => old} {...seams({ stored: stored() })} />);
+    await view.findByTestId('trip-offline-stale');
+    expect(view.getByText(/^Saved Sun 13 Sep, .* It was good until Mon 14 Sep, .*\. In it: /)).toBeTruthy();
+    expect(view.queryByText(/Good until/)).toBeNull();
   });
   it('says what the offline copy carries of the route and the free windows, and says plainly when it carries neither', async () => {
     const bare = await render(<TripOfflineCard tripId={TRIP_ID} now={() => NOW} {...seams({ stored: stored() })} />);
@@ -135,6 +148,13 @@ describe('TripOfflineCard', () => {
     await full.findByTestId('trip-offline-card');
     expect(full.getByTestId('trip-offline-route').props.children).toBe('Your route is in it: 2 stops, 1 travel time. 1 plan without a time or a place is not part of the route.');
     expect(full.getByTestId('trip-offline-windows').props.children).toBe('Your free time is in it: 1 slot (estimate).');
+
+    // An empty list may also mean that the server kept the free time back, so it is not told as "none".
+    const inner = carried.signed.bundle.contents;
+    const empty = { ...carried, signed: { ...carried.signed, bundle: { ...carried.signed.bundle, contents: { ...inner, certifiedContext: { ...inner.certifiedContext, freeWindows: [] } } } } };
+    await full.unmount();
+    const without = await render(<TripOfflineCard tripId={TRIP_ID} now={() => NOW} {...seams({ stored: empty as typeof carried })} />);
+    expect((await without.findByTestId('trip-offline-windows')).props.children).toBe('No free time is in it. That does not mean that you have none.');
   });
 
   it('a stale copy is drawn as stale, says why, and is still shown', async () => {

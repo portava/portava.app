@@ -78,23 +78,23 @@ async function open(over: Record<string, unknown>) {
 describe('Create Event asks for an audience the database can store', () => {
   for (const visibility of ['circle', 'trip']) it(`a draft for a ${visibility} opens at the question, goes no further, and stays as it is until another choice is made`, async () => {
     await open({ visibility });
-    await waitFor(() => expect(ui.getByText('Who can see this event?')).toBeTruthy());
+    await waitFor(() => expect(ui.getByRole('header', { name: 'Who can see this event?' })).toBeTruthy());
     expect(ui.getByText(ASK)).toBeTruthy();
     for (const label of ['Circle members', 'Trip crew', 'Which circle?', 'Which trip?']) expect(ui.queryByText(label)).toBeNull();
     await act(async () => { fireEvent.press(ui.getByText('Next')); });
-    expect(ui.getByText('Who can see this event?')).toBeTruthy();
+    expect(ui.getByRole('header', { name: 'Who can see this event?' })).toBeTruthy();
     expect(sent.filter((b) => b.visibility !== visibility)).toEqual([]);
     await act(async () => { fireEvent.press(ui.getByText('Invite only')); });
     expect(ui.queryByText(ASK)).toBeNull();
     await act(async () => { fireEvent.press(ui.getByText('Next')); });
     await waitFor(() => expect(sent.at(-1)?.visibility).toBe('invite_only'));
     expect(sent.at(-1)?.circleId).toBeUndefined();
-    expect(ui.queryByText('Who can see this event?')).toBeNull();
+    expect(ui.queryByRole('header', { name: 'Who can see this event?' })).toBeNull();
   });
 
   it('a draft with a choice that is offered opens at the end, as before (control)', async () => {
     await open({ visibility: 'friends_only', circleId: undefined });
     await waitFor(() => expect(ui.getByText('Friends only')).toBeTruthy());
-    expect(ui.queryByText('Who can see this event?')).toBeNull();
+    expect(ui.queryByRole('header', { name: 'Who can see this event?' })).toBeNull();
   });
 });

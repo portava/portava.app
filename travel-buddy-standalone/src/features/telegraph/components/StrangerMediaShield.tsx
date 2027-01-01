@@ -33,7 +33,7 @@ import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { EyeOff } from 'lucide-react-native';
 
-import { radius, space, typography } from '../../../theme/tokens.ts'; import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts';
+import { corner } from '../../../theme/brand.ts'; import { pressedLook, say } from '../ui/look.ts'; import { useSharedCardWidth } from '../sharing/useSharedCardWidth.ts'; import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts';
 
 export interface StrangerMediaShieldProps {
   /** The server's answer. `true` renders children directly. */
@@ -48,13 +48,13 @@ export interface StrangerMediaShieldProps {
    * is why the photo is missing is the difference between a feature and a bug.
    */
   dataSaverOn?: boolean;
-  /** 'image' | 'video' — only used for the label. */
-  mediaKind: 'image' | 'video';
+  /** What is under the cover, only used for the words on it. */
+  mediaKind: 'image' | 'video' | 'gif' | 'album';
   messageId: string;
   children: React.ReactNode;
 }
 
-export function StrangerMediaShield({
+const THING = { image: ['Photo', 'photo'], video: ['Video', 'video'], gif: ['GIF', 'GIF'], album: ['Album', 'album'] } as const; export function StrangerMediaShield({
   senderConnected,
   degraded = false,
   dataSaverOn = false,
@@ -62,7 +62,7 @@ export function StrangerMediaShield({
   messageId,
   children,
 }: StrangerMediaShieldProps) {
-  const [revealed, setRevealed] = useState(false); const { palette, styles: s } = useTelegraphTheme(makeStyles);
+  const [revealed, setRevealed] = useState(false); const { palette, styles: s } = useTelegraphTheme(makeStyles); const width = useSharedCardWidth(); const [name, thing] = THING[mediaKind] ?? THING.image; // a kind this build does not know keeps the old word
 
   const withheld = !senderConnected || dataSaverOn;
   if (!withheld || revealed) return <>{children}</>;
@@ -73,10 +73,10 @@ export function StrangerMediaShield({
     !senderConnected ? (degraded ? 'degraded' : 'stranger') : 'data_saver';
 
   return (
-    <View testID={`stranger-media-shield-${messageId}`} style={s.wrap}>
-      <EyeOff size={18} color={palette.mute} />
+    <View testID={`stranger-media-shield-${messageId}`} style={[s.wrap, { width }]}>
+      <EyeOff size={24} strokeWidth={2} color={palette.recvText} />
       <Text style={s.title}>
-        {mediaKind === 'video' ? 'Video hidden' : 'Photo hidden'}
+        {`${name} hidden`}
       </Text>
       <Text testID={`stranger-media-reason-${because}`} style={s.body}>
         {because === 'degraded'
@@ -88,43 +88,23 @@ export function StrangerMediaShield({
       <Pressable
         testID={`stranger-media-reveal-${messageId}`}
         accessibilityRole="button"
-        accessibilityLabel={mediaKind === 'video' ? 'Show video' : 'Show photo'}
+        accessibilityLabel={`Show ${thing}`}
         onPress={() => setRevealed(true)}
         hitSlop={8}
-        style={s.btn}
+        style={({ pressed }) => [s.btn, pressed && pressedLook]}
       >
-        <Text style={s.btnText}>{mediaKind === 'video' ? 'Show video' : 'Show photo'}</Text>
+        <Text style={s.btnText}>{`Show ${thing}`}</Text>
       </Pressable>
     </View>
   );
 }
 
 const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
-  wrap: {
-    width: 260,
-    minHeight: 150,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: p.haze,
-    backgroundColor: p.chipFill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.xs,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.lg,
-  },
-  title: { ...(typography.label as object), color: p.recvText },
-  body: { ...(typography.caption as object), color: p.mute, textAlign: 'center' },
-  btn: {
-    marginTop: space.xs,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: p.haze,
-    backgroundColor: p.surfaceRaised,
-  },
-  btnText: { ...(typography.label as object), color: p.recvText },
+  wrap: { maxWidth: '100%', minHeight: 176, borderRadius: corner.ticket, backgroundColor: p.recvBubble, alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 20, paddingVertical: 18 },
+  title: { ...say.name, color: p.recvText, marginTop: 4 },
+  body: { ...say.body, fontSize: 14, lineHeight: 19, color: p.mute, textAlign: 'center' },
+  btn: { marginTop: 8, minHeight: 44, justifyContent: 'center', paddingHorizontal: 20, borderRadius: 22, backgroundColor: p.main },
+  btnText: { ...say.button, color: p.mainOn },
 });
 
 export default StrangerMediaShield;

@@ -276,13 +276,13 @@ describe('(tabs)/_layout — primary navigation', () => {
     expect(router.push).toHaveBeenCalledWith('/(tabs)/rab');
   });
 
-  it('keeps five narrow-screen labels in bounded slots with full accessibility names and intentional overflow', async () => {
+  it('keeps five narrow-screen labels in bounded slots with full accessibility names, grown only as far as they fit', async () => {
     mockWallFlagOn = true; mockDimensions = { ...mockDimensions, width: 320 };
     await render(<TabLayout />);
     for (const label of ['Pulse', 'Discovery', 'Roam', 'Buddies', 'Passport']) {
       const button = screen.getByLabelText(label);
       expect(StyleSheet.flatten(button.props.style)).toMatchObject({ minHeight: 44, minWidth: 0 });
-      expect(screen.getByText(label).props).toMatchObject({ numberOfLines: 1, ellipsizeMode: 'tail', maxFontSizeMultiplier: 2 });
+      expect(screen.getByText(label).props).toMatchObject({ numberOfLines: 1, ellipsizeMode: 'tail', maxFontSizeMultiplier: 1.23 }); // 55.2 for a name of 44.7
     }
     expect(StyleSheet.flatten(screen.getByText('Discovery').props.style)).toMatchObject({ fontSize: 9, width: '100%', textAlign: 'center' });
     expect(StyleSheet.flatten(screen.getByTestId('floating-tab-pill').props.style).height).toBe(64);
@@ -292,7 +292,7 @@ describe('(tabs)/_layout — primary navigation', () => {
     mockWallFlagOn = true; mockDimensions = { ...mockDimensions, width: 320, fontScale: 2 };
     await render(<><TabLayout /><Clearance /></>);
     const height = StyleSheet.flatten(screen.getByTestId('floating-tab-pill').props.style).height;
-    expect(height).toBe(77);
+    expect(height).toBe(64 + 5); // a line of 13, grown to 1.35 at most
     const clearance = screen.getByTestId('tab-scroll-clearance');
     expect(StyleSheet.flatten(clearance.props.style).paddingBottom).toBe(height + 32);
     expect(StyleSheet.flatten(screen.getByTestId('nav-bar-filler').props.style).height).toBe(height + 32);

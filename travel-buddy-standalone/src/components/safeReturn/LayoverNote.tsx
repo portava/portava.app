@@ -1,7 +1,8 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text } from 'react-native';
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import { Text } from 'react-native';
+import { Plane } from 'lucide-react-native';
 import type { SafeReturnSession } from '../../services/safeReturn.ts';
+import { SafetyButton, safety } from './safetyKit.tsx';
 import { layoverRule, SAFE } from './timerLayover.ts';
 
 const WORDS = {
@@ -18,18 +19,12 @@ export function LayoverNote({ session, disabled, onOpenLayover }: {
   if (rule === 'none') return null;
   return (
     <>
-      <Text style={styles.line} accessibilityLiveRegion="polite">{WORDS[rule]}</Text>
+      <Text style={safety.body} accessibilityLiveRegion="polite">{WORDS[rule]}</Text>
       {rule === 'live' ? (
-        <Pressable accessibilityRole="button" disabled={disabled} style={styles.button} onPress={() => onOpenLayover(`/layover/${encodeURIComponent(session.layover!.id)}`)}>
-          <Text style={styles.buttonText}>Open your layover</Text>
-        </Pressable>
+        <SafetyButton tone="soft" icon={Plane} label="Open your layover" disabled={disabled} style={note.button} onPress={() => onOpenLayover(`/layover/${encodeURIComponent(session.layover!.id)}`)} />
       ) : null}
     </>
   );
 }
 
-const styles = StyleSheet.create({
-  line: { ...t.small, color: color.mute, fontSize: 12, lineHeight: 18 },
-  button: { borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.sm, alignItems: 'center' },
-  buttonText: { ...t.bodyStrong, color: color.ink, fontSize: 13 },
-});
+const note = { button: { backgroundColor: '#E2E3E8' } } as const;

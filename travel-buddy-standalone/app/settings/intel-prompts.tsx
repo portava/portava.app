@@ -10,8 +10,9 @@
  * screen says so rather than pretending the toggles do anything.
  */
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { Info } from 'lucide-react-native';
 import {
+  SettingsNote,
   SettingsScreen,
   SettingsSection,
   SettingsDivider,
@@ -19,7 +20,6 @@ import {
   SettingsRow,
   FieldHint,
 } from '../../src/components/settings/SettingsUI';
-import { PP } from '../../src/theme/passportTokens';
 import { SensingConsentSection } from '../../src/components/intel/SensingConsentSection';
 import { useIntelPrompts } from '../../src/hooks/useIntelPrompts';
 import { VENUE_CATEGORIES, VENUE_LABELS } from '../../src/lib/intel/contracts';
@@ -147,12 +147,10 @@ export default function IntelPromptsSettingsScreen() {
       <SensingConsentSection />
 
       {!captureEnabled ? (
-        <View style={styles.offNote}>
-          <Text style={styles.offNoteText}>
-            Live intel capture is currently turned off, so no prompts appear. These preferences are saved and take
-            effect if it’s enabled.
-          </Text>
-        </View>
+        <SettingsNote icon={Info}>
+          Live intel capture is currently turned off, so no prompts appear. These preferences are saved and take
+          effect if it’s enabled.
+        </SettingsNote>
       ) : null}
 
       <SettingsSection title="Quick pause" subtitle="Silence prompts without changing anything you’ve shared.">
@@ -165,7 +163,7 @@ export default function IntelPromptsSettingsScreen() {
         <SettingsDivider />
         <ToggleRow
           title="Pause all prompts"
-          subtitle="No capture prompts anywhere, until you turn this back off."
+          subtitle="We ask you nowhere, until you turn this back off."
           value={pauseState.pausedAll}
           onValueChange={pauseAll}
         />
@@ -203,22 +201,10 @@ export default function IntelPromptsSettingsScreen() {
         />
       </SettingsSection>
 
-      <Text style={styles.footnote}>
+      <SettingsNote>
         Pausing only stops the app from asking. You can always share a signal yourself from a place, and nothing you’ve
         already shared is affected.
-      </Text>
+      </SettingsNote>
     </SettingsScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  offNote: {
-    padding: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: PP.borderLight,
-    backgroundColor: '#FFFDF7',
-  },
-  offNoteText: { fontSize: 13, lineHeight: 19, color: PP.inkMuted },
-  footnote: { fontSize: 12, lineHeight: 17, color: PP.inkMuted, paddingHorizontal: 4 },
-});

@@ -75,9 +75,9 @@ const stored = (over: Record<string, unknown>) => ({ ok: true, data: {
   totalGoing: 0, counts: { going: 0, maybe: 0, declined: 0, pending: 0 }, myRsvp: null, creator: null, ...over,
 } });
 const UNREAD = { ok: false, data: null, message: 'offline' };
-/** The card's one line for the time; the Going button is the mark alone. */
-const TIME_LINE = /^(✅|🗓) ./u;
-const when = () => screen.getByText(TIME_LINE).props.children.join('');
+/** The card's one line for the time. */
+const TIME_LINE = 'meetup-card-when';
+const when = () => { const shown = screen.getByTestId(TIME_LINE).props.children; return Array.isArray(shown) ? shown.join('') : String(shown); };
 
 async function thread(subtype: 'meetup' | 'meetup_confirmed' | 'meetup_cancelled', body: Record<string, unknown>, served: Record<string, unknown> = {}) {
   mockMessages.push({ id: 'msg', senderId: 'other', threadId: 'thread', createdAt: '2026-01-05T15:00:00Z', msgType: 'system', subtype,
@@ -136,7 +136,7 @@ describe('a confirmed card', () => {
     expect(when()).toMatch(/12$/);
     mockGet.mockResolvedValue(stored({}));
     await act(async () => { await jest.advanceTimersByTimeAsync(30_000); });
-    expect(screen.queryByText(TIME_LINE)).toBeNull();
+    expect(screen.queryByTestId(TIME_LINE)).toBeNull();
   });
 });
 
@@ -160,7 +160,7 @@ describe('an unconfirmed card', () => {
   it('shows no day when the meetup no longer has one', async () => {
     mockGet.mockResolvedValue(live({}));
     await thread('meetup', evening);
-    expect(screen.queryByText(TIME_LINE)).toBeNull();
+    expect(screen.queryByTestId(TIME_LINE)).toBeNull();
   });
 
   it('while the meetup cannot be read, shows what the message says', async () => {
@@ -179,7 +179,8 @@ describe('a cancelled meetup', () => {
     for (const gone of ['Confirmed', 'Meetup', 'Voting in progress', 'Going']) expect(screen.queryByText(gone)).toBeNull();
     // The title is the button a screen reader stops at, so it says it too.
     expect(screen.getByRole('button', { name: 'Cancelled: Dinner' })).toBeTruthy();
-    expect(when()).toMatch(/^🗓 .*10.* (7:00|19:00)/u);
+    expect(when()).toMatch(/10.* (7:00|19:00)/);
+    expect(screen.queryByTestId('icon-CalendarCheck')).toBeNull();
   };
 
   it.each([

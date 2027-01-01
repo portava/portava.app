@@ -30,6 +30,7 @@ import { router, useFocusEffect } from 'expo-router';
 import type { CityEvent } from '../types/models.ts';
 import { pv } from '../theme/pulseTheme.ts';
 import { type as t, dot} from '../theme/tokens.ts'; import { spokenValue } from '../lib/spokenValue.ts';
+import { webState } from '../lib/spokenOnWeb.ts';
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -221,7 +222,7 @@ function CarouselInner({
   const startMs = new Date(ev.startAt).getTime();
   const endsAt = startMs + DEFAULT_DURATION;
   const timeRemaining = formatRemaining(endsAt, now);
-  const accessLabel = `${ev.title} — LIVE, ends in ${timeRemaining}`;
+  const accessLabel = `${ev.title}, live, ends in ${timeRemaining}`;
 
   return (
     <View style={styles.carouselWrap} {...panResponder.panHandlers}>
@@ -257,7 +258,7 @@ function CarouselInner({
       {count > 1 && (
         <View style={styles.dots}>
           {ongoingEvents.map((_, i) => (
-            <Pressable accessibilityState={{ selected: i === activeIndex }}
+            <Pressable accessibilityState={{ selected: i === activeIndex }} {...webState({ selected: i === activeIndex })}
               key={i}
               onPress={() => { switchTo(i); startInterval(); }}
               accessibilityRole="button"
@@ -320,7 +321,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 1.5,
     color: pv.coral,
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
   },
   eventTitle: {
     fontSize: 13,

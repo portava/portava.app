@@ -33,9 +33,9 @@ describe('the trip\'s clock', () => {
     assert.equal(tripMoment('2026-09-28T14:30:00Z', 'Asia/Tokyo', '2026-09-29'), 'Mon 28 Sep, 11:30 PM');
   });
   it('a span names one day, or both when it runs into another one', () => {
-    assert.equal(tripSpan('2026-09-28T13:00:00Z', '2026-09-28T14:30:00Z', 'Asia/Tokyo', NOW), '10:00 PM–11:30 PM');
-    assert.equal(tripSpan('2026-09-29T01:00:00Z', '2026-09-29T03:00:00Z', 'Asia/Tokyo', NOW), 'Tue 29 Sep, 10:00 AM–12:00 PM');
-    assert.equal(tripSpan('2026-09-28T13:00:00Z', '2026-09-28T16:00:00Z', 'Asia/Tokyo', NOW), 'Mon 28 Sep, 10:00 PM – Tue 29 Sep, 1:00 AM');
+    assert.equal(tripSpan('2026-09-28T13:00:00Z', '2026-09-28T14:30:00Z', 'Asia/Tokyo', NOW), '10:00 PM to 11:30 PM');
+    assert.equal(tripSpan('2026-09-29T01:00:00Z', '2026-09-29T03:00:00Z', 'Asia/Tokyo', NOW), 'Tue 29 Sep, 10:00 AM to 12:00 PM');
+    assert.equal(tripSpan('2026-09-28T13:00:00Z', '2026-09-28T16:00:00Z', 'Asia/Tokyo', NOW), 'Mon 28 Sep, 10:00 PM to Tue 29 Sep, 1:00 AM');
   });
   it('an unknown zone falls back to the phone\'s clock instead of throwing', () => {
     assert.match(tripMoment('2026-09-28T14:30:00Z', 'Mars/Olympus', NOW), /\d?\d:\d\d.[AP]M$/);

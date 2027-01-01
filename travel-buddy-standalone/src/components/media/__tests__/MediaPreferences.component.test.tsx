@@ -194,7 +194,7 @@ it('keeps the next Watch window reachable when the only video has been hidden', 
   await press('only');
   await option('Hide');
   await respond(writes[0]!, saved);
-  expect(screen.queryByText('Nothing here yet')).toBeNull();
+  expect(screen.queryByRole('header', { name: 'Nothing here yet' })).toBeNull();
   await option('Show more videos');
   expect(reads[1]!.url.searchParams.get('cursor')).toBe('watch-two');
   expect(reads[1]!.url.searchParams.get('sessionId')).toBe(reads[0]!.url.searchParams.get('sessionId'));
@@ -212,7 +212,7 @@ it('continues a session-filtered Gem page without replaying the same cursor or r
   await press('only');
   await option('Hide');
   await respond(writes[0]!, sessionOnly);
-  expect(screen.queryByText('No gems here yet')).toBeNull();
+  expect(screen.queryByRole('header', { name: 'No gems here yet' })).toBeNull();
   await option('Show more Gems');
   expect(reads[1]!.url.searchParams.get('cursor')).toBe('gems-two');
   await page(1, ['only', 'next']);
@@ -231,7 +231,7 @@ it.each(['post_hides', 'blocks', 'user_mutes', 'post_destination_references', 'p
     await page(2, ['candidate'], null, gate === 'wrong-session' ? { sessionId: 'stale' } : { failedSources: [gate] });
     expect(screen.queryByTestId('candidate')).toBeNull();
     expect(screen.queryByTestId('prior')).toBeNull();
-    expect(screen.getByText('Something went wrong')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Something went wrong' })).toBeTruthy();
     await fireEvent.press(screen.getByText('Following'));
     expect(screen.queryByTestId('retained')).toBeNull();
     expect(reads).toHaveLength(4);
@@ -311,8 +311,8 @@ it('never sends a Gems read with a replacement account token', async () => {
 it('does not present a failed Gem block check as an empty page', async () => {
   await render(app('gems'));
   await page(0, [], null, { failedSources: ['blocks'] });
-  expect(screen.queryByText('No gems here yet')).toBeNull();
-  expect(screen.getByText("Couldn't load gems")).toBeTruthy();
+  expect(screen.queryByRole('header', { name: 'No gems here yet' })).toBeNull();
+  expect(screen.getByRole('header', { name: "Couldn't load gems" })).toBeTruthy();
   await option('Retry');
   await page(1, ['checked']);
   expect(screen.getByTestId('checked')).toBeTruthy();
@@ -361,7 +361,7 @@ it('returns a retry to the visible tab if a background Watch page loses access',
   await page(2, ['following']);
   await respond(reads[1]!, {}, 403);
   expect(screen.queryByTestId('following')).toBeNull();
-  expect(screen.queryByText('No videos yet')).toBeNull();
+  expect(screen.queryByRole('header', { name: 'No videos yet' })).toBeNull();
   await option('Retry');
   expect(reads[3]!.url.searchParams.get('feedType')).toBe('following');
   expect(reads[3]!.url.searchParams.has('cursor')).toBe(false);

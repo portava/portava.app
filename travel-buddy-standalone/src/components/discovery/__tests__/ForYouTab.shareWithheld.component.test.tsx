@@ -35,7 +35,7 @@ const mockShared: { item?: any } = {};
 // NOTE: the sheet is represented by the item it was given to send.
 jest.mock('../../DiscoveryShareSheet', () => ({ DiscoveryShareSheet: ({ item }: any) => { if (item) mockShared.item = item; return null; } }));
 // NOTE: intentional stubs — none of these take part in sharing.
-jest.mock('../PlaceCard', () => ({ __esModule: true, default: () => { const { View } = require('react-native'); return <View testID="place-card" />; } }));
+jest.mock('../PlaceCard', () => ({ __esModule: true, default: ({ share }: { share?: React.ReactNode }) => { const { View } = require('react-native'); return <View testID="place-card">{share}</View>; } }));
 // NOTE: not under test.
 jest.mock('../PlaceDetailSheet', () => ({ PlaceDetailSheet: Null }));
 // NOTE: not under test.

@@ -38,8 +38,8 @@
  * A failed layers read draws nothing and hides nothing.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { space, radius, type as t } from '../../../theme/tokens.ts';
+import { StyleSheet, Text, View } from 'react-native';
+import { makeStripLook, say } from '../ui/look.ts'; import { StripChip } from '../ui/StripChip.tsx';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
 import { TypedMessageRenderer, rendersTypedKind } from '../kinds/TypedMessageRenderer.tsx';
 import { acknowledgeAnnouncement, respondToAction } from '../coordination/coordinationApi.ts'; import { parseKindEnvelope, type RunningShare } from '../kinds/kindsApi.ts'; import { askToEndShare } from '../kinds/otherShares.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts'; import { senderLine } from '../../../lib/identityLine.ts';
@@ -202,15 +202,10 @@ export function SemanticLayersStrip({
             onAcknowledge={item.openReason === 'acknowledgement_pending' ? () => void acknowledge(item.messageId) : undefined}
           />
           {item.openReason === 'action_unanswered' && !mine ? (
-            <Pressable
-              testID={`telegraph-layer-decline-${item.messageId}`}
-              accessibilityRole="button"
-              accessibilityLabel="Decline"
-              onPress={() => void answer(item.messageId, 'DECLINED')}
-              style={styles.chip}
-            >
-              <Text style={styles.chipText}>Decline</Text>
-            </Pressable>
+            <View style={styles.chips}>
+              <StripChip raised testID={`telegraph-layer-decline-${item.messageId}`} accessibilityLabel="Decline" label="Decline"
+                onPress={() => void answer(item.messageId, 'DECLINED')} />
+            </View>
           ) : null}
           {endIt}
         </View>
@@ -221,15 +216,11 @@ export function SemanticLayersStrip({
       <View key={item.messageId} style={styles.row} testID={`telegraph-layer-item-${item.messageId}`}>
         {sender}
         <Text style={styles.word}>{word ?? item.kind}</Text>
-        <Text style={styles.title} numberOfLines={1}>{item.title ?? ''}</Text>
+        <Text style={styles.title} numberOfLines={2}>{item.title ?? ''}</Text>
         {item.kind === 'ACTION_PROPOSAL' && item.openReason === 'action_unanswered' && !mine ? (
           <View style={styles.chips}>
-            <Pressable testID={`telegraph-layer-confirm-${item.messageId}`} accessibilityRole="button" accessibilityLabel="Confirm" onPress={() => void answer(item.messageId, 'CONFIRMED')} style={styles.chip}>
-              <Text style={styles.chipText}>Confirm</Text>
-            </Pressable>
-            <Pressable testID={`telegraph-layer-decline-${item.messageId}`} accessibilityRole="button" accessibilityLabel="Decline" onPress={() => void answer(item.messageId, 'DECLINED')} style={styles.chip}>
-              <Text style={styles.chipText}>Decline</Text>
-            </Pressable>
+            <StripChip on testID={`telegraph-layer-confirm-${item.messageId}`} accessibilityLabel="Confirm" label="Confirm" onPress={() => void answer(item.messageId, 'CONFIRMED')} />
+            <StripChip raised testID={`telegraph-layer-decline-${item.messageId}`} accessibilityLabel="Decline" label="Decline" onPress={() => void answer(item.messageId, 'DECLINED')} />
           </View>
         ) : null}
         {endIt}
@@ -240,14 +231,14 @@ export function SemanticLayersStrip({
   return (
     <View style={styles.wrap} testID="telegraph-semantic-layers">
       {now.length > 0 ? (
-        <View testID="telegraph-layer-now">
-          <Text style={styles.label}>NOW</Text>
+        <View testID="telegraph-layer-now" style={styles.layer}>
+          <Text style={styles.label}>Now</Text>
           {now.map(draw)}
         </View>
       ) : null}
       {plan.length > 0 ? (
-        <View testID="telegraph-layer-plan">
-          <Text style={styles.label}>OPEN</Text>
+        <View testID="telegraph-layer-plan" style={styles.layer}>
+          <Text style={styles.label}>Open</Text>
           {plan.map(draw)}
         </View>
       ) : null}
@@ -269,23 +260,15 @@ function ownShare(item: LayerItemView, m: LayerMessage | undefined, mine: boolea
 
 function makeStyles(p: TelegraphPalette) {
   return StyleSheet.create({
-    wrap: {
-      backgroundColor: p.surfaceRaised,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: p.hairline,
-      paddingHorizontal: space.lg,
-      paddingVertical: space.sm,
-      gap: 6,
-    },
-    label: { ...t.small, color: p.mute, letterSpacing: 0.6, fontWeight: '700' },
-    row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
-    word: { ...t.small, color: p.operational, fontWeight: '700' },
-    sender: { ...t.small, color: p.recvText, fontWeight: '700' },
-    title: { ...t.small, color: p.recvText, flexShrink: 1 },
-    chips: { flexDirection: 'row', gap: 6 },
-    chip: { paddingHorizontal: space.md, paddingVertical: 5, borderRadius: radius.pill, backgroundColor: p.chipFill, alignSelf: 'flex-start' },
-    chipText: { ...t.small, color: p.recvText },
-    error: { ...t.small, color: p.mute },
+    wrap: { ...makeStripLook(p).panel, paddingVertical: 13, gap: 12 },
+    layer: { gap: 10 },
+    label: { ...say.label, fontWeight: '800', color: p.recvText },
+    row: { gap: 2 },
+    word: { ...say.small, fontWeight: '700', color: p.operational },
+    sender: { ...say.small, color: p.mute },
+    title: { ...say.label, fontWeight: '700', color: p.recvText },
+    chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
+    error: { ...say.small, color: p.danger },
   });
 }
 
@@ -293,14 +276,8 @@ export default SemanticLayersStrip;
 
 function EndIt({ share, styles, ended }: { share: RunningShare; styles: ReturnType<typeof makeStyles>; ended: () => void }) {
   return (
-    <Pressable
-      testID={`telegraph-layer-end-${share.id}`}
-      accessibilityRole="button"
-      accessibilityLabel="End it"
-      onPress={() => askToEndShare(share, ended)}
-      style={styles.chip}
-    >
-      <Text style={styles.chipText}>End it</Text>
-    </Pressable>
+    <View style={styles.chips}>
+      <StripChip raised testID={`telegraph-layer-end-${share.id}`} accessibilityLabel="End it" label="End it" onPress={() => askToEndShare(share, ended)} />
+    </View>
   );
 }

@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { MapPin } from 'lucide-react-native';
+import { brand, corner, voice } from '../../theme/brand.ts';
 import { useSession } from '../../context/SessionContext.tsx';
 import { readMeetingCard, forgetMeetingCard, type MeetingCard } from '../../services/rabMeetingCard.ts';
 import { dayTime } from '../../lib/dateTime/dayTime.ts';
@@ -33,13 +35,16 @@ function SavedCard({ user, booking }: { user: string; booking?: string }) {
   if (!card || Date.now() >= card.expiresAt) return null;
   const when = new Date(card.startsAt).toLocaleString(undefined, { timeZone: card.zone, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   return (
-    <View accessibilityLabel="Saved offline meeting card" style={{ padding: 16, gap: 6 }}>
-      <Text>Saved meeting details</Text>
-      <Text>{card.place}</Text>
-      <Text>
+    <View accessibilityLabel="Saved offline meeting card" style={s.card}>
+      <Text style={s.quiet}>Saved meeting details</Text>
+      <View style={s.place}>
+        <MapPin size={24} strokeWidth={2.3} color={brand.ink} />
+        <Text style={s.name}>{card.place}</Text>
+      </View>
+      <Text style={s.when}>
         {when} ({zoneWords(card.zone)})
       </Text>
-      <Text>Last checked {dayTime(card.checkedAt)}. Reconnect to verify changes.</Text>
+      <Text style={[s.quiet, s.checked]}>Last checked {dayTime(card.checkedAt)}. Reconnect to verify changes.</Text>
       <SmallButton
         label="Remove saved card"
         onPress={() => {
@@ -51,3 +56,13 @@ function SavedCard({ user, booking }: { user: string; booking?: string }) {
     </View>
   );
 }
+
+// It is drawn over a photograph and on white pages, so it brings its own ground.
+const s = StyleSheet.create({
+  card: { padding: 20, gap: 6, borderRadius: corner.ticket, backgroundColor: brand.tint },
+  place: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  name: { ...voice.section, color: brand.ink, flex: 1 },
+  when: { fontSize: 17, lineHeight: 23, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  quiet: { fontSize: 14, lineHeight: 20, letterSpacing: -0.15, color: brand.secondary },
+  checked: { marginBottom: 8 },
+});

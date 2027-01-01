@@ -14,7 +14,8 @@ import React, { useCallback, useState } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet, Pressable } from 'react-native';
 import { LifeBuoy, CloudOff } from 'lucide-react-native';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { brand, voice } from '../../../theme/brand.ts';
+import { tripCard } from '../shared/tripLook.tsx';
 import { EmergencyHelpSheet } from '../../../components/safeReturn/EmergencyHelpSheet.tsx';
 import { endSafeReturnCheck } from '../../../components/safeReturn/useSafeReturnSetup.ts'; // iOS loses its form beside another sheet
 import { closeThenRun } from '../../../lib/deferredNavigate.ts';
@@ -46,7 +47,7 @@ export function TripRescueEntry({ tripId, attentionMode, onOpenChat, onStartSafe
   if (!attentionMode || attentionMode === 'NORMAL') return null;
 
   const button = (label: string, onPress: () => void, testID: string, main = false) => (
-    <Pressable onPress={onPress} style={[s.button, main && s.buttonMain]} testID={testID} accessibilityRole="button">
+    <Pressable onPress={onPress} style={({ pressed }) => [s.button, main && s.buttonMain, pressed && s.pressed]} testID={testID} accessibilityRole="button">
       <Text style={[s.buttonText, main && s.buttonMainText]}>{label}</Text>
     </Pressable>
   );
@@ -55,9 +56,9 @@ export function TripRescueEntry({ tripId, attentionMode, onOpenChat, onStartSafe
   return (
     <View style={[s.wrap, s.wrapAlarm]} testID="trip-rescue-entry">
       <View style={s.row}>
-        <LifeBuoy size={16} color={color.signal} />
+        <LifeBuoy size={26} strokeWidth={2.2} color={brand.strong} />
         <View style={{ flex: 1 }}>
-          <Text style={[s.title, { color: color.signalStrong }]}>Need help right now?</Text>
+          <Text accessibilityRole="header" style={s.title}>Need help right now?</Text>
           <Text style={s.detail}>Choose what happened and see what to do next.</Text>
         </View>
       </View>
@@ -69,18 +70,18 @@ export function TripRescueEntry({ tripId, attentionMode, onOpenChat, onStartSafe
       {result === null ? (
         <View style={s.buttons}>
           {RESCUE_PROBLEMS.map((p) => (
-            <Pressable key={p} onPress={() => void ask(p)} style={s.button} testID={`trip-rescue-problem-${p}`} accessibilityRole="button">
+            <Pressable key={p} onPress={() => void ask(p)} style={({ pressed }) => [s.button, pressed && s.pressed]} testID={`trip-rescue-problem-${p}`} accessibilityRole="button">
               <Text style={s.buttonText}>{PROBLEM_LABEL[p]}</Text>
             </Pressable>
           ))}
         </View>
       ) : result === 'pending' ? (
-        <ActivityIndicator size="small" color={color.signal} style={{ margin: space.md }} />
+        <ActivityIndicator size="small" color={brand.ink} style={s.waiting} />
       ) : result.state === 'off' ? (
         <Text style={[s.detail, s.pad]} testID="trip-rescue-off">Advice for this is not available here. Use the emergency numbers if you are not safe.</Text>
       ) : result.state === 'unavailable' ? (
         <View style={[s.row]} testID="trip-rescue-unavailable">
-          <CloudOff size={14} color={color.mute} />
+          <CloudOff size={22} strokeWidth={2.2} color={brand.ink} />
           <Text style={s.detail}>We could not load the advice. If you are not safe, call the local emergency number. {errorCopy(result.detail, '')}</Text>
         </View>
       ) : (
@@ -95,7 +96,7 @@ export function TripRescueEntry({ tripId, attentionMode, onOpenChat, onStartSafe
           {result.response.plan.escalation.map((e, i) => (
             <Text key={`${e.to}-${i}`} style={s.step}>{escalationLine(e)}</Text>
           ))}
-          <Text style={[s.detail, result.response.declared.ok ? { color: color.success } : { color: color.warn }]} testID="trip-rescue-declared">
+          <Text style={[s.detail, !result.response.declared.ok && s.notNoted]} testID="trip-rescue-declared">
             {declaredLine(result.response)}
           </Text>
         </View>
@@ -113,19 +114,22 @@ export function TripRescueEntry({ tripId, attentionMode, onOpenChat, onStartSafe
 }
 
 const s = StyleSheet.create({
-  wrap: { marginHorizontal: space.lg, marginTop: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, ...shadow.card, overflow: 'hidden' },
-  wrapAlarm: { borderColor: color.signal },
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md },
-  title: { ...t.small, fontWeight: '600', color: color.ink },
-  detail: { ...t.stamp, color: color.mute, marginTop: 2, flexShrink: 1 },
-  pad: { paddingHorizontal: space.lg, paddingBottom: space.md },
-  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.md },
-  button: { paddingHorizontal: space.md, minHeight: 36, justifyContent: 'center', borderRadius: radius.pill, borderWidth: 1, borderColor: color.signal },
-  buttonMain: { backgroundColor: color.signalStrong, borderColor: color.signalStrong },
-  buttonMainText: { color: color.onInk, fontWeight: '600' },
-  buttonText: { ...t.small, color: color.ink },
-  plan: { paddingHorizontal: space.lg, paddingBottom: space.md, gap: space.xs },
-  planTitle: { ...t.small, fontWeight: '600', color: color.ink },
-  step: { ...t.small, color: color.ink },
-  who: { ...t.stamp, color: color.mute, marginLeft: space.lg },
+  wrap: { ...tripCard.wrap, marginTop: 14, paddingVertical: 14 },
+  wrapAlarm: tripCard.wrapAlarm,
+  row: tripCard.row,
+  title: { ...voice.card, color: brand.ink },
+  detail: { ...tripCard.body, marginTop: 3, flexShrink: 1 },
+  notNoted: { color: brand.strong },
+  pad: tripCard.pad,
+  buttons: { ...tripCard.buttons, marginTop: 0, paddingHorizontal: 20, paddingVertical: 6 },
+  button: { maxWidth: '100%', ...tripCard.button, minHeight: 48, borderRadius: 24 },
+  buttonMain: { backgroundColor: brand.ink },
+  buttonMainText: { color: brand.paper },
+  buttonText: tripCard.buttonText,
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
+  waiting: { alignSelf: 'flex-start', marginHorizontal: 20, marginVertical: 14 },
+  plan: { paddingHorizontal: 20, paddingVertical: 10, gap: 12 },
+  planTitle: { ...voice.card, color: brand.ink },
+  step: tripCard.title,
+  who: { ...tripCard.body, marginTop: 2 },
 });

@@ -12,7 +12,7 @@ import type { MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Bookmark, BookmarkCheck, Share2 } from 'lucide-react-native';
-import { color, space, type as t } from '../../../theme/tokens.ts';
+import { brand } from '../../../theme/brand.ts';
 import { StampButton } from '../../../components/stamps/StampButton.tsx';
 import { useMemoryLike } from '../../../hooks/useMemoryLike.ts';
 import { saveMemory, unsaveMemory } from '../../../services/memorySocial.ts';
@@ -49,33 +49,34 @@ export function MemorySocialBar({ memory, isOwner, access }: { memory: Memory; i
         entityType="memory"
         entityId={memory.id}
         controlledStamp={like}
-        iconSize={20}
+        iconSize={26}
+        style={[s.round, s.stamp]}
       />
       {!isOwner ? (
         <Pressable
           testID="memory-save-toggle"
           onPress={toggleSave}
           disabled={saving}
-          style={s.action}
+          style={({ pressed }) => [s.round, saved && s.on, pressed && s.pressed]}
           accessibilityRole="button"
-          accessibilityState={{ selected: saved, busy: saving }}
+          accessibilityState={{ selected: saved, busy: saving }} aria-pressed={saved}
           accessibilityLabel={saved ? 'Remove from saved memories' : 'Save this memory'}
           hitSlop={6}
         >
-          {saving ? <ActivityIndicator size="small" color={color.signal} />
-            : saved ? <BookmarkCheck size={20} color={color.signal} /> : <Bookmark size={20} color={color.ink} />}
-          <Text style={s.label}>{saved ? 'Saved' : 'Save'}</Text>
+          {saving ? <ActivityIndicator size="small" color={saved ? brand.paper : brand.ink} />
+            : saved ? <BookmarkCheck size={20} color={brand.paper} strokeWidth={2.3} /> : <Bookmark size={20} color={brand.ink} strokeWidth={2.3} />}
+          <Text style={[s.label, saved && s.labelOn]}>{saved ? 'Saved' : 'Save'}</Text>
         </Pressable>
       ) : null}
       <Pressable
         testID="memory-share-open"
         onPress={() => access.isCurrent() && setShareOpen(true)}
-        style={s.action}
+        style={({ pressed }) => [s.round, pressed && s.pressed]}
         accessibilityRole="button"
         accessibilityLabel="Share this memory"
         hitSlop={6}
       >
-        <Share2 size={20} color={color.ink} />
+        <Share2 size={20} color={brand.ink} strokeWidth={2.3} />
         <Text style={s.label}>Share</Text>
       </Pressable>
       {shareOpen && <MemoryShareSheet memoryId={memory.id} access={access} onClose={() => setShareOpen(false)} />}
@@ -84,7 +85,14 @@ export function MemorySocialBar({ memory, isOwner, access }: { memory: Memory; i
 }
 
 const s = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.lg, marginTop: space.sm },
-  action: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  label: { ...(t.small as object), color: color.ink, fontWeight: '600' },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 9 },
+  round: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    minHeight: 52, borderRadius: 26, paddingHorizontal: 20, backgroundColor: brand.soft,
+  },
+  stamp: { paddingHorizontal: 16 },
+  on: { backgroundColor: brand.ink },
+  label: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
+  labelOn: { color: brand.paper },
+  pressed: { opacity: 0.86, transform: [{ scale: 0.975 }] },
 });

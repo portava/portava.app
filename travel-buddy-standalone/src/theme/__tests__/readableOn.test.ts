@@ -8,7 +8,7 @@ const CATEGORIES = ['food', 'nightlife', 'activities', 'events', 'beaches', 'tra
 
 it('measures contrast as WCAG does', () => {
   assert.equal(contrastOf('#000', '#ffffff'), 21);
-  assert.equal(contrastOf(color.paper, color.haze)?.toFixed(2), '1.19');
+  assert.equal(contrastOf(color.paper, color.haze)?.toFixed(2), '1.21');
   assert.equal(contrastOf('rgba(0,0,0,0)', color.paper), 1);
   assert.equal(contrastOf('tomato', '#fff'), null);
 });

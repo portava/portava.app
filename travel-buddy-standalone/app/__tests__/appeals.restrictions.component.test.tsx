@@ -152,10 +152,16 @@ describe('Appeals screen — the person\'s Trust restrictions (OD-TRUST-4)', () 
   });
 
   it('R2 a failed load says so, and is never shown as "no restrictions"', async () => {
+    const usual = restrictionsReply;
     restrictionsReply = { status: 503, body: { error: 'degraded_unavailable', message: 'try again' } };
     const ui = await render(<AppealsScreen />);
     await waitFor(() => expect(ui.getByText("We couldn't load your restrictions right now. Please try again shortly.")).toBeTruthy());
     expect(ui.queryByText('Appeal this restriction')).toBeNull();
+    // A restriction that is not on the screen cannot be appealed, so the page can ask for them again.
+    restrictionsReply = usual;
+    await act(async () => { await fireEvent.press(ui.getByLabelText('Retry your restrictions')); });
+    await waitFor(() => expect(ui.getAllByText('Appeal this restriction').length).toBe(2));
+    expect(ui.queryByText("We couldn't load your restrictions right now. Please try again shortly.")).toBeNull();
   });
 
   it('R3 "Appeal this restriction" files an appeal targeting that restriction', async () => {
@@ -226,7 +232,7 @@ describe('Appeals screen — the person\'s Trust restrictions (OD-TRUST-4)', () 
     const why = ui.getByPlaceholderText(/^Explain why you believe/), link = ui.getByPlaceholderText('https://…');
     await act(async () => { await fireEvent.changeText(why, 'This restriction was applied in error.'); await fireEvent.changeText(link, 'example.com/album'); });
     await act(async () => { await fireEvent.press(ui.getByText('Submit Appeal')); });
-    await waitFor(() => expect(alertSpy).toHaveBeenCalledWith('Error', words));
+    await waitFor(() => expect(alertSpy).toHaveBeenCalledWith('There was a problem', words));
     expect(posted[0]).toMatchObject({ evidenceUrl: 'example.com/album' });
     expect(alertSpy).not.toHaveBeenCalledWith('Appeal submitted', expect.anything());
     expect(ui.getByPlaceholderText('https://…').props.value).toBe('example.com/album');

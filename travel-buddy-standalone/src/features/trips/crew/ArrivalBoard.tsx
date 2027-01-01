@@ -11,8 +11,10 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import { Avatar } from '../../../components/ui/Avatar.tsx';
-import { Clock, CalendarClock } from 'lucide-react-native';
-import { color, space, radius, type as t, dot} from '../../../theme/tokens.ts';
+import { CalendarClock } from 'lucide-react-native';
+import { color, dot } from '../../../theme/tokens.ts';
+import { brand, voice } from '../../../theme/brand.ts';
+import { tripCard } from '../shared/tripLook.tsx';
 import { showClock } from '../../../lib/meetupTime.ts'; import { primaryIdentityText } from '../../../lib/displayIdentity.ts';
 import { fetchArrivalBoard } from '../../../services/tripIntel.ts';
 import { UserIdentityLink } from '../../../components/interaction/UserIdentityLink.tsx';
@@ -91,7 +93,7 @@ function StatusDot() {
 
 function MemberAvatar({ member }: { member: CrewMemberCard }) {
   return (
-    <Avatar uri={member.avatarUrl} name={primaryIdentityText(member, '')} size={28} />
+    <Avatar uri={member.avatarUrl} name={primaryIdentityText(member, '')} size={44} />
   );
 }
 
@@ -110,36 +112,37 @@ function ArrivalRow({ row, member }: { row: ArrivalRow; member?: CrewMemberCard 
           <UserIdentityLink groupIdentityText
             userId={member.userId}
             handle={member.handle ?? null}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flex: 1 }}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 14, flex: 1 }}
           >
             <MemberAvatar member={member} />
             <View style={s.rowBody}>
-              <Text style={s.memberName} numberOfLines={1}>{memberLabel}</Text>
-              <View style={s.timeRow}>
-                <Clock size={11} color={color.mute} />
-                <Text style={s.timeText}>{timeLabel}</Text>
-              </View>
+              <Text style={s.memberName} numberOfLines={2}>{memberLabel}</Text>
+              <Text style={s.timeText}>{timeLabel}</Text>
             </View>
           </UserIdentityLink>
         ) : (
           <UserIdentityLink groupIdentityText
             userId={row.userId}
             handle={row.handle ?? null}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flex: 1 }}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 14, flex: 1 }}
           >
             <StatusDot />
             <View style={s.rowBody}>
-              <Text style={s.memberName} numberOfLines={1}>{memberLabel}</Text>
-              <View style={s.timeRow}>
-                <Clock size={11} color={color.mute} />
-                <Text style={s.timeText}>{timeLabel}</Text>
-              </View>
+              <Text style={s.memberName} numberOfLines={2}>{memberLabel}</Text>
+              <Text style={s.timeText}>{timeLabel}</Text>
             </View>
           </UserIdentityLink>
         )}
       </View>
     </View>
   );
+}
+
+/** The board only sends the moment, not the zone of the airport, so an hour that was worked out here says whose clock it is on. */
+function WhoseClock({ rows }: { rows: ArrivalRow[] }) {
+  'use no memo';
+  const hours = rows.some((r) => r.arrival && isInstant(r.arrival.time) && / at \d/.test(humaniseArrival(r.arrival.time)));
+  return hours ? <Text style={s.clockNote}>Hours are on your phone&apos;s clock.</Text> : null;
 }
 
 // ── Main component ────────────────────────────────────────────────────────────
@@ -169,7 +172,7 @@ export function ArrivalBoard({ tripId, members }: Props) {
   if (board === undefined) {
     return (
       <View style={s.loadingWrap}>
-        <ActivityIndicator size="small" color={color.mute} />
+        <ActivityIndicator size="small" color={brand.ink} />
       </View>
     );
   }
@@ -182,7 +185,7 @@ export function ArrivalBoard({ tripId, members }: Props) {
     if (!board.note) return null;
     return (
       <View style={s.noteWrap} testID="arrival-board-note">
-        <CalendarClock size={14} color={color.mute} />
+        <CalendarClock size={24} strokeWidth={2.1} color={brand.ink} />
         <Text style={s.noteText}>{board.note}</Text>
       </View>
     );
@@ -190,13 +193,11 @@ export function ArrivalBoard({ tripId, members }: Props) {
 
   return (
     <View style={s.card} testID="arrival-board">
-      <View style={s.header}>
-        <CalendarClock size={14} color={color.ink} />
-        <Text style={s.headerText}>Arrivals</Text>
-      </View>
+      <Text accessibilityRole="header" style={s.headerText}>Arrivals</Text>
       {rowsWithArrival.map((row) => (
         <ArrivalRow key={row.userId} row={row} member={memberMap.get(row.userId)} />
       ))}
+      <WhoseClock rows={rowsWithArrival} />
     </View>
   );
 }
@@ -204,77 +205,16 @@ export function ArrivalBoard({ tripId, members }: Props) {
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  loadingWrap: {
-    paddingVertical: space.sm,
-    alignItems: 'center',
-  },
-  card: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-    gap: 0,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    marginBottom: space.md,
-  },
-  headerText: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 14,
-  },
-  row: {
-    paddingVertical: 9,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: color.haze,
-  },
-  rowLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  statusDot: {
-    width: dot.s8,
-    height: dot.s8,
-    borderRadius: dot.s8 / 2,
-  },
-  rowBody: {
-    flex: 1,
-    gap: 2,
-  },
-  memberName: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 13,
-  },
-  timeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
-  timeText: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 11,
-  },
-  noteWrap: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.sm,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-  },
-  noteText: {
-    ...t.small,
-    color: color.mute,
-    flex: 1,
-    lineHeight: 18,
-  },
+  loadingWrap: { paddingVertical: 10, alignItems: 'flex-start' },
+  card: { ...tripCard.wrap, marginHorizontal: 0, paddingVertical: 20, paddingHorizontal: 20, paddingBottom: 14 },
+  headerText: { ...voice.section, color: brand.ink, marginBottom: 6 },
+  row: { paddingVertical: 8 },
+  rowLeft: { flexDirection: 'row', alignItems: 'center' },
+  statusDot: { width: dot.s8, height: dot.s8, borderRadius: dot.s8 / 2 },
+  rowBody: { flex: 1 },
+  memberName: tripCard.title,
+  timeText: { ...tripCard.detail, marginTop: 1 },
+  clockNote: { ...tripCard.detail, marginTop: 4, marginBottom: 6 },
+  noteWrap: { ...tripCard.wrap, ...tripCard.row, marginHorizontal: 0, paddingVertical: 18 },
+  noteText: { ...tripCard.body, flex: 1 },
 });

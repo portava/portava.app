@@ -48,6 +48,15 @@ test('a session that is not active polls NOTHING', () => {
   assert.equal(cancelled.intervalMs, null);
 });
 
+test('on the way back the page goes on reading, as often as before; only an ended layover stops', () => {
+  const rungs = ['NORMAL', 'RETURN_SOON', 'RETURN_NOW', 'CONNECTION_AT_RISK', null] as const;
+  for (const returnState of rungs) {
+    assert.deepEqual(layoverSensingCadence({ sessionStatus: 'returning', returnState }), layoverSensingCadence({ sessionStatus: 'active', returnState }), String(returnState));
+    assert.notEqual(layoverSensingCadence({ sessionStatus: 'returning', returnState }).intervalMs, null);
+    for (const sessionStatus of ['completed', 'cancelled', 'expired', 'something_new', null, undefined]) assert.equal(layoverSensingCadence({ sessionStatus, returnState }).cadence, 'idle', String(sessionStatus));
+  }
+});
+
 test('NORMAL keeps the 60 s this screen has always used', () => {
   const c = layoverSensingCadence({ sessionStatus: 'active', returnState: 'NORMAL' });
   assert.equal(c.cadence, 'low');

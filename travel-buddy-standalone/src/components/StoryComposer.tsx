@@ -18,14 +18,17 @@ import { uploadMedia } from '../services/media.ts';
 import { SharedVideoPlayer } from './ui/SharedVideoPlayer.tsx';
 import React, { useState, useRef, useEffect } from 'react';
 import {
-  View, Text, Pressable, StyleSheet, TextInput,
+  View, Text, Pressable, StyleSheet, useWindowDimensions,
   Image, Alert, ActivityIndicator, ScrollView,
 } from 'react-native'; import { Modal } from './ui/Modal.tsx';
-import { X, ChevronDown, Lock, Users, Globe, Heart, UserCheck } from 'lucide-react-native';
+import { X, Check, ChevronDown, Clock, Lock, Users, Globe, Heart, UserCheck } from 'lucide-react-native';
 import { useMediaComposer } from '../hooks/useMediaComposer.ts';
 import { MediaPickerButton } from './ui/MediaPickerButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { color, space, radius, type as t, avatar, icon, aspect, dot} from '../theme/tokens.ts';
+import { radius, avatar, aspect, layout } from '../theme/tokens.ts';
+import { brand, corner, voice } from '../theme/brand.ts';
+import { TiltHeading } from './ui/TiltHeading.tsx';
+import { choice, DANGER, DANGER_GROUND, FieldInput, sheet, SheetHead, SwitchMark } from './ui/formKit.tsx';
 import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
 import type { StoryVisibility } from '../services/stories.ts';
 import { listMyTrips, type TripRow } from '../services/trips.ts';
@@ -37,7 +40,7 @@ import {
   retentionUnavailableLine,
   type StoryRetentionResult,
 } from '../services/storyRetentionPolicy.ts';
-import { SmallButton } from './ui/SmallButton.tsx';
+import { SmallButton } from './ui/SmallButton.tsx'; import { webState } from '../lib/spokenOnWeb.ts';
 
 interface Props {
   visible: boolean;
@@ -102,7 +105,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
     }
   }, [access]);
   useEffect(() => { void readProgress(); }, [readProgress]);
-  const insets = useSafeAreaInsets();
+  const insets = useSafeAreaInsets(); const viewport = useWindowDimensions();
   const [mediaUri, setMediaUri] = useState<string | null>(null);
   const [mediaType, setMediaType] = useState<string>('image/jpeg');
   const [caption, setCaption] = useState('');
@@ -426,6 +429,9 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
     }
   }
 
+  const idle = !mediaUri || !retentionKnown; // nothing to share yet
+  // The whole story is seen, and the caption below it before anybody scrolls: 480 is what the rest of the page takes.
+  const tall = Math.max(200, Math.min(viewport.height * 0.52, viewport.height - insets.top - insets.bottom - 480));
   const selectedVis = VISIBILITY_OPTIONS.find((o) => o.value === visibility) ?? VISIBILITY_OPTIONS[0];
 
   if (!visible) return null;
@@ -440,23 +446,23 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
       <Modal visible onRequestClose={close}>
         <View style={[s.root, { paddingTop: insets.top }]}>
           <View style={s.header}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close story" disabled={posting} onPress={close} hitSlop={11}>
-              <X size={22} color={color.ink} />
+            <TiltHeading style={s.title} lead="Story" accent="status" size={42} accentColor={brand.strong} />
+            <Pressable accessibilityRole="button" accessibilityLabel="Close story" disabled={posting} onPress={close} style={({ pressed }) => [sheet.close, pressed && choice.pressed]} hitSlop={8}>
+              <X size={22} strokeWidth={2.3} color={brand.ink} />
             </Pressable>
-            <Text style={s.title}>Story status</Text>
           </View>
-          <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg }}>
-            <Text accessibilityLiveRegion="polite" style={s.retentionNote}>
+          <ScrollView contentContainerStyle={s.form}>
+            <Text accessibilityLiveRegion="polite" style={s.status}>
               {restore === 'reading' ? 'Looking for a saved check…' : restore === 'failed'
                 ? 'Couldn’t read story progress. Unlock your device or reopen after signing in.'
                 : posting ? 'Checking story progress…' : notice || 'Your story may already be shared. Check without sharing again.'}
             </Text>
-            {restore === 'reading' || posting ? <ActivityIndicator accessible accessibilityLabel="Checking story progress" /> :
-              <Pressable accessibilityRole="button" style={s.postBtn} onPress={() => restore === 'failed' ? readProgress() : recover()}>
-                <Text style={s.postBtnText}>{restore === 'failed' ? 'Retry saved check' : retryStamp ? 'Retry stamp' : 'Check status'}</Text>
+            {restore === 'reading' || posting ? <ActivityIndicator accessible accessibilityLabel="Checking story progress" color={brand.ink} style={s.waiting} /> :
+              <Pressable accessibilityRole="button" style={({ pressed }) => [sheet.main, pressed && choice.pressed]} onPress={() => restore === 'failed' ? readProgress() : recover()}>
+                <Text style={sheet.mainText}>{restore === 'failed' ? 'Retry saved check' : retryStamp ? 'Retry stamp' : 'Check status'}</Text>
               </Pressable>}
-            {restore === 'saved' && !posting && <Pressable accessibilityRole="button" onPress={forget}>
-              <Text style={s.retentionNote}>Forget saved check</Text>
+            {restore === 'saved' && !posting && <Pressable accessibilityRole="button" onPress={forget} style={({ pressed }) => [sheet.second, pressed && choice.pressed]}>
+              <Text style={sheet.secondText}>Forget saved check</Text>
             </Pressable>}
           </ScrollView>
         </View>
@@ -469,77 +475,26 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
       <View style={[s.root, { paddingTop: insets.top }]}>
         {/* Header */}
         <View style={s.header}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close story" disabled={posting} onPress={handleClose} hitSlop={11}>
-            <X size={22} color={color.ink} />
-          </Pressable>
-          <Text style={s.title}>New Story</Text>
-          <Pressable
-            accessibilityLabel={stamp.pending ? 'Retry stamp' : pending ? 'Check status' : 'Share'}
-            accessibilityRole="button"
-            onPress={handlePost}
-            disabled={!mediaUri || posting || !retentionKnown}
-            accessibilityState={{ busy: Boolean(posting), disabled: !mediaUri || posting || !retentionKnown }}
-            style={[s.postBtn, (!mediaUri || posting || !retentionKnown) && s.postBtnDisabled]}
-          >
-            {posting
-              ? <ActivityIndicator size="small" color="#fff" />
-              : <Text style={s.postBtnText}>{stamp.pending ? 'Retry stamp' : pending ? 'Check status' : 'Share'}</Text>
-            }
+          <TiltHeading style={s.title} lead="New" accent="Story" size={42} accentColor={brand.strong} />
+          <Pressable accessibilityRole="button" accessibilityLabel="Close story" disabled={posting} onPress={handleClose} style={({ pressed }) => [sheet.close, pressed && choice.pressed]} hitSlop={8}>
+            <X size={22} strokeWidth={2.3} color={brand.ink} />
           </Pressable>
         </View>
 
-        {pending && !stamp.pending && !posting && <Text accessibilityRole="alert" style={[s.retentionNote, { color: color.signal }]}>
-          Your story may already be shared. Check status to look for it without sharing again.
-        </Text>}
-        {/* Three states, and none of them is silence. The loading state is
-            named rather than blank because a blank row followed by a sentence
-            appearing is how a user misses the sentence. */}
-        {retention?.status === 'ok' ? (
-          <Text style={s.retentionNote}>{composerRetentionLine(retention.policy)}</Text>
-        ) : retention?.status === 'unavailable' ? (
-          <View style={s.retentionUnavailable}>
-            <Text style={s.retentionUnavailableText}>
-              {retentionUnavailableLine(retention.reason)}
-            </Text>
-            <Pressable
-              onPress={loadRetention}
-              disabled={retentionLoading}
-              accessibilityRole="button"
-              accessibilityLabel="Retry loading retention policy" accessibilityState={{ busy: retentionLoading }}
-              hitSlop={8}
-              style={s.retentionRetry}
-            >
-              {retentionLoading
-                ? <ActivityIndicator size="small" color={color.signal} />
-                : <Text style={s.retentionRetryText}>Retry</Text>
-              }
-            </Pressable>
-          </View>
-        ) : (
-          <Text style={s.retentionNote}>Checking how long this story is kept…</Text>
-        )}
-
-        {uploadProgress ? (
-          <View style={s.uploadBanner}>
-            <ActivityIndicator size="small" color={color.deep} />
-            <Text style={s.uploadText}>{uploadProgress}</Text>
-          </View>
-        ) : null}
-
         <KeyboardSafeView
           scrollViewProps={{ style: { flex: 1 } }}
-          contentContainerStyle={{ padding: space.lg, gap: space.lg }}
+          contentContainerStyle={s.form}
         >
           {/* Media picker */}
           {mediaUri ? (
-            <View style={s.previewContainer}>
+            <View style={[s.previewContainer, { height: tall }]}>
               {/* mediaUri is always a local device file URI (file:// or content://)
                   set by the media picker — never a stored bucket URL — so no
                   signed-URL hydration is needed here. */}
               {mediaType.startsWith('video/') ? <SharedVideoPlayer uri={mediaUri} autoplay={visible} muted style={s.preview} />
                 : <Image source={{ uri: mediaUri }} style={s.preview} resizeMode="cover" />}
-              <Pressable hitSlop={8} accessibilityRole="button" accessibilityLabel="Remove story media" disabled={locked} onPress={() => { stamp.select(null); setMediaUri(null); }} style={s.clearMedia}>
-                <X size={16} color="#fff" />
+              <Pressable hitSlop={8} accessibilityRole="button" accessibilityLabel="Remove story media" disabled={locked} onPress={() => { stamp.select(null); setMediaUri(null); }} style={({ pressed }) => [s.clearMedia, pressed && choice.pressed]}>
+                <X size={21} strokeWidth={2.3} color={brand.paper} />
               </Pressable>
             </View>
           ) : (
@@ -553,14 +508,14 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
 
           {stamp.recording?.uri === mediaUri && mediaUri && <RecordingStampOption selected={stamp.enabled}
             disabled={locked} onChange={stamp.setEnabled} />}
-          {stamp.stampError ? <View><Text accessibilityRole="alert">{stamp.stampError}</Text>
+          {stamp.stampError ? <View style={s.stampProblem}><Text accessibilityRole="alert" style={s.stampError}>{stamp.stampError}</Text>
             <SmallButton label="Retry recording stamp" onPress={() => void handlePost()} />
             <SmallButton label="Done" onPress={handleClose} /></View> : null}
           {/* Caption */}
-          <TextInput
+          <View>
+          <FieldInput
             style={s.captionInput}
             placeholder="Add a caption... (optional)" accessibilityLabel="Caption (optional)"
-            placeholderTextColor={color.mute}
             value={caption}
             editable={!locked}
             onChangeText={setCaption}
@@ -568,51 +523,103 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
             multiline
             returnKeyType="default"
           />
-          <Text style={s.charCount}>{caption.length}/1000</Text>
-
-          {/* Visibility selector */}
-          <Pressable accessibilityRole="button" disabled={locked} style={s.visRow} onPress={() => setVisibilityOpen(true)}>
-            <selectedVis.Icon size={16} color={color.deep} />
-            <View style={{ flex: 1 }}>
-              <Text style={s.visLabel}>{selectedVis.label}</Text>
-              <Text style={s.visSub}>{visibility === 'trip_crew' && crewTrip ? crewTrip.title + (crewTrip.startDate ? ' · ' + crewTrip.startDate : '') : selectedVis.sub}</Text>
-            </View>
-            <ChevronDown size={16} color={color.mute} />
-          </Pressable>
+          {caption ? <Text style={s.charCount}>{caption.length}/1000</Text> : null}
+          </View>
 
           {/* Hide viewer list toggle */}
-          <Pressable accessibilityRole="switch" accessibilityLabel="Hide viewer list" accessibilityHint="Only you can see who viewed this story" accessibilityState={{ checked: hideViewerList }} disabled={locked} style={s.toggleRow} onPress={() => setHideViewerList((v) => !v)}>
+          <Pressable accessibilityRole="switch" accessibilityLabel="Hide viewer list" accessibilityHint="Only you can see who viewed this story" accessibilityState={{ checked: hideViewerList }} {...webState({ checked: hideViewerList }, 'switch')} disabled={locked} style={({ pressed }) => [s.toggleRow, pressed && choice.pressed]} onPress={() => setHideViewerList((v) => !v)}>
             <View style={{ flex: 1 }}>
               <Text style={s.toggleLabel}>Hide viewer list</Text>
               <Text style={s.toggleSub}>Only you can see who viewed this story</Text>
             </View>
-            <View style={[s.toggle, hideViewerList && s.toggleOn]}>
-              <View style={[s.toggleKnob, hideViewerList && s.toggleKnobOn]} />
-            </View>
+            <SwitchMark on={hideViewerList} />
           </Pressable>
 
           {visibility === 'close_friends' && (
             <View style={s.infoBanner}>
-              <Heart size={14} color={color.signal} fill={color.signal} />
+              <Heart size={20} strokeWidth={2.2} color={brand.ink} fill={brand.orange} />
               <Text style={s.infoText}>Only people on your Close Friends list will see this story.</Text>
             </View>
           )}
         </KeyboardSafeView>
 
+        <View style={[s.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+        {/* What a person must know before they share stands beside the button, also when the page above is scrolled. */}
+        <Know low={viewport.height / viewport.fontScale < LOW}>{pending && !stamp.pending && !posting && <Text accessibilityRole="alert" style={s.mayBeShared}>
+          Your story may already be shared. Check status to look for it without sharing again.
+        </Text>}
+        {/* Three states, and none of them is silence. The loading state is
+            named rather than blank because a blank row followed by a sentence
+            appearing is how a user misses the sentence. */}
+        {retention?.status === 'ok' ? (
+          <View style={s.kept}><Clock size={20} strokeWidth={2.2} color={brand.ink} /><Text style={s.keptText}>{composerRetentionLine(retention.policy)}</Text></View>
+        ) : retention?.status === 'unavailable' ? (
+          <View style={s.retentionUnavailable}>
+            <Text style={s.retentionUnavailableText}>
+              {retentionUnavailableLine(retention.reason)}
+            </Text>
+            <Pressable
+              onPress={loadRetention}
+              disabled={retentionLoading}
+              accessibilityRole="button"
+              accessibilityLabel="Retry loading retention policy" accessibilityState={{ busy: retentionLoading }}
+              hitSlop={8}
+              style={({ pressed }) => [s.retentionRetry, pressed && choice.pressed]}
+            >
+              {retentionLoading
+                ? <ActivityIndicator size="small" color={brand.ink} />
+                : <Text style={s.retentionRetryText}>Retry</Text>
+              }
+            </Pressable>
+          </View>
+        ) : (
+          <View style={s.kept}><Clock size={20} strokeWidth={2.2} color={brand.secondary} /><Text style={s.keptText}>Checking how long this story is kept…</Text></View>
+        )}</Know>
+        {/* Who will see it is known, and changed, beside the button that posts it: on a small phone the page above is scrolled. */}
+        <Pressable accessibilityRole="button" disabled={locked} style={({ pressed }) => [s.visRow, pressed && choice.pressed]} onPress={() => setVisibilityOpen(true)}>
+          <selectedVis.Icon size={24} strokeWidth={2.2} color={brand.accent} />
+          <View style={{ flex: 1 }}>
+            <Text style={s.visLabel}>{selectedVis.label}</Text>
+            <Text style={s.visSub}>{visibility === 'trip_crew' && crewTrip ? crewTrip.title + (crewTrip.startDate ? ' · ' + crewTrip.startDate : '') : selectedVis.sub}</Text>
+          </View>
+          <ChevronDown size={22} strokeWidth={2.3} color={brand.paper} />
+        </Pressable>
+        {uploadProgress ? (
+          <View style={s.uploadBanner}>
+            <ActivityIndicator size="small" color={brand.ink} />
+            <Text style={s.uploadText}>{uploadProgress}</Text>
+          </View>
+        ) : null}
+          <Pressable
+            accessibilityLabel={stamp.pending ? 'Retry stamp' : pending ? 'Check status' : 'Share'}
+            accessibilityRole="button"
+            onPress={handlePost}
+            disabled={!mediaUri || posting || !retentionKnown}
+            accessibilityState={{ busy: Boolean(posting), disabled: !mediaUri || posting || !retentionKnown }}
+            style={({ pressed }) => [sheet.main, idle && sheet.mainOff, pressed && choice.pressed]}
+          >
+            {posting
+              ? <ActivityIndicator size="small" color={brand.ink} />
+              : <Text style={[sheet.mainText, idle && sheet.mainTextOff]}>{stamp.pending ? 'Retry stamp' : pending ? 'Check status' : 'Share'}</Text>
+            }
+          </Pressable>
+        </View>
+
         {/* Visibility picker sheet */}
         {visibilityOpen && (
           <Modal visible={visibilityOpen} transparent animationType="slide" onRequestClose={closeVisibility}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close audience picker" style={s.sheetOverlay} onPress={closeVisibility} />
-            <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-              <View style={s.sheetHandle} />
-              <Text style={s.sheetTitle}>{trips ? 'Choose a trip crew' : 'Who can see this story?'}</Text>
+            <View style={sheet.room}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close audience picker" style={sheet.shade} onPress={closeVisibility} />
+            <View style={[sheet.body, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+              <SheetHead title={trips ? 'Choose a trip crew' : 'Who can see this story?'} onClose={closeVisibility} />
+              <View style={s.options}>
               {trips ? (
                 <>
-                  {trips === 'loading' ? <ActivityIndicator accessible accessibilityLabel="Loading your trips" /> :
+                  {trips === 'loading' ? <ActivityIndicator accessible accessibilityLabel="Loading your trips" color={brand.ink} style={s.waiting} /> :
                     trips === 'failed' ? <Pressable accessibilityRole="button" onPress={chooseCrew} style={s.visOption}>
                       <Text style={s.visOptionLabel}>Could not load trips. Try again</Text>
-                    </Pressable> : trips.length === 0 ? <Text style={s.visOptionSub}>No available trips found.</Text> : (
-                      <ScrollView style={{ maxHeight: 300 }}>
+                    </Pressable> : trips.length === 0 ? <Text style={s.noTrips}>No available trips found.</Text> : (
+                      <ScrollView style={{ maxHeight: 300 }} contentContainerStyle={{ gap: 8 }}>
                         {trips.map(trip => (
                           <Pressable key={trip.id} accessibilityRole="button" style={s.visOption}
                             onPress={() => {
@@ -629,13 +636,13 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
                         ))}
                       </ScrollView>
                     )}
-                  <Pressable accessibilityRole="button" style={s.visOption} onPress={() => { tripRead.current++; setTrips(null); }}>
-                    <Text style={s.visOptionLabel}>Back to audiences</Text>
+                  <Pressable accessibilityRole="button" style={({ pressed }) => [sheet.second, pressed && choice.pressed]} onPress={() => { tripRead.current++; setTrips(null); }}>
+                    <Text style={sheet.secondText}>Back to audiences</Text>
                   </Pressable>
                 </>
               ) : VISIBILITY_OPTIONS.map((opt) => (
                 <Pressable
-                  accessibilityState={{ selected: Boolean(visibility === opt.value) }}
+                  accessibilityState={{ selected: Boolean(visibility === opt.value) }} {...webState({ selected: Boolean(visibility === opt.value) })}
                   key={opt.value}
                   style={[s.visOption, visibility === opt.value && s.visOptionActive]}
                   accessibilityRole="button"
@@ -645,14 +652,16 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
                     closeVisibility();
                   }}
                 >
-                  <opt.Icon size={18} color={visibility === opt.value ? color.deep : color.mute} />
+                  <opt.Icon size={23} strokeWidth={2.2} color={visibility === opt.value ? brand.accent : brand.ink} />
                   <View style={{ flex: 1 }}>
                     <Text style={[s.visOptionLabel, visibility === opt.value && s.visOptionLabelActive]}>{opt.label}</Text>
-                    <Text style={s.visOptionSub}>{opt.sub}</Text>
+                    <Text style={[s.visOptionSub, visibility === opt.value && s.visOptionSubActive]}>{opt.sub}</Text>
                   </View>
-                  {visibility === opt.value && <View style={s.visCheck} />}
+                  {visibility === opt.value && <Check size={22} strokeWidth={2.6} color={brand.paper} />}
                 </Pressable>
               ))}
+              </View>
+            </View>
             </View>
           </Modal>
         )}
@@ -661,62 +670,52 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
   );
 }
 
+/** All of the foot fits from here on. On a lower screen, or with larger letters, what must be known before scrolls above the audience and Share: neither of them ever leaves the page. */
+const LOW = 560;
+const Know = ({ low, children }: { low: boolean; children: React.ReactNode }) => (low
+  ? <ScrollView style={s.know} contentContainerStyle={s.knowWords} keyboardShouldPersistTaps="handled">{children}</ScrollView> : <View style={s.knowWords}>{children}</View>);
+
+const COLUMN = { width: '100%', maxWidth: layout.maxWidth, alignSelf: 'center' } as const;
+
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.paper },
-  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: color.haze, gap: space.md },
-  title: { flex: 1, ...t.heading, color: color.ink, textAlign: 'center' },
-  postBtn: { backgroundColor: color.signal, paddingHorizontal: space.lg, paddingVertical: space.sm, borderRadius: radius.pill, minWidth: 60, alignItems: 'center' },
-  postBtnDisabled: { opacity: 0.4 },
-  postBtnText: { color: '#fff', fontWeight: '700', fontSize: 14 },
-  uploadBanner: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.sm, backgroundColor: '#EAF2F4' },
-  uploadText: { ...t.small, color: color.deep },
-  retentionNote: {
-    ...t.small,
-    color: color.mute,
-    paddingHorizontal: space.lg,
-    paddingTop: space.sm,
-  },
-  retentionUnavailable: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    marginHorizontal: space.lg,
-    marginTop: space.sm,
-    padding: space.md,
-    borderRadius: radius.md,
-    backgroundColor: '#FFF0EE',
-  },
-  retentionUnavailableText: { flex: 1, ...t.small, color: color.signal, fontSize: 12 },
-  retentionRetry: { paddingHorizontal: space.md, paddingVertical: space.xs, minWidth: 56, alignItems: 'center' },
-  retentionRetryText: { ...t.small, color: color.signal, fontWeight: '700' },
-  mediaPicker: { flexDirection: 'row', gap: space.md },
-  mediaBtn: { flex: 1, borderWidth: 2, borderColor: color.haze, borderStyle: 'dashed', borderRadius: radius.md, paddingVertical: space.xl, alignItems: 'center', gap: space.sm },
-  mediaBtnText: { ...t.small, color: color.mute, fontWeight: '600' },
-  previewContainer: { borderRadius: radius.md, overflow: 'hidden', aspectRatio: aspect.story, maxHeight: 320, alignSelf: 'center', width: '60%' },
-  preview: { flex: 1, backgroundColor: color.haze },
-  clearMedia: { position: 'absolute', top: 8, left: 8, width: avatar.s28, height: avatar.s28, borderRadius: avatar.s28 / 2, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center' },
-  captionInput: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, ...t.body, color: color.ink, minHeight: 80, textAlignVertical: 'top' },
-  charCount: { ...t.small, color: color.mute, textAlign: 'right' },
-  visRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md },
-  visLabel: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  visSub: { ...t.small, color: color.mute, fontSize: 12, marginTop: 1 },
-  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md },
-  toggleLabel: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  toggleSub: { ...t.small, color: color.mute, fontSize: 12, marginTop: 1 },
-  toggle: { width: 44, height: 24, borderRadius: 12, backgroundColor: color.haze, padding: 2 },
-  toggleOn: { backgroundColor: color.signal },
-  toggleKnob: { width: icon.s20, height: icon.s20, borderRadius: icon.s20 / 2, backgroundColor: '#fff' },
-  toggleKnobOn: { transform: [{ translateX: 20 }] },
-  infoBanner: { flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: '#FFF0EE', borderRadius: radius.md, padding: space.md },
-  infoText: { flex: 1, ...t.small, color: color.signal, fontSize: 12 },
-  sheetOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
-  sheet: { backgroundColor: color.paper, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: space.lg },
-  sheetHandle: { width: 36, height: 4, backgroundColor: color.haze, borderRadius: 2, alignSelf: 'center', marginBottom: space.lg },
-  sheetTitle: { ...t.heading, color: color.ink, marginBottom: space.md },
-  visOption: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.md },
-  visOptionActive: { backgroundColor: '#EAF2F4' },
-  visOptionLabel: { ...t.bodyStrong, color: color.ink },
-  visOptionLabelActive: { color: color.deep },
-  visOptionSub: { ...t.small, color: color.mute, fontSize: 12, marginTop: 1 },
-  visCheck: { width: dot.s10, height: dot.s10, borderRadius: dot.s10 / 2, backgroundColor: color.deep },
+  root: { flex: 1, backgroundColor: brand.paper },
+  header: { ...COLUMN, flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingHorizontal: 20, paddingTop: 14, paddingBottom: 10 },
+  title: { flex: 1 },
+  form: { ...COLUMN, paddingHorizontal: 20, paddingTop: 6, paddingBottom: 28, gap: 12 },
+  footer: { ...COLUMN, flexShrink: 1, paddingHorizontal: 20, paddingTop: 12, gap: 12, backgroundColor: brand.paper }, know: { flexGrow: 0, flexShrink: 1 }, knowWords: { gap: 12 },
+  waiting: { alignSelf: 'flex-start', marginVertical: 14 },
+  status: { ...voice.card, fontWeight: '700', color: brand.ink, marginBottom: 10 },
+  mayBeShared: { fontSize: 16, lineHeight: 22, fontWeight: '700', letterSpacing: -0.25, color: DANGER, backgroundColor: DANGER_GROUND, borderRadius: 20, padding: 16, overflow: 'hidden' },
+  uploadBanner: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  uploadText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.2, color: brand.ink },
+  kept: { flexDirection: 'row', gap: 11, paddingHorizontal: 4 },
+  keptText: { flex: 1, fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary },
+  retentionUnavailable: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 16, borderRadius: 20, backgroundColor: DANGER_GROUND },
+  retentionUnavailableText: { flex: 1, fontSize: 15, lineHeight: 21, fontWeight: '600', letterSpacing: -0.15, color: DANGER },
+  retentionRetry: { minWidth: 72, minHeight: 44, borderRadius: radius.pill, backgroundColor: brand.paper, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, paddingVertical: 8 },
+  retentionRetryText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.2, color: brand.ink },
+  previewContainer: { borderRadius: corner.card, overflow: 'hidden', aspectRatio: aspect.story, alignSelf: 'center', maxWidth: '100%', backgroundColor: brand.ink },
+  preview: { flex: 1, backgroundColor: brand.ink },
+  clearMedia: { position: 'absolute', top: 12, left: 12, width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: 'rgba(20,20,22,0.72)', alignItems: 'center', justifyContent: 'center' },
+  stampProblem: { gap: 10 },
+  stampError: { fontSize: 15, lineHeight: 21, fontWeight: '600', letterSpacing: -0.15, color: DANGER },
+  // Written on the page itself, as large as it will be read on the story.
+  captionInput: { backgroundColor: brand.paper, borderWidth: 0, borderRadius: 0, borderBottomWidth: 2, borderColor: brand.ink, paddingHorizontal: 0, paddingTop: 14, paddingBottom: 14, minHeight: 88, fontSize: 21, lineHeight: 27, fontWeight: '700', letterSpacing: -0.5 },
+  charCount: { fontSize: 14, lineHeight: 19, color: brand.secondary, textAlign: 'right', marginTop: 6, fontVariant: ['tabular-nums'] },
+  visRow: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 64, borderRadius: 22, backgroundColor: brand.ink, paddingHorizontal: 18, paddingVertical: 10 },
+  visLabel: { fontSize: 18, lineHeight: 22, fontWeight: '800', letterSpacing: -0.45, color: brand.paper },
+  visSub: { fontSize: 14, lineHeight: 19, letterSpacing: -0.1, color: brand.onInk, marginTop: 1 },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 74, borderRadius: 22, backgroundColor: brand.soft, paddingHorizontal: 18, paddingVertical: 14 },
+  toggleLabel: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  toggleSub: { fontSize: 14, lineHeight: 19, letterSpacing: -0.1, color: brand.secondary, marginTop: 1 },
+  infoBanner: { flexDirection: 'row', alignItems: 'center', gap: 11, backgroundColor: brand.tint, borderRadius: 20, padding: 16 },
+  infoText: { flex: 1, fontSize: 15, lineHeight: 21, fontWeight: '600', letterSpacing: -0.15, color: brand.ink },
+  options: { paddingHorizontal: 20, paddingTop: 4, gap: 8 },
+  noTrips: { ...voice.card, color: brand.ink, paddingVertical: 14 },
+  visOption: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 66, borderRadius: 20, backgroundColor: brand.soft, paddingHorizontal: 18, paddingVertical: 12 },
+  visOptionActive: { backgroundColor: brand.ink },
+  visOptionLabel: { fontSize: 17, lineHeight: 22, fontWeight: '800', letterSpacing: -0.35, color: brand.ink },
+  visOptionLabelActive: { color: brand.paper },
+  visOptionSub: { fontSize: 14, lineHeight: 19, letterSpacing: -0.1, color: brand.secondary, marginTop: 1 },
+  visOptionSubActive: { color: brand.onInk },
 });

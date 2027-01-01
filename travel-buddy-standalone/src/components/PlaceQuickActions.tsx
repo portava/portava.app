@@ -1,20 +1,20 @@
 /**
- * PlaceQuickActions — compact 3-chip row for any surface that has a tagged place.
+ * PlaceQuickActions — what can be done with a tagged place, in one row, on any surface that has one.
  *
- * Chips:
  *   + Trip     → PlanPickerController (existing trip-plan flow)
  *   + Event    → AddToEventSheet (pick from user's upcoming events)
  *   Navigate   → openMapsNavigation (Apple/Google Maps deep-link)
  *
  * Variants:
- *   'dark'  (default) — white text on semi-transparent dark background; use on
- *            full-screen overlays (Watch, Gems, MediaViewer).
- *   'light' — dark text/border on white/light card backgrounds.
+ *   'dark'  (default) — two quiet round buttons and a plain link in white, for the shade on a
+ *            full-screen picture (Watch, Gems, MediaViewer).
+ *   'light' — the same in ink, small, for a white card.
  */
 import React, { useCallback, useState } from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { View, Text, Pressable, StyleSheet, useWindowDimensions } from 'react-native';
 import { Navigation, Calendar, Plus } from 'lucide-react-native';
-import { color, space, radius, type as t, layout } from '../theme/tokens.ts';
+import { space, radius, layout } from '../theme/tokens.ts';
+import { brand } from '../theme/brand.ts';
 import { usePlanPicker } from './PlanPickerController.tsx';
 import { AddToEventSheet } from './AddToEventSheet.tsx';
 import { openMapsNavigation, type MapsPlace } from '../lib/maps.ts';
@@ -34,10 +34,12 @@ export interface PlaceQuickActionsProps {
    */
   sourceId?: string; /** The served Discovery exposure of this card; absent when nothing served it. */ recommendationId?: string | null;
   /**
-   * 'dark'  — white chips on semi-transparent dark bg (overlay surfaces)
-   * 'light' — dark chips on light card bg
+   * 'dark'  — white, on the shade of a full-screen picture
+   * 'light' — ink, on a white card
    */
   variant?: 'dark' | 'light';
+  /** Opens the sheet of the events itself. For a page that draws these buttons in another place while it is open. */
+  onEvent?: () => void;
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -46,6 +48,7 @@ export function PlaceQuickActions({
   place,
   sourceId, recommendationId,
   variant = 'dark',
+  onEvent,
 }: PlaceQuickActionsProps) {
   const { open: openPlanPicker } = usePlanPicker();
   const [eventSheetOpen, setEventSheetOpen] = useState(false);
@@ -69,12 +72,16 @@ export function PlaceQuickActions({
     openMapsNavigation(place);
   }, [place]);
 
-  const chipStyle = variant === 'light' ? s.chipLight : s.chipDark;
-  const chipTextStyle = variant === 'light' ? s.chipTextLight : s.chipTextDark;
+  const light = variant === 'light';
+  // On the narrowest phones the row keeps to one line: the words stay, two of the icons go.
+  const tight = useWindowDimensions().width < 360 && !light;
+  const chipStyle = light ? s.chipLight : tight ? [s.chipDark, s.chipTight] : s.chipDark;
+  const chipTextStyle = light ? s.chipTextLight : s.chipTextDark;
+  const icon = { size: light ? 14 : 17, color: light ? brand.ink : brand.paper, strokeWidth: 2.4 };
 
   return (
     <>
-      <View style={s.row}>
+      <View style={[s.row, !light && s.rowDark]}>
         {/* + Trip */}
         <Pressable
           style={({ pressed }) => [chipStyle, pressed && s.pressed]}
@@ -83,24 +90,20 @@ export function PlaceQuickActions({
           accessibilityLabel="Add to trip"
           hitSlop={layout.hitSlop}
         >
-          <Plus size={11} color={variant === 'light' ? color.signal : 'rgba(255,255,255,0.9)'} strokeWidth={2.5} />
-          <Text style={[chipTextStyle, variant === 'light' && { color: color.signal }]}>
-            Trip
-          </Text>
+          <Plus {...icon} />
+          <Text style={chipTextStyle}>Trip</Text>
         </Pressable>
 
         {/* + Event */}
         <Pressable
           style={({ pressed }) => [chipStyle, pressed && s.pressed]}
-          onPress={() => setEventSheetOpen(true)}
+          onPress={onEvent ?? (() => setEventSheetOpen(true))}
           accessibilityRole="button"
           accessibilityLabel="Add to event"
           hitSlop={layout.hitSlop}
         >
-          <Calendar size={11} color={variant === 'light' ? color.signal : 'rgba(255,255,255,0.9)'} strokeWidth={2} />
-          <Text style={[chipTextStyle, variant === 'light' && { color: color.signal }]}>
-            Event
-          </Text>
+          {tight ? null : <Calendar {...icon} />}
+          <Text style={chipTextStyle}>Event</Text>
         </Pressable>
 
         {/* Navigate — only when honest coordinates are available.
@@ -109,16 +112,14 @@ export function PlaceQuickActions({
             own location and produce cross-city bogus directions. */}
         {(place.lat != null && place.lng != null) && (
           <Pressable
-            style={({ pressed }) => [chipStyle, pressed && s.pressed]}
+            style={({ pressed }) => [light ? s.chipLight : s.link, pressed && s.pressed]}
             onPress={handleNavigate}
             accessibilityRole="button"
             accessibilityLabel="Navigate to this place"
             hitSlop={layout.hitSlop}
           >
-            <Navigation size={11} color={variant === 'light' ? color.deep : 'rgba(255,255,255,0.9)'} strokeWidth={2} />
-            <Text style={[chipTextStyle, variant === 'light' && { color: color.deep }]}>
-              Navigate
-            </Text>
+            {tight ? null : <Navigation {...icon} />}
+            <Text style={chipTextStyle}>Navigate</Text>
           </Pressable>
         )}
       </View>
@@ -139,43 +140,39 @@ export function PlaceQuickActions({
 const chipBase = {
   flexDirection: 'row' as const,
   alignItems: 'center' as const,
-  gap: 4,
-  paddingHorizontal: 9,
-  paddingVertical: 5,
   borderRadius: radius.pill,
 };
 
 const s = StyleSheet.create({
   row: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: space.sm,
     flexWrap: 'wrap',
   },
+  rowDark: { rowGap: space.xs },
   chipDark: {
     ...chipBase,
+    gap: 6, minHeight: 44, paddingHorizontal: 15,
     backgroundColor: 'rgba(255,255,255,0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.28)',
   },
+  chipTight: { gap: 4, paddingHorizontal: 12 },
   chipLight: {
     ...chipBase,
-    backgroundColor: color.paperRaised,
-    borderWidth: 1,
-    borderColor: color.haze,
+    gap: 5, paddingHorizontal: 11, paddingVertical: 7,
+    backgroundColor: brand.soft,
   },
+  /** On the shade itself: the third of the row is a link, not a third button. */
+  link: { ...chipBase, gap: 6, minHeight: 44, paddingHorizontal: 6 },
   chipTextDark: {
-    ...t.stamp,
-    color: 'rgba(255,255,255,0.92)',
-    fontWeight: '700',
-    fontSize: 11,
+    fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.3,
+    color: brand.paper,
   },
   chipTextLight: {
-    ...t.stamp,
-    color: color.ink,
-    fontWeight: '700',
-    fontSize: 11,
+    fontSize: 13, lineHeight: 17, fontWeight: '700', letterSpacing: -0.2,
+    color: brand.ink,
   },
   pressed: {
-    opacity: 0.68,
+    opacity: 0.72, transform: [{ scale: 0.975 }],
   },
 });

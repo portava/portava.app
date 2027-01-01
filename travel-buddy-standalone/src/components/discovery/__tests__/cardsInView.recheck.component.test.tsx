@@ -86,13 +86,17 @@ jest.mock('../../../features/eventMenu/viewport.ts', () => ({
 const Null = () => null;
 const mockLine = (text: string) => { const { Text } = jest.requireActual('react-native'); return <Text>{text}</Text>; };
 // NOTE: a card that shows its one line.
-jest.mock('../PlaceCard', () => ({ __esModule: true, default: ({ place }: { place: { name: string } }) => mockLine(place.name) }));
+jest.mock('../PlaceCard', () => ({ ...jest.requireActual('../PlaceCard'), __esModule: true, default: ({ place }: { place: { name: string } }) => mockLine(place.name) }));
+// NOTE: the gems of the city, with the real frame around one line for each.
+jest.mock('../city/CityGems', () => {
+  const { VisibleRecommendation } = jest.requireActual('../VisibleRecommendation.tsx');
+  return { CityGems: ({ gems }: { gems: { id: string; name: string }[] }) => gems.map((gem) => <VisibleRecommendation key={gem.id} item={gem.id}>{mockLine(gem.name)}</VisibleRecommendation>) };
+});
 // NOTE: the community sections with the real frame around one line for each card.
 jest.mock('../../DiscoveryWall', () => {
   const { VisibleRecommendation } = jest.requireActual('../VisibleRecommendation.tsx');
   const card = (id: string, name: string) => <VisibleRecommendation key={id} item={id}>{mockLine(name)}</VisibleRecommendation>;
   return {
-    HiddenGemsSection: ({ gems }: { gems: { id: string; name: string }[] }) => gems.map((gem) => card(gem.id, gem.name)),
     TravelerPicksSection: ({ picks }: { picks: { id: string; place: string }[] }) => picks.map((pick) => card(pick.id, pick.place)),
     prefillSavedPlaceIds: jest.fn(),
   };
@@ -161,7 +165,8 @@ afterEach(() => {
 const surfaces = {
   'For You, the place page': {
     page: () => <ForYouTab destination="Da Nang" onAddToPlan={jest.fn()} />,
-    names: ['Rooftop', 'Dragon Bridge', 'Pier', 'Kiosk', 'Gem', 'Pick'], first: 'Rooftop', id: uuid(1),
+    // The gems stand with the city, above the list.
+    names: ['Gem', 'Rooftop', 'Dragon Bridge', 'Pier', 'Kiosk', 'Pick'], first: 'Rooftop', id: uuid(1),
     asks: [uuid(1), uuid(2), uuid(3), uuid(4)],
   },
   'a category': {

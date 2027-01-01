@@ -24,7 +24,7 @@
  */
 
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { Dimensions, FlatList, StyleSheet } from 'react-native';
 import { render, screen, act, within } from '@testing-library/react-native';
 
 // ── Module mocks ──────────────────────────────────────────────────────────────
@@ -244,4 +244,21 @@ it('drops the full-screen neighbors when the viewer scope changes during playbac
   await act(async () => { invalidateDiscoveryCaches(); });
   expect(screen.queryByTestId('viewer-page-dots')).toBeNull();
   expect(getViewerContext().items).toHaveLength(0);
+});
+
+it('follows a browser window that changes its width: pages as wide as it, and still the same one', async () => {
+  const was = { window: Dimensions.get('window'), screen: Dimensions.get('screen') };
+  const to = jest.spyOn(FlatList.prototype, 'scrollToOffset').mockImplementation(() => {});
+  try {
+    mockRouteId = 'm-3';
+    setViewerContext(items(5), 'm-3');
+    await render(<MediaViewer />);
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(to).not.toHaveBeenCalled();
+    await act(async () => { Dimensions.set({ window: { ...was.window, width: 1280, height: 860 }, screen: was.screen }); });
+    expect(to.mock.calls).toEqual([[{ offset: 2560, animated: false }]]);
+  } finally {
+    await act(async () => { Dimensions.set(was); });
+    to.mockRestore();
+  }
 });

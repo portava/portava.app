@@ -128,7 +128,7 @@ it('ignores a late read after navigation to another person', async () => {
 
 it.each(['switch', 'replacement', 'withdrawal', 'unfollow'])('retires an open view and retained press on %s', async kind => {
   await render(<SharedContextScreen userId={first} />);
-  const button = await screen.findByLabelText('See what you could do — ask Compass');
+  const button = await screen.findByLabelText('See what you could do, ask Compass');
   const press = button.props.onPress ?? button.props.onClick;
   expect(typeof press).toBe('function');
   response = () => wire({}, 403);

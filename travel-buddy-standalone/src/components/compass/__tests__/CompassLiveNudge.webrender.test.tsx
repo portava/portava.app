@@ -93,7 +93,7 @@ describe('CompassLive nudge visual commit (web renderer)', () => {
     await act(async () => { root.render(<CompassLive />); });
 
     // Active session resumed; no nudge yet.
-    expect(container.textContent).toContain('LIVE · CEBU CITY');
+    expect(container.textContent).toContain('Live in Cebu City');
     expect(container.textContent).toContain('Now: Basilica visit');
     expect(container.textContent).not.toContain(NUDGE_EVENT.title);
 

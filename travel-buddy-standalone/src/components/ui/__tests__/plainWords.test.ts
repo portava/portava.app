@@ -17,7 +17,7 @@ const STAFF = /^app\/admin\/|^src\/(?:screens|components)\/admin\/|\(rent-a-budd
 /** Not an error, although it is called `message` or `reason`: what somebody wrote, or the subject of the page itself. */
 const CONTENT: Record<string, string> = {
   'app/(rent-a-buddy)/index.tsx info.message': 'the server describes the city',
-  'app/(tabs)/ai.tsx rec.message': 'the answer of Compass',
+  'app/(tabs)/ai.tsx rec.message': 'the answer of Compass', 'app/(tabs)/ai.tsx result.data.message': 'the same answer, read out',
   'app/admin/user-stamps.tsx d.reason': 'why a stamp was or was not given',
   'app/u/[username].tsx d.reason': 'why this person is suggested',
   'src/components/TelegraphRecommendationCard.tsx rec.reason': 'why this place is recommended',

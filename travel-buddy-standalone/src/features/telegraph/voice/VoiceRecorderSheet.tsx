@@ -35,8 +35,8 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator, AppState, Platform } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
 import { Mic, Square, Trash2, Send } from 'lucide-react-native'; import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { space, radius, type as t } from '../../../theme/tokens.ts';
-import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
+import { useTelegraphPalette, useTelegraphStyles, type TelegraphPalette } from '../theme/telegraphTheme.ts';
+import { makeSheetLook, pressedLook, say } from '../ui/look.ts';
 import {
   VOICE_MAX_DURATION_SECONDS,
   WAVEFORM_MAX_PEAKS,
@@ -174,7 +174,7 @@ export function VoiceRecorderSheet({
   send = sendVoiceMessage,
 }: VoiceRecorderSheetProps) {
   const palette = useTelegraphPalette();
-  const styles = React.useMemo(() => makeStyles(palette), [palette]);
+  const styles = useTelegraphStyles(makeStyles);
 
   const [phase, setPhase] = React.useState<Phase>('idle');
   const [elapsed, setElapsed] = React.useState(0);
@@ -476,7 +476,8 @@ export function VoiceRecorderSheet({
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.sheet} testID="telegraph-voice-recorder">
-          <Text style={styles.title}>Voice message</Text>
+          <View style={styles.handle} />
+          <Text style={styles.title} accessibilityRole="header">Voice message</Text>
 
           {/*
             §11.3 — the state is a WORD, never a colour alone. And a LIVE
@@ -486,7 +487,7 @@ export function VoiceRecorderSheet({
             announced.
           */}
           <Text
-            style={styles.phase}
+            style={[styles.phase, phase === 'recording' && styles.phaseOn]}
             accessibilityLiveRegion="polite"
             testID="telegraph-voice-recorder-phase"
           >
@@ -518,12 +519,12 @@ export function VoiceRecorderSheet({
             {phase === 'idle' ? (
               <Pressable
                 onPress={() => void startRecording()}
-                style={styles.primary}
+                style={({ pressed }) => [styles.primary, pressed && pressedLook]}
                 accessibilityRole="button"
                 accessibilityLabel="Start recording"
                 testID="telegraph-voice-record"
               >
-                <Mic size={18} color={palette.operationalOn} />
+                <Mic size={20} strokeWidth={2.3} color={palette.mainOn} />
                 <Text style={styles.primaryText}>Record</Text>
               </Pressable>
             ) : null}
@@ -531,12 +532,12 @@ export function VoiceRecorderSheet({
             {phase === 'recording' ? (
               <Pressable
                 onPress={() => void finishRecording()}
-                style={styles.primary}
+                style={({ pressed }) => [styles.primary, pressed && pressedLook]}
                 accessibilityRole="button"
                 accessibilityLabel="Stop recording"
                 testID="telegraph-voice-stop"
               >
-                <Square size={16} color={palette.operationalOn} />
+                <Square size={16} strokeWidth={2.3} color={palette.mainOn} fill={palette.mainOn} />
                 <Text style={styles.primaryText}>Stop</Text>
               </Pressable>
             ) : null}
@@ -545,22 +546,22 @@ export function VoiceRecorderSheet({
               <>
                 <Pressable
                   onPress={discard}
-                  style={styles.secondary}
+                  style={({ pressed }) => [styles.secondary, pressed && pressedLook]}
                   accessibilityRole="button"
                   accessibilityLabel="Discard recording"
                   testID="telegraph-voice-discard"
                 >
-                  <Trash2 size={16} color={palette.mute} />
+                  <Trash2 size={19} strokeWidth={2.2} color={palette.recvText} />
                   <Text style={styles.secondaryText}>Discard</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => void onSend()}
-                  style={styles.primary}
+                  style={({ pressed }) => [styles.primary, pressed && pressedLook]}
                   accessibilityRole="button"
                   accessibilityLabel="Send voice message"
                   testID="telegraph-voice-send"
                 >
-                  <Send size={16} color={palette.operationalOn} />
+                  <Send size={18} strokeWidth={2.3} color={palette.mainOn} />
                   <Text style={styles.primaryText}>Send</Text>
                 </Pressable>
               </>
@@ -573,14 +574,14 @@ export function VoiceRecorderSheet({
               <>
                 <ActivityIndicator
                   size="small"
-                  color={palette.operational}
+                  color={palette.recvText}
                   accessibilityElementsHidden
                   importantForAccessibility="no-hide-descendants"
                   testID="telegraph-voice-sending"
                 />
                 <Pressable
                   onPress={cancelSending}
-                  style={styles.secondary}
+                  style={({ pressed }) => [styles.secondary, pressed && pressedLook]}
                   accessibilityRole="button"
                   accessibilityLabel="Cancel sending"
                   testID="telegraph-voice-cancel"
@@ -596,6 +597,7 @@ export function VoiceRecorderSheet({
             accessibilityRole="button"
             accessibilityLabel={closeLabel}
             testID="telegraph-voice-close"
+            style={({ pressed }) => [styles.closeButton, pressed && pressedLook]}
           >
             <Text style={styles.close}>{closeLabel}</Text>
           </Pressable>
@@ -605,43 +607,24 @@ export function VoiceRecorderSheet({
   );
 }
 
-function makeStyles(p: TelegraphPalette) {
+const makeStyles = (p: TelegraphPalette) => {
+  const look = makeSheetLook(p);
   return StyleSheet.create({
-    backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.35)' },
-    sheet: {
-      backgroundColor: p.surfaceRaised,
-      borderTopLeftRadius: radius.lg,
-      borderTopRightRadius: radius.lg,
-      padding: space.lg,
-      gap: space.sm,
-    },
-    title: { ...t.body, color: p.recvText, fontWeight: '700' },
-    phase: { ...t.small, color: p.mute },
-    error: { ...t.small, color: p.attention },
-    row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.sm },
-    primary: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      paddingHorizontal: space.md,
-      paddingVertical: 8,
-      borderRadius: radius.pill,
-      backgroundColor: p.operational,
-    },
-    primaryText: { ...t.small, color: p.operationalOn, fontWeight: '700' },
-    secondary: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      paddingHorizontal: space.md,
-      paddingVertical: 8,
-      borderRadius: radius.pill,
-      borderWidth: 1,
-      borderColor: p.recvBorder,
-    },
-    secondaryText: { ...t.small, color: p.mute, fontWeight: '700' },
-    close: { ...t.small, color: p.mute, marginTop: space.sm },
+    backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: look.overlay.backgroundColor },
+    sheet: { ...look.sheet, paddingBottom: 26 },
+    handle: look.handle,
+    title: { ...say.sheet, color: p.recvText },
+    phase: { ...say.words, fontWeight: '600', color: p.mute, marginTop: 6, fontVariant: ['tabular-nums'] },
+    phaseOn: { color: p.recvText },
+    error: { ...say.body, fontWeight: '600', color: p.attentionText, marginTop: 10 },
+    row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 20 },
+    primary: { ...look.main, flexGrow: 2, minHeight: 56, borderRadius: 28 },
+    primaryText: look.mainText,
+    secondary: { ...look.main, flexGrow: 1, minHeight: 56, borderRadius: 28, backgroundColor: p.soft },
+    secondaryText: look.quietText,
+    closeButton: { ...look.quiet, marginTop: 6 },
+    close: { ...look.quietText, color: p.mute },
   });
-}
+};
 
 export default VoiceRecorderSheet;

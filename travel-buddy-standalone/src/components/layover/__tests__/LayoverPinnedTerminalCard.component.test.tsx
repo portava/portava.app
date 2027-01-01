@@ -25,10 +25,10 @@ describe('LayoverPinnedTerminalCard', () => {
   it('pins the curated terminals, gates, checkpoints and links — and nothing the topology does not declare', async () => {
     await render(<LayoverPinnedTerminalCard terminalInfo={TOPOLOGY} airportCode="ZZT" />);
     expect(screen.getByText('ZZT terminals')).toBeTruthy();
-    expect(screen.getByText('Terminal 1 — international flights')).toBeTruthy();
+    expect(screen.getByText('Terminal 1: international flights')).toBeTruthy();
     expect(screen.getByText('Terminal 2')).toBeTruthy();
-    expect(screen.getByText('Gates A1-A20 — Terminal 1')).toBeTruthy();
-    expect(screen.getByText('Security check — Terminal 1')).toBeTruthy();
+    expect(screen.getByText('Gates A1-A20: Terminal 1')).toBeTruthy();
+    expect(screen.getByText('Security check: Terminal 1')).toBeTruthy();
     expect(screen.getByText('Terminal 1 → Terminal 2 by train, about 12 min')).toBeTruthy();
     expect(screen.queryByText(/Ghost gates/)).toBeNull();
     expect(screen.queryByTestId('layover-pinned-terminal-none')).toBeNull();

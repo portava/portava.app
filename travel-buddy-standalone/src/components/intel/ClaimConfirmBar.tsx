@@ -9,15 +9,17 @@
  */
 import React from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
-import { ThumbsUp, ThumbsDown, Meh } from 'lucide-react-native';
+import { ThumbsUp, ThumbsDown, Meh, type LucideIcon } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
-import { color, space, radius, typography } from '../../theme/tokens.ts';
+import { space } from '../../theme/tokens.ts';
+import { brand, corner } from '../../theme/brand.ts';
+import { webState } from '../../lib/spokenOnWeb.ts';
 import { CONFIRM_STANCES, type ConfirmStance } from '../../lib/intel/contracts.ts';
 
-const META: Record<ConfirmStance, { label: string; Icon: React.ComponentType<{ size?: number; color?: string }>; tint: string }> = {
-  agree: { label: 'Still true', Icon: ThumbsUp, tint: color.success },
-  disagree: { label: 'Not now', Icon: ThumbsDown, tint: color.signal },
-  unsure: { label: 'Not sure', Icon: Meh, tint: color.mute },
+const META: Record<ConfirmStance, { label: string; Icon: LucideIcon }> = {
+  agree: { label: 'Still true', Icon: ThumbsUp },
+  disagree: { label: 'Not now', Icon: ThumbsDown },
+  unsure: { label: 'Not sure', Icon: Meh },
 };
 
 export interface ClaimConfirmBarProps {
@@ -34,7 +36,7 @@ export function ClaimConfirmBar({ onConfirm, busy, selected, disabled }: ClaimCo
   return (
     <View style={styles.row}>
       {CONFIRM_STANCES.map((stance) => {
-        const { label, Icon, tint } = META[stance];
+        const { label, Icon } = META[stance];
         const isBusy = busy === stance;
         const isSelected = selected === stance;
         const isDisabled = disabled || (anyBusy && !isBusy);
@@ -44,7 +46,7 @@ export function ClaimConfirmBar({ onConfirm, busy, selected, disabled }: ClaimCo
             testID={`intel-confirm-${stance}`}
             accessibilityRole="button"
             accessibilityLabel={label}
-            accessibilityState={{ selected: isSelected, disabled: isDisabled, busy: isBusy }}
+            accessibilityState={{ selected: isSelected, disabled: isDisabled, busy: isBusy }} {...webState({ selected: isSelected, disabled: isDisabled, busy: isBusy })}
             disabled={isDisabled}
             onPress={() => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -52,17 +54,16 @@ export function ClaimConfirmBar({ onConfirm, busy, selected, disabled }: ClaimCo
             }}
             style={({ pressed }) => [
               styles.btn,
-              isSelected && { borderColor: tint, backgroundColor: tint + '14' },
-              isDisabled && !isBusy && styles.btnDisabled,
+              isSelected && styles.btnOn,
               pressed && !isDisabled && styles.btnPressed,
             ]}
           >
             {isBusy ? (
-              <ActivityIndicator size="small" color={tint} />
+              <ActivityIndicator size="small" color={isSelected ? brand.paper : brand.ink} />
             ) : (
-              <Icon size={18} color={isSelected ? tint : color.mute} />
+              <Icon size={26} strokeWidth={2.1} color={isSelected ? brand.paper : isDisabled ? brand.secondary : brand.ink} />
             )}
-            <Text style={[styles.label, isSelected && { color: tint }]}>{label}</Text>
+            <Text style={[styles.label, isDisabled && !isBusy && styles.labelOff, isSelected && styles.labelOn]}>{label}</Text>
           </Pressable>
         );
       })}
@@ -72,20 +73,10 @@ export function ClaimConfirmBar({ onConfirm, busy, selected, disabled }: ClaimCo
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: space.sm },
-  btn: {
-    flex: 1,
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    paddingVertical: space.md,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-    minHeight: 60,
-  },
-  btnPressed: { opacity: 0.85 },
-  btnDisabled: { opacity: 0.4 },
-  label: { ...typography.label, color: color.mute },
+  btn: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.sm, minHeight: 104, paddingVertical: space.lg, paddingHorizontal: space.sm, borderRadius: corner.tile, backgroundColor: brand.soft },
+  btnOn: { backgroundColor: brand.ink },
+  btnPressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  label: { fontSize: 16, lineHeight: 21, fontWeight: '800', letterSpacing: -0.3, textAlign: 'center', color: brand.ink },
+  labelOff: { color: brand.secondary },
+  labelOn: { color: brand.paper },
 });

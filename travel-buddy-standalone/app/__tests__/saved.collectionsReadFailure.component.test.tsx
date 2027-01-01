@@ -169,8 +169,17 @@ describe('Collection management', () => {
     expect(screen.queryByText('Rename collection')).toBeNull();
   });
 
-  it('keeps a collection after a failed delete and removes it only on a successful retry', async () => {
+  it('says that only an empty collection can be deleted, which is what the server holds to', async () => {
     mockRead.mockResolvedValue({ ok: true, data: [COL] });
+    mockDelete.mockResolvedValueOnce(false);
+    await render(<SavedScreen />);
+    await fireEvent.press(await screen.findByLabelText('Delete Food'));
+    expect(await screen.findByText('Only an empty collection can be deleted. Move its items to another one first.')).toBeTruthy();
+    expect(screen.getByText('Food')).toBeTruthy();
+  });
+
+  it('keeps a collection after a failed delete and removes it only on a successful retry', async () => {
+    mockRead.mockResolvedValue({ ok: true, data: [{ ...COL, itemCount: 0 }] });
     const request = deferred<boolean>();
     mockDelete.mockReturnValueOnce(request.promise).mockResolvedValueOnce(true);
     await render(<SavedScreen />);
@@ -290,7 +299,7 @@ describe('Saved — a failed collections read', () => {
     expect(screen.queryByText('No collections yet')).toBeNull();
     expect(screen.queryByText('Starter ideas')).toBeNull();
 
-    await fireEvent.press(screen.getByLabelText('Retry'));
+    await fireEvent.press(screen.getByLabelText('Try again'));
     await screen.findByText('Food');
     expect(mockRead).toHaveBeenCalledTimes(2);
   });
@@ -313,7 +322,7 @@ describe('Saved — a failed collections read', () => {
     await fireEvent.press(await screen.findByText('Food'));
     expect(screen.getByText('This collection could not be loaded. Please try again.')).toBeTruthy();
     expect(screen.queryByText('Nothing saved here yet')).toBeNull();
-    await fireEvent.press(screen.getByLabelText('Retry'));
+    await fireEvent.press(screen.getByLabelText('Try again'));
     await fireEvent.press(await screen.findByLabelText('Add Night market to collection'));
     await fireEvent.press(await screen.findByLabelText('Save to Vietnam'));
     expect(mockSave).toHaveBeenCalledWith('place', 'p-1', 'c-2');

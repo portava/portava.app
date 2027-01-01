@@ -60,17 +60,17 @@ export async function submitReviewed<T>(
 ) {
   const owner = pendingRoamOwner(viewer),
     slot = submissionPrefix(owner.ownerId) + submissionKey(submission);
-  if (inFlight.has(slot)) throw Error("This submission is in progress.");
+  if (inFlight.has(slot)) throw Error("This is already being sent. Wait a moment for the answer.");
   inFlight.add(slot);
   try {
     const saved = await AsyncStorage.getItem(slot);
     if (retry && saved !== JSON.stringify(submission))
-      throw Error("This saved submission has changed.");
+      throw Error("This has changed in the meantime. Open this page again to see how it stands.");
     if (!retry && saved)
-      throw Error("Review your interrupted submission before sending another.");
-    if (!owner.isCurrent()) throw Error("Sign in again to submit.");
+      throw Error("Something you sent earlier is still open. Send it again or forget it, here on this page, before you send something new.");
+    if (!owner.isCurrent()) throw Error("Sign in again to send this.");
     if (!retry) await AsyncStorage.setItem(slot, JSON.stringify(submission));
-    if (!owner.isCurrent()) throw Error("Sign in again to submit.");
+    if (!owner.isCurrent()) throw Error("Sign in again to send this.");
     const result = await send(submission, owner);
     await AsyncStorage.removeItem(slot);
     return result;
@@ -82,7 +82,7 @@ export async function submitReviewed<T>(
 export async function forgetSubmission(viewer: string, s: RoamSubmission) {
   const owner = pendingRoamOwner(viewer),
     slot = submissionPrefix(viewer) + submissionKey(s);
-  if (inFlight.has(slot)) throw Error("This submission is in progress.");
+  if (inFlight.has(slot)) throw Error("This is already being sent. Wait a moment for the answer.");
   inFlight.add(slot);
   try {
     if (
@@ -130,16 +130,16 @@ async function perform<T>(
   const owner = pendingRoamOwner(viewer),
     slot = prefix(owner.ownerId) + outing;
   if (inFlight.has(slot))
-    throw new Error("This outing request is still being checked.");
+    throw new Error("An earlier step at this outing is still being checked. Wait a moment, then try again.");
   inFlight.add(slot);
   try {
     const saved = await AsyncStorage.getItem(slot);
     if (!owner.isCurrent()) throw new Error("Sign in to check this outing.");
     if (resolve && !saved)
-      throw new Error("This interruption has already been checked.");
+      throw new Error("This has already been checked.");
     if (!resolve && saved)
       throw new Error(
-        "Check the interrupted request before sending another action.",
+        "An earlier step at this outing has no answer yet. Press \"Check interrupted request\" on this page first.",
       );
     const key = saved ?? uuid.v4();
     if (!resolve) await AsyncStorage.setItem(slot, key);

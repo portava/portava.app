@@ -118,7 +118,7 @@ served by `router.post("/v1/intel/observations/:id/claims:action")`
 76 `/api/...` mentions in the client sit in comments. Excluding them cuts the legacy list
 from 114 to 39. The canonical case, verified at the call site:
 
-- `app/map/index.tsx:1164` and `app/map/__tests__/projectedPlaces.component.test.tsx:7`
+- `app/map/index.tsx:1061` and `app/map/__tests__/projectedPlaces.component.test.tsx:7`
   both name `GET /api/discovery/places`. **No such route exists on the server.**
 - The real call is `getDiscoveryPlaces()` at `src/services/discovery.ts:474`, which fetches
   `` `${base}/api/discovery?${params}` `` at **`src/services/discovery.ts:521`**.
@@ -136,7 +136,7 @@ Seven comment-only mentions name no route that exists:
 | `/api/threads/:threadId/telegraph` | `src/services/telegraphChat.ts:3` |
 | `/api/admin/trust` | `src/services/trustAdmin.ts:4` |
 | `/api/visuals` | `src/services/visuals.ts:2` |
-| `/api/discovery/places` | `app/map/index.tsx:1164` |
+| `/api/discovery/places` | `app/map/index.tsx:1061` |
 
 ### Reading a chain in the JSON
 
@@ -148,8 +148,8 @@ an empty `screens` while `consumers` names the component - worked example:
 POST /api/threads/:threadId/telegraph/suggestions/:suggestionId/dismiss
   server   artifacts/api-server/src/routes/telegraphChat.ts:255
   client   dismissSuggestion()  src/services/telegraphChat.ts:139 (fetch at :144)
-  compnt   src/components/TelegraphSuggestionTray.tsx:262
-  screen   app/messages/[id].tsx:2364          <- second hop, not in `screens`
+  compnt   src/components/TelegraphSuggestionTray.tsx:263
+  screen   app/messages/[id].tsx:2302          <- second hop, not in `screens`
 ```
 
 So `screens: []` means "not reached in one hop", never "unreachable". 402 of the 849
@@ -184,14 +184,14 @@ Guard: `src/context/__tests__/availabilityStore.noMockSeed.component.test.tsx`.
 
 | Site | Gate | Why it stays |
 | --- | --- | --- |
-| `src/hooks/usePassport.ts:197` | `!isSupabaseConfigured` | Only reachable with no backend configured, where there is no real user to misrepresent. |
+| `src/hooks/usePassport.ts:224` | `!isSupabaseConfigured` | Only reachable with no backend configured, where there is no real user to misrepresent. |
 
 City Pulse clears the event list when the authenticated fetch fails. See `src/hooks/useCityPulse.ts:80#if (!cancelled) setBatch`.
 
 ### Safe Return entry points
 
 The earlier finding about the missing recipient screen is resolved in the current checkout.
-`travel-buddy-standalone/app/safe-return/[shareId].tsx:28` mounts `LiveShareRecipientView`.
+`travel-buddy-standalone/app/safe-return/[shareId].tsx:29` mounts `LiveShareRecipientView`.
 The server checks the recipient before serving the share
 (`artifacts/api-server/src/routes/safeReturn.ts:1030#requireSafeReturnRecipient`).
 The local renderer covers active, ended, forbidden and retry responses.
@@ -201,26 +201,26 @@ The sender uses `startLiveShare` and `stopLiveShare` in
 `travel-buddy-standalone/src/services/safeReturn.ts:258#startLiveShare` and
 `travel-buddy-standalone/src/services/safeReturn.ts:420#stopLiveShare`.
 The full card and expanded banner share one session list in
-`travel-buddy-standalone/src/components/safeReturn/ActiveSafeReturnCard.tsx:439#SessionShares`.
+`travel-buddy-standalone/src/components/safeReturn/ActiveSafeReturnCard.tsx:437#SessionShares`.
 The list restores individual stop buttons via
 `travel-buddy-standalone/src/services/safeReturn.ts:513#getSenderShares`.
 Reopening the screen and an unconfirmed start or stop trigger a read.
 Local renderer tests simulate fresh mounts. Native process restart still needs a device.
-The Buddy screen calls them in `travel-buddy-standalone/app/(rent-a-buddy)/active.tsx:297`
-and `travel-buddy-standalone/app/(rent-a-buddy)/active.tsx:279`.
+The Buddy screen starts a share in `travel-buddy-standalone/app/(rent-a-buddy)/active.tsx:282#startLiveShare`
+and shows the same list, which stops one, in `travel-buddy-standalone/app/(rent-a-buddy)/active.tsx:594#SessionShares`.
 
 The Live Pulse card asks for confirmation and reads the current timer in
-`travel-buddy-standalone/src/components/LivePulseCard.tsx:290#reviewSafety`.
+`travel-buddy-standalone/src/components/LivePulseCard.tsx:307#reviewSafety`.
 A personal check-in or 15-minute extension uses the reviewed session, status and deadline.
 An airport return opens its Layover dashboard for the checkpoint.
 The rail supplies the refresh callback at
-`travel-buddy-standalone/src/components/LivePulseRail.tsx:176#onActionDone`.
+`travel-buddy-standalone/src/components/LivePulseRail.tsx:207#onActionDone`.
 
 ### Sign-in persistence
 
-The "Remember me" checkbox starts unchecked (`travel-buddy-standalone/app/(auth)/sign-in.tsx:218#const [rememberMe, setRememberMe]`).
+The "Remember me" checkbox starts unchecked (`travel-buddy-standalone/app/(auth)/sign-in.tsx:135#const [rememberMe, setRememberMe]`).
 The screen passes that choice to the password, Google and Apple sign-in services
-and disables the checkbox during submission (`travel-buddy-standalone/app/(auth)/sign-in.tsx:727#checked: rememberMe`).
+and disables the checkbox during submission (`travel-buddy-standalone/app/(auth)/sign-in.tsx:534#checked: rememberMe`).
 The [existing client](../../travel-buddy-standalone/src/lib/supabase.ts#L27)
 keeps a temporary login and its refreshes in the app process. A remembered login
 uses the existing platform store. Server expiry and revocation still apply.
@@ -231,7 +231,7 @@ uses the existing platform store. Server expiry and revocation still apply.
 `POST /api/map/compass-command` (`mapSearch.ts:230`) genuinely have no client caller.
 
 **`/api/map/search` was NOT wired, on purpose.** `MapSearchSheet` is not unmounted - it is
-mounted at `app/map/index.tsx:3397` - and it already searches, via `searchUnified()`
+mounted at `app/map/index.tsx:3302` - and it already searches, via `searchUnified()`
 (`src/services/discovery.ts:793`) against `GET /api/discovery/search`
 (`discovery.ts:825`). Re-pointing it would be a regression on two counts:
 
@@ -265,7 +265,7 @@ The full list is in the JSON under `orphanClientFunctions`. The concentrations:
 | `src/services/trips.ts` | 3 |
 
 Counting these needs care in one specific way. `import * as rentABuddy from ...` followed
-by `rentABuddy.acceptBooking(id)` (`app/(rent-a-buddy)/buddy-dashboard/requests.tsx:403`)
+by `rentABuddy.acceptBooking(id)` (`app/(rent-a-buddy)/buddy-dashboard/requests.tsx:376`)
 is a real consumer, and a named-import-only test reports all 86 of that module's wrappers
 as orphans. Resolving namespace imports drops the count from 217 to 192.
 

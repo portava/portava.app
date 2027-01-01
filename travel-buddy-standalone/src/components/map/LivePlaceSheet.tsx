@@ -33,8 +33,16 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { HelpCircle, Image as ImageIcon, Plus, X } from 'lucide-react-native';
-import { avatar, dot, radius, space, type as t } from '../../theme/tokens.ts';
+import {
+  Ban, Briefcase, CalendarCheck, CalendarDays, CalendarPlus, CircleQuestionMark, Compass, Eye, Flag, Flame, Footprints, Heart, Landmark, MapPin,
+  MessageCircle, Navigation, Plane, Plus, Sparkles, UserPlus, Users, X, type LucideIcon,
+} from 'lucide-react-native';
+import { StampIcon } from '../stamps/StampIcon.tsx'; import { PortavaShareIcon } from '../icons/PortavaShareIcon.tsx';
+import { avatar, dot, maxTextScale, radius } from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { mapChrome } from '../../theme/mapChrome.ts';
+import { mapInk, mapLook } from './mapLook.ts';
+import { MAP_SHEET_PAD, MAP_SHEET_WIDTH, MapSheetLabel, MapSheetSign, mapSheet } from './MapSheetParts.tsx';
 import { DisplayMediaImage } from '../ui/DisplayMediaImage.tsx';
 import {
   isForecastKind,
@@ -42,6 +50,7 @@ import {
   type MapObject,
   type MapObjectKind,
 } from '../../types/mapObjects.ts';
+import { isApproximate } from '../../types/mapTypes.ts';
 import {
   clearActiveDecision,
   currentDecisionId,
@@ -101,26 +110,28 @@ export function nearestSnap(fraction: number): LivePlaceSnapPoint {
   return best;
 }
 
-// ── Dark-mode-first palette (§4) ──────────────────────────────────────────────
+// ── What the actions and the kinds look like ─────────────────────────────────
 
-const dark = {
-  sheet: '#0E1216',
-  raised: '#171C22',
-  raisedAlt: '#1F262E',
-  hairline: '#2A323B',
-  text: '#F2F5F7',
-  textMute: 'rgba(242,245,247,0.62)',
-  textFaint: 'rgba(242,245,247,0.40)',
-  scrim: 'rgba(4,6,8,0.55)',
-  accent: '#FF4D2E',
-  live: '#34D399',
-  onAccent: '#0E1216',
-} as const;
+const ACTION_SIGN: Record<MapAction, LucideIcon> = {
+  navigate: Navigation, save: Plus, ask_compass: Compass, add_to_trip: CalendarPlus, meet_here: Users, share: Plus, contribute: Plus,
+  report: Flag, view: Eye, join: CalendarCheck, follow: UserPlus, book: Briefcase, message: MessageCircle, block: Ban, create_checkpoint: Flag,
+};
+const KIND_SIGN: Partial<Record<MapObjectKind, LucideIcon>> = {
+  event: CalendarDays, hidden_gem: Sparkles, trip_stop: Plane, buddy_zone: Users, crew_member: Heart, activity_zone: Flame, crowd_flow: Footprints, social_zone: Users, place: Landmark,
+};
+
+function ActionSign({ action, tint, size }: { action: MapAction; tint: string; size: number }) {
+  // The two marks of the app itself are drawn finer than the others: larger, they weigh the same.
+  if (action === 'save') return <StampIcon size={size + 6} color={tint} />;
+  if (action === 'share') return <PortavaShareIcon size={size + 4} color={tint} />;
+  const Icon = ACTION_SIGN[action];
+  return <Icon size={size} color={tint} strokeWidth={2.3} />;
+}
 
 // ── Small pieces ──────────────────────────────────────────────────────────────
 
-function SectionLabel({ children }: { children: React.ReactNode }) {
-  return <Text style={s.sectionLabel}>{children}</Text>;
+function SectionLabel({ children }: { children: string }) {
+  return <MapSheetLabel style={s.sectionLabel}>{children}</MapSheetLabel>;
 }
 
 function StatRow({ label, value }: { label: string; value: string }) {
@@ -139,9 +150,9 @@ function StatRow({ label, value }: { label: string; value: string }) {
  */
 function ContributePrompt({ reason, onPress }: { reason: string; onPress: () => void }) {
   return (
-    <Pressable style={s.contribute} onPress={onPress} accessibilityRole="button">
-      <Plus size={13} color={dark.accent} />
-      <Text style={s.contributeText} numberOfLines={2}>
+    <Pressable style={({ pressed }) => [s.contribute, pressed && mapLook.pressed]} onPress={onPress} accessibilityRole="button">
+      <View style={s.contributeSign}><Plus size={18} color={brand.ink} strokeWidth={2.6} /></View>
+      <Text style={s.contributeText}>
         {reason}. Add what you see?
       </Text>
     </Pressable>
@@ -458,7 +469,10 @@ export function LivePlaceSheet({
   const metaLine = placeMetaLine(vm);
   const headline = liveStateHeadline(vm.liveState);
   const canContribute = object.interaction?.contributable === true && contributionsEnabled;
-  const heroWidth = screenW;
+  const peek = snap === 'peek';
+  const kindSign = KIND_SIGN[object.kind] ?? MapPin;
+  /** A thing the server only gives as an area. Its distance is one to that area, so the sheet says so. A zone is an area by its nature. */
+  const areaOnly = isApproximate(object.privacyClass) && !TELEMETRY_ZONE_KINDS.includes(object.kind);
 
   /**
    * §22: with capture off, a CONTRIBUTABLE object's `report` is removed rather
@@ -479,6 +493,8 @@ export function LivePlaceSheet({
     extrapolate: 'clamp',
   });
 
+  const [mainAction, ...otherActions] = visibleActions;
+
   return (
     <View style={s.root} pointerEvents="box-none">
       {/* Scrim only at Full — §32 keeps the map visible behind Peek and Half. */}
@@ -495,14 +511,17 @@ export function LivePlaceSheet({
 
       <Animated.View testID="live-place-sheet" onAccessibilityEscape={handleClose} style={[s.sheet, { height: sheetH, transform: [{ translateY }] }]}>
         {/* Drag region — the PanResponder lives here so the ScrollView below
-            keeps its own gestures at Full. */}
+            keeps its own gestures at Full. It lies over the photo. */}
         <View {...pan.panHandlers} testID="live-place-drag" style={s.dragRegion}>
-          <SheetHandle snap={snap} onSnap={animateTo} color={dark.textFaint} />
+          <SheetHandle snap={snap} onSnap={animateTo} color={mapInk.words} />
         </View>
 
-        <Pressable accessibilityRole="button" style={s.closeBtn} onPress={handleClose} hitSlop={8} accessibilityLabel="Close">
-          <X size={16} color={dark.textMute} />
-        </Pressable><HideCardMenu card={fromMapObject(object)} label={`Hide or mute from ${vm.title}`} style={[s.closeBtn, s.hideBtn]} tint={dark.textMute} />
+        <View style={s.corner}>
+          <HideCardMenu card={fromMapObject(object)} label={`Hide or mute from ${vm.title}`} style={s.cornerBtn} face={s.cornerFace} tint={mapInk.words} />
+          <Pressable accessibilityRole="button" style={({ pressed }) => [s.cornerBtn, pressed && mapLook.pressed]} onPress={handleClose} accessibilityLabel="Close">
+            <View style={s.cornerFace}><X size={19} color={mapInk.words} strokeWidth={2.5} /></View>
+          </Pressable>
+        </View>
 
         <ScrollView
           style={s.scroll}
@@ -510,85 +529,126 @@ export function LivePlaceSheet({
           showsVerticalScrollIndicator={false}
           scrollEnabled={snap === 'full'}
         >
-          {/* ── Hero photo / recent Moment ── */}
-          {vm.heroPhotoUrl ? (
+          {/* ── Hero photo / recent Moment ── At Peek there is room for one row: a small picture, and the name beside it. */}
+          {peek ? (
+            <View style={s.peekRow}>
+              <View style={s.peekPhoto}>
+                {vm.heroPhotoUrl
+                  ? <DisplayMediaImage uri={vm.heroPhotoUrl} width={PEEK_PHOTO} height={PEEK_PHOTO} alt={vm.title} fallback={<PeekSign icon={kindSign} />} />
+                  : <PeekSign icon={kindSign} />}
+              </View>
+              <View style={s.peekWords}>
+                <Text style={s.peekTitle} numberOfLines={2} maxFontSizeMultiplier={maxTextScale.title}>{vm.title}</Text>
+                {metaLine || vm.subtitle || areaOnly ? <Text style={s.peekMeta} numberOfLines={areaOnly ? 2 : 1}>{[areaOnly && AREA_ONLY, metaLine, vm.subtitle].filter(Boolean).join(' · ')}</Text> : null}
+              </View>
+            </View>
+          ) : vm.heroPhotoUrl ? (
             <View style={s.hero}>
               <DisplayMediaImage
                 uri={vm.heroPhotoUrl}
-                width={heroWidth}
-                height={168}
+                width={Math.min(screenW, MAP_SHEET_WIDTH)}
+                height={HERO}
                 alt={vm.title}
-                fallbackBg={dark.raisedAlt}
-                fallbackIcon={<ImageIcon size={22} color={dark.textFaint} />}
+                fallback={<PeekSign icon={kindSign} />}
               />
               {vm.heroIsMoment ? (
                 <View style={s.heroBadge}>
-                  <Text style={s.heroBadgeText}>RECENT MOMENT</Text>
+                  <Text style={s.heroBadgeText}>Recent moment</Text>
                 </View>
               ) : null}
             </View>
           ) : null}
 
-          <View style={[s.body, !vm.heroPhotoUrl && s.bodyAlone]}>
+          <View style={[s.body, !peek && !vm.heroPhotoUrl && s.bodyAlone]}>
             {/* ── Name · type · distance ── */}
-            <Text style={s.title} numberOfLines={2}>
-              {vm.title}
-            </Text>
-            {metaLine ? <Text style={s.meta}>{metaLine}</Text> : null}
-            {vm.subtitle ? (
-              <Text style={s.subtitle} numberOfLines={2}>
+            {peek ? null : (
+              <>
+                <Text style={s.title} accessibilityRole="header">
+                  {vm.title}
+                </Text>
+                {metaLine ? <Text style={s.meta}>{metaLine}</Text> : null}
+              </>
+            )}
+            {vm.subtitle && !peek ? (
+              <Text style={s.subtitle}>
                 {vm.subtitle}
               </Text>
             ) : null}
+            {areaOnly && !peek ? <Text style={s.areaOnly}>{AREA_ONLY}, not the exact spot</Text> : null}
 
             {/* ── LIVE STATE (§8) + Why? (§9) ── */}
             {vm.liveState ? (
-              <View style={s.block}>
-                <View style={s.blockHead}>
-                  <SectionLabel>LIVE STATE</SectionLabel>
-                  {onWhyPress ? (
-                    <Pressable
-                      style={s.whyBtn}
-                      onPress={() => onWhyPress(object)}
-                      hitSlop={6}
-                      accessibilityRole="button"
-                      accessibilityLabel="Why Rumazi says this"
-                    >
-                      <HelpCircle size={12} color={dark.textMute} />
-                      <Text style={s.whyText}>Why?</Text>
-                    </Pressable>
-                  ) : null}
+              <View style={s.live}>
+                <View style={s.liveWords}>
+                  <View style={s.headlineRow}>
+                    {vm.liveState.isLive ? <View style={s.livePip} /> : null}
+                    <Text style={s.headline} accessibilityLabel={`Live state: ${headline}`}>{headline}</Text>
+                  </View>
+                  <View style={s.freshnessRow}>
+                    {vm.liveState.updatedLabel ? (
+                      <Text style={mapSheet.small}>{vm.liveState.updatedLabel}</Text>
+                    ) : null}
+                    {vm.liveState.confidenceLabel ? (
+                      <View style={s.confidencePill}>
+                        <Text style={s.confidenceText}>{vm.liveState.confidenceLabel}</Text>
+                      </View>
+                    ) : null}
+                  </View>
                 </View>
-
-                <View style={s.headlineRow}>
-                  {vm.liveState.isLive ? <View style={s.livePip} /> : null}
-                  <Text style={s.headline}>{headline}</Text>
-                </View>
-
-                <View style={s.freshnessRow}>
-                  {vm.liveState.updatedLabel ? (
-                    <Text style={s.freshness}>{vm.liveState.updatedLabel}</Text>
-                  ) : null}
-                  {vm.liveState.confidenceLabel ? (
-                    <View style={s.confidencePill}>
-                      <Text style={s.confidenceText}>{vm.liveState.confidenceLabel}</Text>
-                    </View>
-                  ) : null}
-                </View>
+                {onWhyPress ? (
+                  <Pressable
+                    style={({ pressed }) => [s.whyBtn, pressed && mapLook.pressed]}
+                    onPress={() => onWhyPress(object)}
+                    hitSlop={6}
+                    accessibilityRole="button"
+                    accessibilityLabel="Why Rumazi says this"
+                  >
+                    <CircleQuestionMark size={17} color={mapInk.words} strokeWidth={2.3} />
+                    <Text style={s.whyText}>Why?</Text>
+                  </Pressable>
+                ) : null}
               </View>
             ) : canContribute && isSectionMissing(vm, 'live_state') ? (
-              <View style={s.block}>
-                <SectionLabel>LIVE STATE</SectionLabel>
-                <ContributePrompt
-                  reason={missingReason(vm, 'live_state') ?? 'No live reading here'}
-                  onPress={() => onContribute?.(object)}
-                />
+              <ContributePrompt
+                reason={missingReason(vm, 'live_state') ?? 'No live reading here'}
+                onPress={() => onContribute?.(object)}
+              />
+            ) : null}
+
+            {/* ── ACTIONS ── The first one is the main button of the sheet; the others stand below it. */}
+            {mainAction ? (
+              <View style={s.actions}>
+                <Pressable
+                  style={({ pressed }) => [s.mainBtn, pressed && mapLook.pressed]}
+                  onPress={() => handleAction(mainAction, object)}
+                  accessibilityRole="button"
+                  accessibilityLabel={LIVE_PLACE_ACTION_LABELS[mainAction]}
+                >
+                  <ActionSign action={mainAction} tint={brand.ink} size={20} />
+                  <Text style={s.mainText}>{LIVE_PLACE_ACTION_LABELS[mainAction]}</Text>
+                </Pressable>
+                {otherActions.length > 0 ? (
+                  <View style={s.actionRow}>
+                    {otherActions.map((action) => (
+                      <Pressable
+                        key={action}
+                        style={({ pressed }) => [s.actionBtn, pressed && mapLook.pressed]}
+                        onPress={() => handleAction(action, object)}
+                        accessibilityRole="button"
+                        accessibilityLabel={LIVE_PLACE_ACTION_LABELS[action]}
+                      >
+                        <ActionSign action={action} tint={mapInk.words} size={17} />
+                        <Text style={s.actionText}>{LIVE_PLACE_ACTION_LABELS[action]}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : null}
               </View>
             ) : null}
 
             {/* ── CROWD / TREND / VIBE ── */}
             {vm.crowd ? (
-              <View style={s.block}>
+              <View style={s.stats}>
                 {vm.crowd.crowdLabel ? <StatRow label="Crowd" value={vm.crowd.crowdLabel} /> : null}
                 {vm.crowd.trendLabel ? <StatRow label="Trend" value={vm.crowd.trendLabel} /> : null}
                 {vm.crowd.vibeLabel ? <StatRow label="Vibe" value={vm.crowd.vibeLabel} /> : null}
@@ -597,74 +657,44 @@ export function LivePlaceSheet({
 
             {/* ── SOCIAL ── */}
             {vm.social ? (
-              <View style={s.block}>
-                <SectionLabel>SOCIAL</SectionLabel>
+              <View>
+                <SectionLabel>Social</SectionLabel>
                 {vm.social.friendsHereLabel ? (
-                  <Text style={s.line}>{vm.social.friendsHereLabel}</Text>
+                  <Text style={mapSheet.lead}>{vm.social.friendsHereLabel}</Text>
                 ) : null}
                 {vm.social.travelersInterestedLabel ? (
-                  <Text style={s.line}>{vm.social.travelersInterestedLabel}</Text>
+                  <Text style={mapSheet.lead}>{vm.social.travelersInterestedLabel}</Text>
                 ) : null}
                 {vm.social.suppressed ? (
-                  <Text style={s.privacyNote}>Presence here is shown in aggregate only.</Text>
+                  <Text style={[mapSheet.text, s.privacyNote]}>Presence here is shown in aggregate only.</Text>
                 ) : null}
               </View>
             ) : null}
 
             {/* ── ACCESS ── */}
             {vm.access ? (
-              <View style={s.block}>
-                <SectionLabel>ACCESS</SectionLabel>
+              <View>
+                <SectionLabel>Access</SectionLabel>
                 <View style={s.chipRow}>
-                  {vm.access.queueLabel ? (
-                    <View style={s.chip}>
-                      <Text style={s.chipText}>{vm.access.queueLabel}</Text>
+                  {[vm.access.queueLabel, vm.access.openUntilLabel, vm.access.priceLabel].map((label) => (label ? (
+                    <View key={label} style={s.chip}>
+                      <Text style={s.chipText}>{label}</Text>
                     </View>
-                  ) : null}
-                  {vm.access.openUntilLabel ? (
-                    <View style={s.chip}>
-                      <Text style={s.chipText}>{vm.access.openUntilLabel}</Text>
-                    </View>
-                  ) : null}
-                  {vm.access.priceLabel ? (
-                    <View style={s.chip}>
-                      <Text style={s.chipText}>{vm.access.priceLabel}</Text>
-                    </View>
-                  ) : null}
+                  ) : null))}
                 </View>
               </View>
             ) : null}
 
             {/* ── WHY SHOWN ── */}
             {vm.whyShown.length > 0 ? (
-              <View style={s.block}>
-                <SectionLabel>WHY SHOWN</SectionLabel>
+              <View>
+                <SectionLabel>Why shown</SectionLabel>
                 {vm.whyShown.map((line) => (
                   <View key={line.code} style={s.whyLine}>
                     <View style={s.whyDot} />
-                    <Text style={s.line}>{line.text}</Text>
+                    <Text style={[mapSheet.lead, s.whyWords]}>{line.text}</Text>
                   </View>
                 ))}
-              </View>
-            ) : null}
-
-            {/* ── ACTIONS ── */}
-            {visibleActions.length > 0 ? (
-              <View style={s.block}>
-                <SectionLabel>ACTIONS</SectionLabel>
-                <View style={s.actionRow}>
-                  {visibleActions.map((action) => (
-                    <Pressable
-                      key={action}
-                      style={s.actionBtn}
-                      onPress={() => handleAction(action, object)}
-                      accessibilityRole="button"
-                      accessibilityLabel={LIVE_PLACE_ACTION_LABELS[action]}
-                    >
-                      <Text style={s.actionText}>{LIVE_PLACE_ACTION_LABELS[action]}</Text>
-                    </Pressable>
-                  ))}
-                </View>
               </View>
             ) : null}
           </View>
@@ -674,135 +704,149 @@ export function LivePlaceSheet({
   );
 }
 
+/** In place of a picture: the kind of the thing, on a ticket. */
+function PeekSign({ icon }: { icon: LucideIcon }) {
+  return <View style={s.noPhoto}><MapSheetSign icon={icon} /></View>;
+}
+
 // ── Styles ────────────────────────────────────────────────────────────────────
+
+/** The picture at Half and Full: high enough to lead, and the main button still shows at Half. */
+const HERO = 176;
+const PEEK_PHOTO = 72;
+const AREA_ONLY = 'Approximate area';
 
 const s = StyleSheet.create({
   root: { ...StyleSheet.absoluteFillObject, zIndex: 40 },
-  scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: dark.scrim },
-  sheet: {
+  scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: mapChrome.scrimSoft },
+  sheet: { // in a wide window a column in the middle, like the other sheets
     position: 'absolute',
-    left: 0,
-    right: 0,
+    alignSelf: 'center',
+    width: '100%', maxWidth: MAP_SHEET_WIDTH,
     bottom: 0,
-    backgroundColor: dark.sheet,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    backgroundColor: mapChrome.surface,
+    borderTopLeftRadius: corner.card,
+    borderTopRightRadius: corner.card,
     borderTopWidth: 1,
-    borderColor: dark.hairline,
+    borderColor: mapChrome.hairlineStrong,
     overflow: 'hidden',
   },
-  dragRegion: { alignItems: 'center' }, // as high as its button
-  bodyAlone: { paddingTop: 0 }, // without a picture the name begins right below the handle: little can be seen at Peek
-  hideBtn: { right: 50 }, /* beside the close button */ closeBtn: {
-    position: 'absolute',
-    right: 12,
-    top: 10,
-    zIndex: 2,
-    width: avatar.s30,
-    height: avatar.s30,
-    borderRadius: avatar.s30 / 2,
-    backgroundColor: dark.raised,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  dragRegion: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 1, alignItems: 'center' }, // as high as its button
+  corner: { position: 'absolute', top: 5, right: 8, zIndex: 2, flexDirection: 'row' },
+  /** 44 to touch, 36 to look at. */
+  cornerBtn: { width: avatar.s44, height: avatar.s44, alignItems: 'center', justifyContent: 'center' },
+  cornerFace: { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, backgroundColor: mapChrome.surfaceInset, alignItems: 'center', justifyContent: 'center' },
   scroll: { flex: 1 },
-  scrollContent: { paddingBottom: 32 },
+  scrollContent: { paddingBottom: 40 },
 
-  hero: { width: '100%', height: 168, backgroundColor: dark.raisedAlt },
+  peekRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingTop: 50, paddingHorizontal: MAP_SHEET_PAD },
+  peekPhoto: { width: PEEK_PHOTO, height: PEEK_PHOTO, borderRadius: corner.tile - 4, overflow: 'hidden', backgroundColor: mapChrome.surfaceInset },
+  peekWords: { flex: 1, gap: 2 },
+  peekTitle: { fontSize: 21, lineHeight: 24, fontWeight: '800', letterSpacing: -0.7, color: mapInk.words },
+  peekMeta: { fontSize: 14, lineHeight: 19, letterSpacing: -0.1, color: mapInk.quiet },
+  noPhoto: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 10, backgroundColor: mapChrome.surfaceInset },
+
+  hero: { width: '100%', height: HERO, backgroundColor: mapChrome.surfaceInset },
   heroBadge: {
     position: 'absolute',
-    left: 12,
-    bottom: 10,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(14,18,22,0.78)',
-  },
-  heroBadgeText: { ...t.stamp, fontSize: 9, letterSpacing: 1, color: dark.text },
-
-  body: { paddingHorizontal: space.lg, paddingTop: space.md },
-  title: { ...t.title, fontSize: 20, color: dark.text },
-  meta: { ...t.small, fontSize: 12, color: dark.textMute, marginTop: 3 },
-  subtitle: { ...t.small, fontSize: 12, color: dark.textFaint, marginTop: 3 },
-
-  block: {
-    marginTop: space.lg,
-    backgroundColor: dark.raised,
-    borderRadius: radius.md,
+    left: 14,
+    bottom: 14,
     paddingHorizontal: 12,
-    paddingVertical: 11,
-  },
-  blockHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  sectionLabel: { ...t.stamp, fontSize: 10, letterSpacing: 1.2, color: dark.textFaint },
-
-  headlineRow: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 6 },
-  livePip: { width: dot.s7, height: dot.s7, borderRadius: dot.s7 / 2, backgroundColor: dark.live },
-  headline: { ...t.heading, fontSize: 17, color: dark.text, flex: 1 },
-  freshnessRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 },
-  freshness: { ...t.small, fontSize: 11, color: dark.textMute },
-  confidencePill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingVertical: 6,
     borderRadius: radius.pill,
-    backgroundColor: dark.raisedAlt,
+    backgroundColor: mapInk.words,
   },
-  confidenceText: { ...t.small, fontSize: 10, color: dark.textMute },
+  heroBadgeText: { fontSize: 14, lineHeight: 18, fontWeight: '700', letterSpacing: -0.2, color: brand.ink },
+
+  body: { paddingHorizontal: MAP_SHEET_PAD, paddingTop: 14 },
+  bodyAlone: { paddingTop: 50 }, // below the handle and the two buttons
+  title: { ...voice.section, color: mapInk.words },
+  meta: { ...mapSheet.text, marginTop: 3 },
+  subtitle: { ...mapSheet.text, marginTop: 3 },
+  areaOnly: { ...mapSheet.text, marginTop: 3, fontWeight: '700', color: mapInk.words },
+
+  live: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 12 },
+  liveWords: { flex: 1, gap: 3 },
+  sectionLabel: { paddingTop: 24, paddingBottom: 6 },
+  headlineRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  livePip: { width: dot.s10, height: dot.s10, borderRadius: dot.s10 / 2, backgroundColor: brand.orange },
+  headline: { fontSize: 18, lineHeight: 23, fontWeight: '800', letterSpacing: -0.5, color: mapInk.words, flex: 1 },
+  freshnessRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  confidencePill: {
+    paddingHorizontal: 9,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+    backgroundColor: mapChrome.surfaceInset,
+  },
+  confidenceText: { ...mapSheet.small, fontWeight: '600', color: mapInk.words },
 
   whyBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
+    gap: 6,
+    minHeight: 40,
+    paddingHorizontal: 14,
     borderRadius: radius.pill,
-    backgroundColor: dark.raisedAlt,
+    backgroundColor: mapChrome.surfaceInset,
   },
-  whyText: { ...t.small, fontSize: 11, color: dark.textMute },
+  whyText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: mapInk.words },
 
+  stats: { ...mapSheet.group, marginTop: 20, paddingHorizontal: 16, paddingVertical: 4 },
   statRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 5,
+    gap: 16,
+    minHeight: 44,
+    paddingVertical: 6,
   },
-  statLabel: { ...t.small, fontSize: 12, color: dark.textMute },
-  statValue: { ...t.bodyStrong, fontSize: 13, color: dark.text },
+  statLabel: { ...mapSheet.text },
+  statValue: { ...mapSheet.strong, flexShrink: 1, textAlign: 'right' },
 
-  line: { ...t.body, fontSize: 13, color: dark.text, marginTop: 5 },
-  privacyNote: { ...t.small, fontSize: 11, color: dark.textFaint, marginTop: 6 },
+  privacyNote: { marginTop: 4 },
 
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: radius.pill,
-    backgroundColor: dark.raisedAlt,
-  },
-  chipText: { ...t.small, fontSize: 11, color: dark.text },
-
-  whyLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  whyDot: { width: 4, height: 4, borderRadius: 2, backgroundColor: dark.accent, marginTop: 5 },
-
-  actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 9 },
-  actionBtn: {
-    minHeight: 38,
     paddingHorizontal: 14,
+    paddingVertical: 8,
     borderRadius: radius.pill,
-    backgroundColor: dark.raisedAlt,
+    backgroundColor: mapChrome.surfaceInset,
+  },
+  chipText: { fontSize: 15, lineHeight: 20, fontWeight: '600', letterSpacing: -0.2, color: mapInk.words },
+
+  whyLine: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 3 },
+  whyDot: { width: dot.s7, height: dot.s7, borderRadius: dot.s7 / 2, backgroundColor: brand.orange, marginTop: 8 },
+  whyWords: { flex: 1 },
+
+  actions: { gap: 10, marginTop: 14 },
+  mainBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9,
+    minHeight: 56, borderRadius: radius.pill, paddingHorizontal: 22, paddingVertical: 12, backgroundColor: brand.orange,
+  },
+  mainText: { ...voice.button, color: brand.ink },
+  actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  actionBtn: {
+    flexDirection: 'row',
+    gap: 7,
+    minHeight: 44,
+    paddingHorizontal: 16,
+    borderRadius: radius.pill,
+    backgroundColor: mapChrome.surfaceInset,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  actionText: { ...t.bodyStrong, fontSize: 13, color: dark.text },
+  actionText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: mapInk.words },
 
   contribute: {
+    ...mapSheet.group,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    marginTop: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 9,
-    borderRadius: radius.sm,
-    backgroundColor: dark.raisedAlt,
+    gap: 12,
+    marginTop: 14,
+    minHeight: 60,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
-  contributeText: { ...t.small, fontSize: 12, color: dark.textMute, flex: 1 },
+  contributeSign: { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, backgroundColor: mapInk.words, alignItems: 'center', justifyContent: 'center' },
+  contributeText: { ...mapSheet.lead, fontWeight: '600', flex: 1 },
 });

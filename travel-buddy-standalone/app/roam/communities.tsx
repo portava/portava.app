@@ -1,5 +1,10 @@
 import React, { useCallback, useRef, useState } from "react";
-import { ScrollView, Text, View, Alert } from "react-native";
+import { ScrollView, StyleSheet, Text, View, Alert } from "react-native";
+import { ArrowLeft, RefreshCw, Users } from "lucide-react-native";
+import { RoamHeadline, RoamNotice, RoamWaiting, roam } from "../../src/features/roam/roamLook.tsx";
+import { TiltName } from "../../src/components/SavedListHead.tsx";
+import { EmptyState } from "../../src/components/ui/EmptyState.tsx";
+import { brand, corner, voice } from "../../src/theme/brand.ts";
 import { mediaReturnHeader } from "../../src/components/ui/RouteBackButton.tsx";
 import { Stack, useFocusEffect } from "expo-router";
 import { useSession } from "../../src/context/SessionContext";
@@ -22,9 +27,9 @@ export default function Communities() {
   return userId && isEnabled("roam_v2_for_you_enabled") ? (
     <Directory key={userId} />
   ) : (
-    <View style={{ padding: 18 }}>
+    <View style={roam.page}>
       <Stack.Screen options={mediaReturnHeader("Community follows")} />
-      <Text>Community follows are unavailable.</Text>
+      <EmptyState icon={Users} title="Community follows are unavailable." />
     </View>
   );
 }
@@ -46,13 +51,13 @@ function Directory() {
     );
     if (!res.ok)
       throw Error(
-        "Community access could not be checked. Refresh to try again.",
+        "", // work() has the words: it knows whether something was to be changed
       );
     const data = await res.json();
     if (signal.aborted) throw Error("Community access expired.");
     return data;
   };
-  async function work(task: () => Promise<void>) {
+  async function work(task: () => Promise<void>, lost = "This could not be loaded. Please try again.", unanswered?: string) {
     if (active.current) return;
     const ctl = new AbortController();
     active.current = ctl;
@@ -67,7 +72,7 @@ function Directory() {
         setSelected(null);
         setMore(false);
         setMessage(
-          errorCopy(err, "Refresh to try again."),
+          errorCopy(err, lost, unanswered),
         );
       }
     } finally {
@@ -112,29 +117,34 @@ function Directory() {
     work(async () => {
       await request("/" + group.id, { action, ...(post ? { post } : {}) });
       await load(post ? group : null);
-    });
+    }, "We could not confirm this. Refresh to see how it stands.", "We could not confirm this. Check your connection, then refresh to see how it stands.");
   return (
-    <ScrollView contentContainerStyle={{ padding: 18, gap: 14 }}>
+    <ScrollView style={roam.page} contentContainerStyle={roam.body}>
       <Stack.Screen
         options={mediaReturnHeader(selected ? selected.name : "Community follows")}
       />
       {selected && (
         <Button
+          icon={ArrowLeft}
           label="Back to communities"
           disabled={busy}
           run={() => void work(() => load(null))}
         />
       )}
-      {message && <Text accessibilityRole="alert">{message}</Text>}
-      {busy && <Text>Loading…</Text>}
+      <View style={roam.words}>{selected ? <TiltName name={selected.name} /> : <RoamHeadline lead="Follow a" accent="community" />}</View>
+      {message && <RoamNotice><Text style={roam.strong} accessibilityRole="alert">{message}</Text></RoamNotice>}
+      {busy && <RoamWaiting>Loading…</RoamWaiting>}
       {selected
         ? sources.map((post) => (
-            <View key={post.id}>
-              <Text>{post.title || "Public post"}</Text>
+            <View key={post.id} style={roam.panel}>
+              <Text style={roam.title}>{post.title || "Public post"}</Text>
               <Button
+                tone={post.attached ? "paper" : "ink"}
+                wide={false}
                 label={
                   post.attached ? "Remove from community" : "Share to community"
                 }
+                spoken={post.title || undefined}
                 disabled={busy}
                 run={() =>
                   void change(
@@ -146,12 +156,19 @@ function Directory() {
               />
             </View>
           ))
-        : groups.map((group) => (
-            <View key={group.id}>
-              <Text>{group.name}</Text>
+        : groups.map((group) => {
+            // Your own stand on ink, those you follow or can follow on the soft panel.
+            const tone = group.owned ? "dim" : "paper";
+            return (
+            <View key={group.id} style={[s.group, group.owned && s.owned]}>
+              <Text style={[s.name, group.owned && s.onInk]}>{group.name}</Text>
+              <View style={roam.acts}>
               {group.published && (
                 <Button
+                  tone={group.following ? tone : group.owned ? "paper" : "ink"}
+                  wide={false}
                   label={group.following ? "Unfollow" : "Follow"}
+                  spoken={group.name}
                   disabled={busy}
                   run={() =>
                     void change(group, group.following ? "unfollow" : "follow")
@@ -160,26 +177,33 @@ function Directory() {
               )}
               {group.owned && !group.published && (
                 <Button
-                  label="Enable community publishing"
+                  tone="main"
+                  wide={false}
+                  label="Publish this community"
+                  spoken={group.name}
                   disabled={busy}
                   run={() => void change(group, "enable")}
                 />
               )}
               {group.owned && group.published && (
                 <Button
+                  tone={tone}
                   label="Manage shared posts"
+                  spoken={group.name}
                   disabled={busy}
                   run={() => void work(() => load(group))}
                 />
               )}
               {group.owned && group.published && (
                 <Button
-                  label="Stop publishing and remove subscriptions"
+                  tone={tone}
+                  label="Stop publishing and remove followers"
+                  spoken={group.name}
                   disabled={busy}
                   run={() =>
                     Alert.alert(
                       `Stop publishing ${group.name}?`,
-                      "Nobody can see it in the list any more, and everyone who follows it stops following it. You can publish it again, but they have to follow it again themselves.",
+                      "Nobody else sees it in this list any more, and everyone who follows it stops following it. Your posts stay, but they are no longer shared to it. You can publish it again, but then it starts without followers and without posts.",
                       [
                         { text: "Keep it", style: "cancel" },
                         { text: "Stop publishing", style: "destructive", onPress: () => void change(group, "disable") },
@@ -188,31 +212,46 @@ function Directory() {
                   }
                 />
               )}
+              </View>
             </View>
-          ))}
+            );
+          })}
       {!busy && !message && (selected ? sources : groups).length === 0 && (
-        <Text>
-          {selected
-            ? "No public posts available."
-            : "No public communities available."}
-        </Text>
-      )}
-      {more && (
-        <Button
-          label="Next page"
-          disabled={busy}
-          run={() =>
-            void work(() =>
-              load(selected, (selected ? sources : groups).at(-1)?.id),
-            )
-          }
+        <EmptyState
+          icon={Users}
+          title={selected
+            ? "You have no public post to share yet."
+            : "There are no communities here yet."}
         />
       )}
-      <Button
-        label="Refresh"
-        disabled={busy}
-        run={() => void work(() => load(selected))}
-      />
+      <View style={roam.acts}>
+        {more && (
+          <Button
+            tone="ink"
+            wide={false}
+            label="Next page"
+            disabled={busy}
+            run={() =>
+              void work(() =>
+                load(selected, (selected ? sources : groups).at(-1)?.id),
+              )
+            }
+          />
+        )}
+        <Button
+          icon={RefreshCw}
+          label="Refresh"
+          disabled={busy}
+          run={() => void work(() => load(selected))}
+        />
+      </View>
     </ScrollView>
   );
 }
+
+const s = StyleSheet.create({
+  group: { gap: 16, borderRadius: corner.card, backgroundColor: brand.soft, padding: 20 },
+  owned: { backgroundColor: brand.ink },
+  name: { ...voice.section, color: brand.ink },
+  onInk: { color: brand.paper },
+});

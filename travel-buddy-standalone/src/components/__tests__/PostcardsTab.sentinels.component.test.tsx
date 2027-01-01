@@ -16,7 +16,7 @@
  */
 
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
+import { render, screen, fireEvent } from '@testing-library/react-native';
 import { PostcardsTab } from '../PostcardsTab.tsx';
 
 // ── Mocks ──────────────────────────────────────────────────────────────────
@@ -245,7 +245,33 @@ describe('PostcardsTab — notice: load_failed', () => {
       />,
     );
     expect(screen.getByText("Postcards didn't load")).toBeTruthy();
-    expect(screen.getByText(/Open this passport again to retry/)).toBeTruthy();
+    // This page cannot read them again: it says what helps, and offers no button.
+    expect(screen.getByText('Try again in a few minutes.')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByTestId('postcard-empty-state')).toBeNull();
   });
+
+  it('can be tried again where the page reads them', async () => {
+    const again = jest.fn();
+    await render(<PostcardsTab postcards={[]} isOwner={false} sentinel="load_failed" onRetry={again} />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(again).toHaveBeenCalledTimes(1);
+  });
+
+  it('a closed wall offers no way to try again', async () => {
+    await render(<PostcardsTab postcards={[]} isOwner={false} sentinel="private" onRetry={jest.fn()} />);
+    expect(screen.getByText('Private passport')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('while they are still being read it does not say that there are none', async () => {
+    await render(<PostcardsTab postcards={[]} isOwner={false} loading />);
+    expect(screen.queryByText('No postcards yet')).toBeNull();
+  });
+});
+
+it('says that postcards are being read: grey tiles alone tell nothing to somebody who only hears the page', async () => {
+  await render(<PostcardsTab postcards={[]} isOwner={false} actions={NO_ACTIONS} loading />);
+  expect(screen.getByRole('progressbar', { name: 'Loading postcards' })).toBeTruthy();
+  expect(screen.queryByTestId('postcard-empty-state')).toBeNull();
 });

@@ -8,10 +8,13 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, Pressable, Switch,
   StyleSheet, ActivityIndicator, Alert,
-} from 'react-native'; import { Modal, DraftChoices, DraftInput, DraftDismiss } from '../ui/Modal.tsx'; import { ClockRoom } from '../ui/ClockRoom.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
-import { X, Shield, ChevronDown, ChevronUp, Info } from 'lucide-react-native';
+} from 'react-native'; import { WebSwitchStyle, webSwitch } from '../ui/webSwitch.tsx'; import { Modal, DraftChoices, DraftDismiss } from '../ui/Modal.tsx'; import { ClockRoom } from '../ui/ClockRoom.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
+import { AlertTriangle, Check, X, Shield, ChevronDown, ChevronUp, Info, Lock } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { color, space, radius, type as t, icon } from '../../theme/tokens.ts';
+import { brand, corner, displayText, voice } from '../../theme/brand.ts';
+import { avatar, icon } from '../../theme/tokens.ts';
+import { FieldInput } from '../ui/formKit.tsx';
+import { SafetyButton, safety } from './safetyKit.tsx';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
 import {
   createSession,
@@ -31,7 +34,7 @@ import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { runContactLoad } from './SafeReturnSetupSheet.contactLoad';
 import { showAlert } from '../../lib/showAlert.ts';
 import { NEED_HELP_EMERGENCY } from '../circle/needHelpCopy.ts';
-import { clockTime } from '../../lib/dateTime/dayTime.ts'; import { spokenValue } from '../../lib/spokenValue.ts'; import { handleUnderName, primaryIdentityText } from '../../lib/displayIdentity.ts';
+import { fmtClock } from '../layover/layoverFormat.ts'; import { spokenValue } from '../../lib/spokenValue.ts'; import { webName, webState } from '../../lib/spokenOnWeb.ts'; import { handleUnderName, primaryIdentityText } from '../../lib/displayIdentity.ts';
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface Props {
@@ -39,6 +42,8 @@ interface Props {
   onClose: () => void;
   onStarted?: (sessionId: string) => void;
   planItemId?: string; layoverSessionId?: string; certifiedDeadline?: string;
+  /** The airport's zone. The layover's page tells the same deadline by the airport's clock, not by the phone's. */
+  deadlineZone?: string | null;
   tripId?: string;
   /** ISO timestamp of when the linked plan item ends (enables "Until plan ends" timer chip). */
   planEndsAt?: string | null;
@@ -101,7 +106,7 @@ function SetupForViewer(props: Props) {
   return <SetupForm key={key} {...props} />;
 }
 
-function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggestionReason, onCheckingChange, onSlowCheck, layoverSessionId, certifiedDeadline }: Props) {
+function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggestionReason, onCheckingChange, onSlowCheck, layoverSessionId, certifiedDeadline, deadlineZone }: Props) {
   const insets = useSafeAreaInsets();
   const [timerMinutes, setTimerMinutes] = useState<number | null | ReturnType<typeof remainingPlanMinutes>>(30);
   const planEndMinutes = remainingPlanMinutes(planEndsAt);
@@ -322,16 +327,16 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
           'You already have an active Safe Return session. Cancel or confirm that one before starting a new one.',
         );
       } else if (outcome === 'createFailed') {
-        Alert.alert('Error', 'Could not confirm setup. Check Safe Return before trying again.');
+        Alert.alert('There was a problem', 'Could not confirm setup. Check Safe Return before trying again.');
       } else if (outcome === 'startFailed') {
-        Alert.alert('Error', 'Timer start could not be confirmed. Check Safe Return before trying again.');
+        Alert.alert('There was a problem', 'Timer start could not be confirmed. Check Safe Return before trying again.');
       } else if (outcome === 'startedContactsNotSaved') {
         // The server's `trusted_contacts_not_saved` warning used to be dropped: the traveller believed the people
         // they chose would be alerted if the timer ran out, and none would be. The sheet has already closed
         // (runHandleStart), so the alert waits out the dismissal — an alert raised mid-dismissal can be lost on iOS.
         setTimeout(() => login?.isCurrent() && Alert.alert(
           'Your contacts were NOT saved',
-          'Your Safe Return timer is running, but we could not save your trusted contacts. They will not be alerted if you miss your check-in — please add them again.',
+          'Your Safe Return timer is running, but we could not save your trusted contacts. They will not be alerted if you miss your check-in. Please add them again.',
         ), 400);
       }
       // 'started' → onStarted + onClose already fired inside runHandleStart
@@ -347,68 +352,65 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
       <KeyboardSafeScrollView offset={insets.top} style={styles.root}>
         {/* Header */}
         <View style={styles.header}>
-          <View style={styles.headerLeft}>
-            <Shield size={20} color={color.deep} />
-            <Text style={styles.title}>Safe Return</Text>
-          </View>
-          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close Safe Return setup" disabled={saving} onPress={onClose} hitSlop={12}>
-            <X size={22} color={color.mute} />
+          <Text accessibilityRole="header" style={styles.title}>Safe Return</Text>
+          <DraftDismiss accessibilityRole="button" accessibilityLabel="Close Safe Return setup" disabled={saving} onPress={onClose} hitSlop={12} style={styles.close}>
+            <X size={22} strokeWidth={2.4} color={brand.ink} />
           </DraftDismiss>
         </View>
 
         <FormScrollView
           style={styles.body}
-          contentContainerStyle={{ paddingBottom: 40 }}
+          contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
           {pendingTimer ? (
             <SafeReturnPendingReview key={scope}
-              session={pendingTimer}
+              session={pendingTimer} timeZone={pendingTimer.layover && pendingTimer.layover.id === layoverSessionId ? deadlineZone : null}
               onStarted={(session) => { if (isCurrent()) { onStarted?.(session.id); onClose(); } }}
               onEnded={() => { if (isCurrent()) setPendingTimer(null); }}
             />
           ) : <>
           {unresolved ? (
-            <View style={styles.reasonBanner} testID="safe-return-check-unresolved">
-              <Info size={14} color={color.signal} />
-              <Text style={[styles.reasonText, { color: color.signal }]}>
-                We couldn&apos;t check whether you already have a Safe Return timer.
-              </Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="Check again" accessibilityState={{ busy: rechecking }} disabled={rechecking || saving} onPress={checkAgain} hitSlop={8}>
-                {rechecking ? <ActivityIndicator color={color.deep} /> : <Text style={styles.whyLabel}>Check again</Text>}
-              </Pressable>
+            <View style={styles.unresolved} testID="safe-return-check-unresolved">
+              <View style={styles.unresolvedWords}>
+                <AlertTriangle size={24} strokeWidth={2.4} color={brand.ink} />
+                <Text style={[safety.strong, styles.fill]}>
+                  We couldn&apos;t check whether you already have a Safe Return timer.
+                </Text>
+              </View>
+              <SafetyButton tone="ink" label="Check again" busy={rechecking} disabled={rechecking || saving} onPress={checkAgain} />
             </View>
           ) : null}
           {/* Suggestion reason */}
           {suggestionReason ? (
             <View style={styles.reasonBanner}>
-              <Info size={14} color={color.deep} />
-              <Text style={styles.reasonText}>{suggestionReason}</Text>
+              <Info size={23} strokeWidth={2.2} color={brand.ink} />
+              <Text style={[safety.body, styles.fill]}>{suggestionReason}</Text>
             </View>
           ) : null}
 
           {/* Why Safe Return */}
-          <Pressable accessibilityRole="button" accessibilityState={{ expanded: showWhyExpanded }} style={styles.whyRow} onPress={() => setShowWhyExpanded((v) => !v)}>
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: showWhyExpanded }} {...webState({ expanded: showWhyExpanded })} style={({ pressed }) => [styles.whyRow, pressed && safety.pressed]} onPress={() => setShowWhyExpanded((v) => !v)}>
             <Text style={styles.whyLabel}>Why Safe Return?</Text>
-            {showWhyExpanded ? <ChevronUp size={16} color={color.mute} /> : <ChevronDown size={16} color={color.mute} />}
+            {showWhyExpanded ? <ChevronUp size={22} strokeWidth={2.4} color={brand.ink} /> : <ChevronDown size={22} strokeWidth={2.4} color={brand.ink} />}
           </Pressable>
           {showWhyExpanded && (
-            <Text style={styles.whyBody}>
+            <Text style={safety.body}>
               Safe Return lets you set a timer for when you expect to be back. If you miss the check-in, we'll prompt you
-              and — based on your settings — can quietly alert your trusted contacts. No emergency services are contacted
+              and, based on your settings, can quietly alert your trusted contacts. No emergency services are contacted
               automatically; all actions are your choice.
             </Text>
           )}
 
           {/* Timer picker */}
-          <Text style={styles.sectionLabel}>Check-in timer</Text>
-          {layoverSessionId ? <Text testID="layover-certified-timer">Airport return deadline: {certifiedDeadline ? clockTime(certifiedDeadline) : 'Checked by the server when you start'}. This timer cannot be extended.</Text> : <View style={styles.optionRow}>
+          <Text accessibilityRole="header" style={styles.sectionLabel}>Check-in timer</Text>
+          {layoverSessionId ? <Text testID="layover-certified-timer" style={safety.strong}>Airport return deadline: {certifiedDeadline ? fmtClock(certifiedDeadline, deadlineZone) : 'Checked by the server when you start'}. This timer cannot be extended.</Text> : <View style={styles.optionRow}>
             {TIMER_OPTIONS.map((opt) => (
               <Pressable
                 key={opt.label}
-                style={[styles.chip, timerMinutes === opt.minutes && styles.chipActive]}
-                accessibilityRole="radio" accessibilityState={{checked:timerMinutes === opt.minutes,disabled:saving}}
+                style={({ pressed }) => [styles.chip, timerMinutes === opt.minutes && styles.chipActive, pressed && safety.pressed]}
+                accessibilityRole="radio" accessibilityState={{checked:timerMinutes === opt.minutes,disabled:saving}} {...webState({ checked: timerMinutes === opt.minutes }, 'radio')}
                 disabled={saving} onPress={() => setTimerMinutes(opt.minutes)}
               >
                 <Text style={[styles.chipText, timerMinutes === opt.minutes && styles.chipTextActive]}>
@@ -419,10 +421,11 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
             {planEndMinutes && (
               <Pressable
                 key="plan-ends"
-                style={[styles.chip, byPlanEnd && !planEndChanged && styles.chipActive]}
+                style={({ pressed }) => [styles.chip, byPlanEnd && !planEndChanged && styles.chipActive, pressed && safety.pressed]}
                 accessibilityRole="radio" accessibilityLabel="Until plan ends"
                 accessibilityHint={`About ${planEndMinutes.minutes} minutes. Recalculated when you start.`}
-                accessibilityState={{checked:byPlanEnd && !planEndChanged,disabled:saving}}
+                accessibilityState={{checked:byPlanEnd && !planEndChanged,disabled:saving}} {...webState({ checked: byPlanEnd && !planEndChanged }, 'radio')}
+                {...webName('Until plan ends', `About ${planEndMinutes.minutes} minutes. Recalculated when you start.`)}
                 disabled={saving} onPress={() => setTimerMinutes(planEndMinutes)}
               >
                 <Text style={[styles.chipText, byPlanEnd && !planEndChanged && styles.chipTextActive]}>
@@ -433,21 +436,22 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
           </View>
 
           }
-          {planEndChanged && !saving ? <Text accessibilityLiveRegion="polite" style={styles.emptyMsg}>The end of this plan has changed. Choose the timer again.</Text> : null}
+          {planEndChanged && !saving ? <Text accessibilityLiveRegion="polite" style={[safety.strong, styles.changed]}>The end of this plan has changed. Choose the timer again.</Text> : null}
           {/* Escalation level */}
-          <Text style={styles.sectionLabel}>If I miss the check-in…</Text>
+          <Text accessibilityRole="header" style={styles.sectionLabel}>If I miss the check-in…</Text>
           {ESCALATION_OPTIONS.filter(opt => opt.level !== 3 || tripId).map((opt) => (
             <Pressable
               key={opt.level}
-              style={[styles.escalationRow, escalationLevel === opt.level && styles.escalationRowActive]}
+              style={({ pressed }) => [styles.choice, escalationLevel === opt.level && styles.choiceOn, pressed && safety.pressed]}
               accessibilityRole="radio" accessibilityLabel={opt.label} accessibilityHint={opt.desc}
               accessibilityState={{checked:escalationLevel === opt.level, disabled:saving}}
+              {...webState({ checked: escalationLevel === opt.level }, 'radio')} {...webName(opt.label, opt.desc)}
               disabled={saving} onPress={() => selectEscalation(opt.level)}
             >
-              <View style={[styles.radio, escalationLevel === opt.level && styles.radioActive]} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.escalationLabel}>{opt.label}</Text>
-                <Text style={styles.escalationDesc}>{opt.desc}</Text>
+              <View style={[styles.radio, escalationLevel === opt.level && styles.markOn]}>{escalationLevel === opt.level ? <Check size={16} strokeWidth={3.2} color={brand.ink} /> : null}</View>
+              <View style={styles.fill}>
+                <Text style={[safety.title, escalationLevel === opt.level && safety.onInk]}>{opt.label}</Text>
+                <Text style={[safety.quiet, escalationLevel === opt.level && safety.onInkQuiet]}>{opt.desc}</Text>
               </View>
             </Pressable>
           ))}
@@ -455,30 +459,31 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
           {/* Trusted contacts (shown when escalation >= 1) */}
           {escalationLevel >= 1 && (
             <>
-              <Text style={styles.sectionLabel}>Contacts to alert</Text>
+              <Text accessibilityRole="header" style={styles.sectionLabel}>Contacts to alert</Text>
               {contactsLoading ? (
-                <ActivityIndicator color={color.deep} style={{ marginVertical: space.md }} />
+                <ActivityIndicator accessible accessibilityLabel="Loading your contacts" color={brand.ink} style={styles.wait} />
               ) : (
                 <>
-                  <Text style={styles.emptyMsg}>Only in-app contacts can receive Safe Return alerts. SMS and email alerts are unavailable.</Text>
+                  <Text style={safety.body}>Only in-app contacts can receive Safe Return alerts. SMS and email alerts are unavailable.</Text>
                   {/* In-app trusted contacts */}
                   {trustedContacts.length > 0 && (
                     <>
-                      <Text style={styles.contactGroupLabel}>People on this app</Text>
+                      <Text style={styles.group}>People on this app</Text>
                       {trustedContacts.map((c) => (
                         <Pressable
                           key={c.userId}
                           accessibilityRole="checkbox" accessibilityLabel={primaryIdentityText(c)} accessibilityValue={spokenValue(handleUnderName(c))}
                           accessibilityState={{checked:selectedContacts.has(c.userId), disabled:saving}} disabled={saving}
-                          style={[styles.contactRow, selectedContacts.has(c.userId) && styles.contactRowActive]}
+                          {...webState({ checked: selectedContacts.has(c.userId) }, 'checkbox')} {...webName(primaryIdentityText(c), handleUnderName(c))}
+                          style={({ pressed }) => [styles.choice, styles.contact, selectedContacts.has(c.userId) && styles.choiceOn, pressed && safety.pressed]}
                           onPress={() => toggleContact(c.userId)}
                         >
-                          <View style={[styles.checkBox, selectedContacts.has(c.userId) && styles.checkBoxActive]}>
-                            {selectedContacts.has(c.userId) && <Text style={styles.checkMark}>✓</Text>}
+                          <View style={[styles.checkBox, selectedContacts.has(c.userId) && styles.markOn]}>
+                            {selectedContacts.has(c.userId) && <Check size={17} strokeWidth={3.2} color={brand.ink} />}
                           </View>
-                          <View>
-                            <Text style={styles.contactName}>{primaryIdentityText(c)}</Text>
-                            {handleUnderName(c) ? <Text style={styles.contactHandle}>{handleUnderName(c)}</Text> : null}
+                          <View style={styles.fill}>
+                            <Text style={[safety.title, selectedContacts.has(c.userId) && safety.onInk]}>{primaryIdentityText(c)}</Text>
+                            {handleUnderName(c) ? <Text style={[safety.quiet, selectedContacts.has(c.userId) && safety.onInkQuiet]}>{handleUnderName(c)}</Text> : null}
                           </View>
                         </Pressable>
                       ))}
@@ -486,7 +491,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
                   )}
 
                   {trustedContacts.length === 0 && (
-                    <Text style={styles.emptyMsg}>
+                    <Text style={safety.strong}>
                       {contactsLoadError
                         // We could not find out. Saying "no contacts saved yet"
                         // here would tell a user setting up a safety timer that
@@ -501,19 +506,20 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
           )}
 
           {/* Toggles */}
-          <Text style={styles.sectionLabel}>Options</Text>
+          {/* The first choice has no options, so it has no chapter for them either. */}
+          {escalationLevel >= 2 && <Text accessibilityRole="header" style={styles.sectionLabel}>Options</Text>}
 
           {escalationLevel >= 2 && (
             <View style={styles.toggleRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.toggleLabel}>Share my approximate area</Text>
-                <Text style={styles.toggleSub}>Contacts see city/district only, never exact GPS</Text>
+              <View style={styles.fill}>
+                <WebSwitchStyle /><Text style={safety.title}>Share my approximate area</Text>
+                <Text style={safety.quiet}>Contacts see city/district only, never exact GPS</Text>
               </View>
-              <Switch
+              <Switch {...webSwitch}
                 accessibilityLabel="Share my approximate area"
                 disabled={saving} accessibilityState={{checked:liveShareEnabled, disabled:saving}} value={liveShareEnabled}
                 onValueChange={setLiveShareEnabled}
-                trackColor={{ true: color.deep }}
+                {...SWITCH}
               />
             </View>
           )}
@@ -521,48 +527,47 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
           {tripId && escalationLevel === 3 && (
             <>
               <View style={styles.toggleRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.toggleLabel}>Notify trip host</Text>
-                  <Text style={styles.toggleSub}>Host gets a calm heads-up if you miss check-in</Text>
+                <View style={styles.fill}>
+                  <WebSwitchStyle /><Text style={safety.title}>Notify trip host</Text>
+                  <Text style={safety.quiet}>Host gets a calm heads-up if you miss check-in</Text>
                 </View>
-                <Switch
+                <Switch {...webSwitch}
                   accessibilityLabel="Notify trip host"
                   disabled={saving} accessibilityState={{checked:notifyHostEnabled, disabled:saving}} value={notifyHostEnabled}
                   onValueChange={setNotifyHostEnabled}
-                  trackColor={{ true: color.deep }}
+                  {...SWITCH}
                 />
               </View>
               <View style={styles.toggleRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.toggleLabel}>Notify trip crew</Text>
-                  <Text style={styles.toggleSub}>Fellow trip members get a calm notification</Text>
+                <View style={styles.fill}>
+                  <Text style={safety.title}>Notify trip crew</Text>
+                  <Text style={safety.quiet}>Fellow trip members get a calm notification</Text>
                 </View>
-                <Switch
+                <Switch {...webSwitch}
                   accessibilityLabel="Notify trip crew"
                   disabled={saving} accessibilityState={{checked:notifyTripCrewEnabled, disabled:saving}} value={notifyTripCrewEnabled}
                   onValueChange={setNotifyTripCrewEnabled}
-                  trackColor={{ true: color.deep }}
+                  {...SWITCH}
                 />
               </View>
             </>
           )}
 
           {/* Emergency note */}
-          <Text style={styles.sectionLabel}>Emergency note (optional)</Text>
-          <DraftInput
+          <Text accessibilityRole="header" style={styles.sectionLabel}>Emergency note (optional)</Text>
+          <FieldInput draft
             accessibilityLabel="Emergency note" editable={!saving}
-            style={styles.noteInput}
             value={emergencyNote}
             onChangeText={setEmergencyNote}
             placeholder="e.g. I'll be at the night market near Khao San Rd"
-            placeholderTextColor={color.mute}
             multiline
             maxLength={500}
           />
 
           {/* Privacy callout */}
           <View style={styles.privacyBox}>
-            <Text style={styles.privacyText}>
+            <Lock size={23} strokeWidth={2.2} color={brand.ink} />
+            <Text style={[safety.body, styles.fill]}>
               {trustedCircleEnabled
                 ? 'If you miss check-in, only the contacts and trip alerts you choose can be notified.'
                 : 'Only you will be reminded.'} Exact GPS is never shared. Emergency services are never contacted automatically.
@@ -570,17 +575,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
           </View>
 
           {/* Start button */}
-          <Pressable
-            style={[styles.startBtn, saving && { opacity: 0.6 }]}
-            accessibilityRole="button" accessibilityLabel="Start Safe Return" accessibilityState={{busy:saving, disabled:saving}}
-            onPress={handleStart}
-            disabled={saving}
-          >
-            {saving
-              ? <ActivityIndicator color="#fff" />
-              : <Text style={styles.startBtnText}>Start Safe Return</Text>
-            }
-          </Pressable>
+          <SafetyButton tone="ink" icon={Shield} label="Start Safe Return" busy={saving} disabled={saving} style={styles.start} textStyle={styles.startText} onPress={handleStart} />
           </>}
         </FormScrollView>
       </KeyboardSafeScrollView>
@@ -590,87 +585,39 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
+/** On is ink here: orange means a missed check-in on these pages. */
+const SWITCH = { trackColor: { true: brand.ink, false: '#C9CAD1' }, thumbColor: brand.paper, ios_backgroundColor: '#C9CAD1' } as const;
+
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.paper },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: space.lg, paddingVertical: space.md,
-    borderBottomWidth: 1, borderBottomColor: color.haze,
-    backgroundColor: color.paperRaised,
-  },
-  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  title: { ...t.bodyStrong, color: color.ink, fontSize: 17 },
-  body: { flex: 1, paddingHorizontal: space.lg },
-  reasonBanner: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    backgroundColor: '#EAF2F4', borderRadius: radius.md,
-    padding: space.md, marginTop: space.lg,
-  },
-  reasonText: { ...t.small, color: color.deep, flex: 1, fontSize: 13 },
-  whyRow: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingVertical: space.md, marginTop: space.sm,
-  },
-  whyLabel: { ...t.bodyStrong, color: color.deep, fontSize: 13 },
-  whyBody: { ...t.small, color: color.mute, fontSize: 12, lineHeight: 18, marginBottom: space.md },
-  sectionLabel: { ...t.bodyStrong, color: color.ink, fontSize: 13, marginTop: space.lg, marginBottom: space.sm },
-  optionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  chip: {
-    paddingHorizontal: space.md, paddingVertical: 7, borderRadius: radius.pill,
-    borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised,
-  },
-  chipActive: { backgroundColor: color.deep, borderColor: color.deep },
-  chipText: { ...t.small, color: color.ink, fontSize: 12, fontWeight: '600' },
-  chipTextActive: { color: '#fff' },
-  escalationRow: {
-    flexDirection: 'row', alignItems: 'flex-start', gap: space.md,
-    backgroundColor: color.paperRaised, borderRadius: radius.md,
-    borderWidth: 1, borderColor: color.haze, padding: space.md, marginBottom: space.sm,
-  },
-  escalationRowActive: { borderColor: color.deep, backgroundColor: '#EAF2F4' },
-  radio: {
-    width: icon.s18, height: icon.s18, borderRadius: icon.s18 / 2, borderWidth: 2, borderColor: color.haze, marginTop: 2,
-  },
-  radioActive: { borderColor: color.deep, backgroundColor: color.deep },
-  escalationLabel: { ...t.bodyStrong, color: color.ink, fontSize: 13 },
-  escalationDesc: { ...t.small, color: color.mute, fontSize: 11, lineHeight: 16 },
-  contactRow: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    backgroundColor: color.paperRaised, borderRadius: radius.md,
-    borderWidth: 1, borderColor: color.haze, padding: space.md, marginBottom: space.sm,
-  },
-  contactRowActive: { borderColor: color.deep },
-  checkBox: {
-    width: 20, height: 20, borderRadius: 4, borderWidth: 2, borderColor: color.haze,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  checkBoxActive: { backgroundColor: color.deep, borderColor: color.deep },
-  checkMark: { color: '#fff', fontSize: 12, fontWeight: '700' },
-  contactName: { ...t.bodyStrong, color: color.ink, fontSize: 13 },
-  contactHandle: { ...t.small, color: color.mute, fontSize: 11 },
-  emptyMsg: { ...t.small, color: color.mute, fontSize: 12 },
-  contactGroupLabel: { ...t.small, color: color.mute, fontSize: 11, fontWeight: '600', marginTop: space.sm, marginBottom: 4, textTransform: 'uppercase', letterSpacing: 0.5 },
-  methodBadge: { backgroundColor: color.haze, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 3 },
-  methodBadgeText: { ...t.small, color: color.ink, fontSize: 10, fontWeight: '600' },
-  toggleRow: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    backgroundColor: color.paperRaised, borderRadius: radius.md,
-    borderWidth: 1, borderColor: color.haze, padding: space.md, marginBottom: space.sm,
-  },
-  toggleLabel: { ...t.bodyStrong, color: color.ink, fontSize: 13 },
-  toggleSub: { ...t.small, color: color.mute, fontSize: 11 },
-  noteInput: {
-    backgroundColor: color.paperRaised, borderRadius: radius.md,
-    borderWidth: 1, borderColor: color.haze, padding: space.md,
-    ...t.body, color: color.ink, fontSize: 13, minHeight: 80, textAlignVertical: 'top',
-  },
-  privacyBox: {
-    backgroundColor: '#F0F7F4', borderRadius: radius.md, padding: space.md, marginTop: space.lg,
-  },
-  privacyText: { ...t.small, color: '#2D6A4F', fontSize: 12, lineHeight: 18 },
-  startBtn: {
-    backgroundColor: color.deep, borderRadius: radius.md, padding: space.lg,
-    alignItems: 'center', marginTop: space.xl,
-  },
-  startBtnText: { ...t.bodyStrong, color: '#fff', fontSize: 15 },
+  root: { flex: 1, backgroundColor: brand.paper },
+  fill: { flex: 1 },
+  header: { width: '100%', maxWidth: 720, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 20, paddingTop: 20, paddingBottom: 12 },
+  title: { ...displayText(34), flex: 1, color: brand.ink },
+  close: { width: avatar.s48, height: avatar.s48, borderRadius: avatar.s48 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.soft },
+  body: { flex: 1 },
+  content: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 20, paddingBottom: 48, gap: 10 },
+  unresolved: { backgroundColor: brand.tint, borderRadius: corner.card, padding: 20, gap: 16 },
+  unresolvedWords: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  reasonBanner: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, backgroundColor: brand.soft, borderRadius: corner.ticket, padding: 18 },
+  whyRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 50, paddingVertical: 10 },
+  whyLabel: { ...voice.button, flexShrink: 1, color: brand.ink },
+  sectionLabel: { ...voice.section, color: brand.ink, marginTop: 22, marginBottom: 6 },
+  optionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  chip: { minHeight: 54, justifyContent: 'center', borderRadius: 27, backgroundColor: brand.soft, paddingHorizontal: 20, paddingVertical: 14 },
+  chipActive: { backgroundColor: brand.ink },
+  chipText: { fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  chipTextActive: { color: brand.paper },
+  changed: { marginTop: 4 },
+  choice: { flexDirection: 'row', alignItems: 'flex-start', gap: 14, minHeight: 72, backgroundColor: brand.soft, borderRadius: corner.ticket, paddingHorizontal: 18, paddingVertical: 17 },
+  choiceOn: { backgroundColor: brand.ink },
+  contact: { alignItems: 'center' },
+  radio: { width: icon.s26, height: icon.s26, borderRadius: icon.s26 / 2, borderWidth: 2, borderColor: '#85858D', backgroundColor: brand.paper, alignItems: 'center', justifyContent: 'center' },
+  checkBox: { width: icon.s26, height: icon.s26, borderRadius: 8, borderWidth: 2, borderColor: '#85858D', backgroundColor: brand.paper, alignItems: 'center', justifyContent: 'center' },
+  markOn: { borderColor: brand.paper },
+  wait: { alignSelf: 'flex-start', marginVertical: 12 },
+  group: { ...StyleSheet.flatten(safety.strong), marginTop: 10 },
+  toggleRow: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 72, backgroundColor: brand.soft, borderRadius: corner.ticket, paddingHorizontal: 18, paddingVertical: 17 },
+  privacyBox: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, backgroundColor: brand.soft, borderRadius: corner.ticket, padding: 18, marginTop: 12 },
+  start: { minHeight: 66, borderRadius: 33, marginTop: 14 },
+  startText: { fontSize: 19, lineHeight: 24 },
 });

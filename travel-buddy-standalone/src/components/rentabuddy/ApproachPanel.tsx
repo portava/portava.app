@@ -1,13 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Linking, Text, View } from 'react-native';
+import { AppState, Linking } from 'react-native';
+import { MapPin, Navigation } from 'lucide-react-native';
 import { useFocusEffect } from 'expo-router';
 import * as Location from 'expo-location';
 import { approachAction, type ApproachGrant, type BuddyBooking } from '../../services/rentABuddy.ts';
-import { space, type as typography } from '../../theme/tokens.ts'; import { isTemporaryFailure } from '../../lib/refreshFailure.ts';
+import { isTemporaryFailure } from '../../lib/refreshFailure.ts';
 import { elapsedMs, moment, surelyElapsedMs, timeLeftMs, type Moment, type TimeGrant } from '../../lib/liveShareTime.ts';
 import { useAccountKey } from '../../hooks/useAccountKey.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import { clockTime } from '../../lib/dateTime/dayTime.ts';
-import { SmallButton } from '../ui/SmallButton.tsx';
+import { SettingsButton } from '../settings/SettingsUI.tsx';
+import { Line, Panel, Words } from './BookingKit.tsx';
 
 const UNAVAILABLE = 'Approach sharing is unavailable. Use the agreed meeting point.';
 
@@ -235,41 +237,42 @@ function Approach({ booking }: { booking: BuddyBooking }) {
     grant.longitude != null;
   const receiver = booking.viewerIsTraveler === true;
   return (
-    <View style={{ paddingHorizontal: space.lg, gap: space.xs }}>
-      <Text style={typography.bodyStrong}>Meetup approach</Text>
-      <Text>Meeting point · {booking.meetingPlace ?? booking.city}</Text>
+    <Panel title="Meetup approach" icon={Navigation}>
+      <Line icon={MapPin}>Meeting point · {booking.meetingPlace ?? booking.city}</Line>
       {!receiver && (
-        <Text>
+        <Words>
           Viewer · traveler {booking.travelerId}. Share for this meetup for up to five minutes. Positions
           expire after 30 seconds.
-        </Text>
+        </Words>
       )}
-      {error !== '' && !(stopPending && error === UNAVAILABLE) && <Text>{error}</Text>}
+      {error !== '' && !(stopPending && error === UNAVAILABLE) && <Words as="strong">{error}</Words>}
       {!receiver && (!grant?.grant || grant.state === 'new_device') && (
-        <SmallButton label="Offer location sharing" disabled={busy || stopping} onPress={() => void change('offer')} />
+        <SettingsButton tone="ink" label="Offer location sharing" disabled={busy || stopping} onPress={() => void change('offer')} />
       )}
       {receiver && grant?.state === 'offered' && (
-        <SmallButton
+        <SettingsButton
+          tone="ink"
           label="View this Buddy’s approach on this device"
           disabled={busy || stopping}
           onPress={() => void change('accept')}
         />
       )}
-      {grant?.state === 'offered' && !receiver && <Text>Waiting for the traveler to accept.</Text>}
-      {grant?.state === 'new_device' && <Text>Request a fresh grant for this device.</Text>}
+      {grant?.state === 'offered' && !receiver && <Words>Waiting for the traveler to accept.</Words>}
+      {grant?.state === 'new_device' && <Words>Request a fresh grant for this device.</Words>}
       {!receiver &&
         grant &&
         ['current', 'stale', 'awaiting_position'].includes(grant.state) &&
         !streaming && (
-          <SmallButton label="Share while this screen is open" disabled={busy || stopping} onPress={() => void stream()} />
+          <SettingsButton tone="ink" label="Share while this screen is open" disabled={busy || stopping} onPress={() => void stream()} />
         )}
       {visible && (
         <>
-          <Text>
+          <Words as="strong">
             Last updated {clockTime(grant!.measuredAt!)} · accuracy{' '}
             {Math.round(grant!.accuracy!)} m
-          </Text>
-          <SmallButton
+          </Words>
+          <SettingsButton
+            tone="paper"
             label="Open current position in Maps"
             onPress={() =>
               void Linking.openURL(`https://maps.apple.com/?ll=${grant!.latitude},${grant!.longitude}`)
@@ -278,16 +281,17 @@ function Approach({ booking }: { booking: BuddyBooking }) {
         </>
       )}
       {!visible && grant?.measuredAt && (
-        <Text>Last update {clockTime(grant.measuredAt)}. Use the meeting point.</Text>
+        <Words>Last update {clockTime(grant.measuredAt)}. Use the meeting point.</Words>
       )}
       {stopPending && !stopping && (
-        <Text>{stopPending.refused ? 'Rumazi did not accept the Stop. Sharing may still be on. Refresh the booking or try again.' : 'Rumazi did not answer. Sharing may still be on. Try again.'}</Text>
+        <Words as="strong">{stopPending.refused ? 'Rumazi did not accept the Stop. Sharing may still be on. Refresh the booking or try again.' : 'Rumazi did not answer. Sharing may still be on. Try again.'}</Words>
       )}
       {stopPending && (
-        <SmallButton label="Retry stopping the grant" disabled={stopping} onPress={() => void change('stop', stopPending.grant)} />
+        <SettingsButton tone="danger" label="Retry stopping the grant" disabled={stopping} onPress={() => void change('stop', stopPending.grant)} />
       )}
       {grant?.grant && (
-        <SmallButton
+        <SettingsButton
+          tone="danger"
           label="Stop approach sharing"
           disabled={stopping}
           onPress={() => {
@@ -298,6 +302,6 @@ function Approach({ booking }: { booking: BuddyBooking }) {
           }}
         />
       )}
-    </View>
+    </Panel>
   );
 }

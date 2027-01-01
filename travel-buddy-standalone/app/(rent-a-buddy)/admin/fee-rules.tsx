@@ -1,12 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  View, Text, StyleSheet, Pressable, TextInput, Alert, ActivityIndicator,
-} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
+import { Alert, Text, View } from 'react-native';
 import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Save, DollarSign, Percent } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../../src/theme/tokens';
-import { TravelButton, TravelLoadingState, TravelErrorState } from '../../../src/components/primitives';
+import { Save } from 'lucide-react-native';
+import { AdminButton, AdminEmpty, AdminError, AdminField, AdminLine, AdminLoading, AdminNotice, AdminPanel, AdminScroll, adminLook, inWords } from '../../../src/components/admin/AdminKit';
+import { RabAdminScaffold } from '../../../src/components/rentabuddy/RabAdminScaffold';
 import { supabase } from '../../../src/lib/supabase';
 import { adminPatch } from '../../../src/services/adminApi'; import { typedNumber } from '../../../src/lib/typedNumber.ts'; import { answerWithin, READ_ANSWER_MS } from '../../../src/lib/answerWithin';
 
@@ -85,63 +82,50 @@ function RuleEditor({ rule, onChange }: { rule: FeeRule; onChange: (r: FeeRule) 
   const [feeText, setFeeText] = useState(String(rule.traveler_service_fee_usd));
   const offFlat = rule.platform_fee_basis_points !== FLAT_COMMISSION_BASIS_POINTS;
   return (
-    <View style={ed.wrap}>
-      <Text style={ed.level}>{LEVEL_LABELS[rule.buddy_level] ?? rule.buddy_level}</Text>
+    <AdminPanel>
+      <Text accessibilityRole="header" style={adminLook.title}>{LEVEL_LABELS[rule.buddy_level] ?? inWords(rule.buddy_level)}</Text>
 
-      <View style={ed.fieldRow}>
-        <View style={ed.field}>
-          <Text style={ed.fieldLabel}>Platform fee % (stored as basis points)</Text>
-          <View style={ed.inputRow}>
-            <TextInput
-              style={ed.input}
-              keyboardType="decimal-pad"
-              value={percentText} accessibilityLabel="Platform fee, percent"
-              onChangeText={(v) => {
-                setPercentText(v);
-                const n = typedNumber(v);
-                // An unparseable entry leaves the stored rate alone. Coercing
-                // it to 0 — which `Number(v) || 0` did — turns a half-typed
-                // keystroke into a 0 % commission the operator never chose.
-                if (n === null || n > 100) return;
-                onChange({ ...rule, platform_fee_basis_points: Math.round(n * 100) });
-              }}
-            />
-            <Percent size={14} color={color.mute} />
-          </View>
-        </View>
-
-        <View style={ed.field}>
-          <Text style={ed.fieldLabel}>Traveler fee $</Text>
-          <View style={ed.inputRow}>
-            <DollarSign size={14} color={color.mute} />
-            <TextInput
-              style={ed.input}
-              keyboardType="decimal-pad"
-              value={feeText} accessibilityLabel="Traveler fee, dollars"
-              onChangeText={(v) => {
-                setFeeText(v);
-                const usd = typedNumber(v); // as beside it: what is no amount leaves the stored fee alone
-                if (usd !== null) onChange({ ...rule, traveler_service_fee_usd: usd });
-              }}
-            />
-          </View>
-        </View>
+      <View style={adminLook.fields}>
+        <AdminField box={adminLook.fieldHalf}
+          label="Platform fee %" hint="Stored as basis points"
+          keyboardType="decimal-pad"
+          value={percentText} accessibilityLabel="Platform fee, percent"
+          onChangeText={(v) => {
+            setPercentText(v);
+            const n = typedNumber(v);
+            // An unparseable entry leaves the stored rate alone. Coercing
+            // it to 0 — which `Number(v) || 0` did — turns a half-typed
+            // keystroke into a 0 % commission the operator never chose.
+            if (n === null || n > 100) return;
+            onChange({ ...rule, platform_fee_basis_points: Math.round(n * 100) });
+          }}
+        />
+        <AdminField box={adminLook.fieldHalf}
+          label="Traveler fee $"
+          keyboardType="decimal-pad"
+          value={feeText} accessibilityLabel="Traveler fee, dollars"
+          onChangeText={(v) => {
+            setFeeText(v);
+            const usd = typedNumber(v); // as beside it: what is no amount leaves the stored fee alone
+            if (usd !== null) onChange({ ...rule, traveler_service_fee_usd: usd });
+          }}
+        />
       </View>
 
-      <Text style={ed.example}>
+      <Text style={adminLook.meta}>
         {rule.platform_fee_basis_points} basis points. Example $100 booking: Buddy earns $
         {((10000 - rule.platform_fee_basis_points) / 100).toFixed(2)} · Platform $
-        {(rule.platform_fee_basis_points / 100).toFixed(2)} · Traveler pays $
-        {(100 + rule.traveler_service_fee_usd).toFixed(2)}
+        {(rule.platform_fee_basis_points / 100).toFixed(2)}.
+        {Number(rule.traveler_service_fee_pct) > 0 && ` This level also stores a traveler fee of ${Number(rule.traveler_service_fee_pct)}%. Saving here keeps it as it is.`}
       </Text>
       {offFlat ? (
-        <Text style={ed.example}>
+        <AdminLine tone="bad">
           This is not the flat {FLAT_COMMISSION_BASIS_POINTS / 100}% commission. Saving it will be
           refused: a market override requires separate approval and is set by product and market
           in the commission policy, not per level here.
-        </Text>
+        </AdminLine>
       ) : null}
-    </View>
+    </AdminPanel>
   );
 }
 
@@ -150,7 +134,6 @@ import { bookingErrorCopy, changeNotice, noReply, REPEAT_IS_SAFE } from '../../.
 
 export default function FeeRulesEditor() {
   useRequireAdmin();
-  const insets = useSafeAreaInsets();
   const [rules, setRules] = useState<FeeRule[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -177,74 +160,38 @@ export default function FeeRulesEditor() {
     const saved = now && rules.every((r) => now.some((n) => n.buddy_level === r.buddy_level && ([
       'platform_fee_basis_points', 'traveler_service_fee_usd', 'traveler_service_fee_pct',
     ] as const).every((k) => Number(n[k]) === Number(r[k]))));
-    Alert.alert(...changeNotice(res, 'Error', undefined, !now ? REPEAT_IS_SAFE : saved
+    Alert.alert(...changeNotice(res, 'There was a problem', undefined, !now ? REPEAT_IS_SAFE : saved
       ? 'Rumazi did not answer. The rules were read again and show what is saved now.'
       : 'Rumazi did not answer, and your changes are not saved yet. What you entered is still here, so you can save it again.'));
   }, [rules]);
 
-  if (loading) return <TravelLoadingState label="Loading fee rules…" />;
-  if (error) return <TravelErrorState title="Failed to load" sub={error} onRetry={() => { setLoading(true); setError(null); loadFeeRules().then(setRules).catch((e) => setError(bookingErrorCopy(e?.message, 'Please try again.'))).finally(() => setLoading(false)); }} />;
+  const back = () => returnToPreviousScreen('/(rent-a-buddy)/admin');
+  if (loading || error) return (
+    <RabAdminScaffold title="Fee rules" back={back}>
+      {loading ? <AdminLoading label="Loading fee rules…" /> : (
+        <AdminError title="Failed to load" message={error ?? undefined} onRetry={() => { setLoading(true); setError(null); loadFeeRules().then(setRules).catch((e) => setError(bookingErrorCopy(e?.message, 'Please try again.'))).finally(() => setLoading(false)); }} />
+      )}
+    </RabAdminScaffold>
+  );
 
   return (
-    <View style={[s.root, { paddingTop: insets.top }]}>
-      <View style={s.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/admin')} style={s.backBtn} hitSlop={8}>
-          <ArrowLeft size={20} color={color.ink} />
-        </Pressable>
-        <Text style={s.title}>Fee Rules</Text>
-        {saving && <ActivityIndicator size="small" color={color.deep} />}
-      </View>
-
-      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[s.content, { paddingBottom: insets.bottom + space.xxxl }]} showsVerticalScrollIndicator={false}>
-        <View style={s.notice}>
-          <Text style={s.noticeText}>The commission is a flat {FLAT_COMMISSION_BASIS_POINTS / 100}% ({FLAT_COMMISSION_BASIS_POINTS} basis points) across all Buddy levels. Any other rate is refused here: a market override requires separate approval and is set by product and market in the commission policy, not per level. Changes take effect for new bookings; existing bookings keep the rate already stored on their ledger row.</Text>
-        </View>
+    <RabAdminScaffold title="Fee rules" back={back}>
+      <AdminScroll showsVerticalScrollIndicator={false}>
+        <AdminNotice tone="warn">The commission is a flat {FLAT_COMMISSION_BASIS_POINTS / 100}% ({FLAT_COMMISSION_BASIS_POINTS} basis points) across all Buddy levels. Any other rate is refused here: a market override requires separate approval and is set by product and market in the commission policy, not per level. Changes take effect for new bookings; existing bookings keep the rate already stored on their ledger row.</AdminNotice>
 
         {rules.map((rule, idx) => (
           <RuleEditor key={rule.buddy_level} rule={rule} onChange={(updated) => updateRule(idx, updated)} />
         ))}
 
         {rules.length === 0 && (
-          <Text style={s.empty}>No fee rules found. Every fee-dependent screen will refuse until the schedule is seeded — check that the Rent-a-Buddy marketplace migration and 3601 have run.</Text>
+          <AdminEmpty message="No fee rules found." detail="Every fee-dependent screen will refuse until the schedule is seeded: check that the Rent-a-Buddy marketplace migration and 3601 have run." />
         )}
 
-        <Pressable accessibilityRole="button"
-          style={[ed2.saveBtn, (saving || rules.length === 0) && ed2.saveBtnDisabled]}
+        <AdminButton large tone="main" icon={Save} label={saving ? 'Saving…' : 'Save fee rules'} busy={saving}
           onPress={save}
           disabled={saving || rules.length === 0}
-        >
-          <Save size={16} color="#fff" />
-          <Text style={ed2.saveBtnLabel}>{saving ? 'Saving…' : 'Save Fee Rules'}</Text>
-        </Pressable>
-      </FormScrollView>
-    </View>
+        />
+      </AdminScroll>
+    </RabAdminScaffold>
   );
 }
-
-const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.paper },
-  header: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg, borderBottomWidth: 1, borderBottomColor: color.haze },
-  backBtn: { padding: space.xs },
-  title: { ...t.heading, color: color.ink, flex: 1 },
-  content: { padding: space.lg, gap: space.lg },
-  notice: { backgroundColor: `${color.warn}12`, borderRadius: radius.md, padding: space.md },
-  noticeText: { ...t.small, color: color.warn },
-  empty: { ...t.body, color: color.mute, textAlign: 'center', marginTop: space.xxxl },
-});
-
-const ed2 = StyleSheet.create({
-  saveBtn: { marginTop: space.lg, backgroundColor: color.deep, borderRadius: radius.md, paddingVertical: space.lg, flexDirection: 'row' as const, alignItems: 'center' as const, justifyContent: 'center' as const, gap: space.sm },
-  saveBtnDisabled: { opacity: 0.4 },
-  saveBtnLabel: { ...t.body, color: '#fff', fontWeight: '700' as const },
-});
-
-const ed = StyleSheet.create({
-  wrap: { backgroundColor: color.paper, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, padding: space.lg },
-  level: { ...t.bodyStrong, color: color.ink, marginBottom: space.md },
-  fieldRow: { flexDirection: 'row', gap: space.md, marginBottom: space.sm },
-  field: { flex: 1 },
-  fieldLabel: { ...t.small, color: color.mute, marginBottom: space.sm },
-  inputRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: color.haze, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, gap: space.sm },
-  input: { ...t.body, lineHeight: undefined, minHeight: 46, color: color.ink, flex: 1, paddingVertical: space.md },
-  example: { ...t.small, color: color.mute, fontStyle: 'italic', marginTop: space.sm },
-});

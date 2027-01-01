@@ -8,16 +8,19 @@
  * says it could not load, with a retry (DV-83).
  */
 import React, { useEffect, useState } from 'react';
-import { View, Text, Pressable } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
+import { Star } from 'lucide-react-native';
 import { getUserReviews, type Review } from '../../services/reviews.ts'; import { ReviewPhotos } from '../ReviewPhotos.tsx';
-import { color, space, type as t } from '../../theme/tokens.ts';
+import { brand, voice } from '../../theme/brand.ts';
+import { RoundAction } from './PersonRow.tsx';
 
-function StarLine({ rating }: { rating: number }) {
+/** Five stars, as many of them filled as the rating rounds to. */
+function StarLine({ rating, size = 16 }: { rating: number; size?: number }) {
   const full = Math.round(rating);
   return (
-    <View style={{ flexDirection: 'row', gap: 2 }}>
-      {[1, 2, 3, 4, 5].map((s) => (
-        <Text key={s} style={{ fontSize: 11, color: s <= full ? '#F59E0B' : '#D1D5DB' }}>★</Text>
+    <View style={s.stars} accessible accessibilityRole="image" accessibilityLabel={`${full} out of 5 stars`}>
+      {[1, 2, 3, 4, 5].map((at) => (
+        <Star key={at} size={size} strokeWidth={2} color={at <= full ? brand.orange : '#C9C9CF'} fill={at <= full ? brand.orange : 'none'} />
       ))}
     </View>
   );
@@ -42,11 +45,9 @@ export function HostReviewsSummary({ userId }: { userId: string }) {
 
   if (!loading && failed) {
     return (
-      <View style={{ marginTop: space.md, flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' }}>
-        <Text style={{ ...t.small, color: color.mute }}>Couldn't load host reviews.</Text>
-        <Pressable onPress={() => setReloadKey((k) => k + 1)} accessibilityRole="button" testID="host-reviews-retry" hitSlop={8}>
-          <Text style={{ ...t.small, color: color.signal, fontWeight: '700' }}>Try again</Text>
-        </Pressable>
+      <View style={s.failed}>
+        <Text style={s.failedWords}>Couldn't load host reviews.</Text>
+        <RoundAction label="Try again" onPress={() => setReloadKey((k) => k + 1)} testID="host-reviews-retry" />
       </View>
     );
   }
@@ -54,43 +55,45 @@ export function HostReviewsSummary({ userId }: { userId: string }) {
   if (loading || !data || data.reviewCount === 0) return null;
 
   return (
-    <View style={{ marginTop: space.md }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.sm }}>
-        <Text style={{ ...t.bodyStrong, color: color.ink, fontSize: 14 }}>Host Reviews</Text>
-        {data.avgRating !== null && (
-          <>
-            <StarLine rating={data.avgRating} />
-            <Text style={{ ...t.small, color: color.mute }}>
-              {data.avgRating.toFixed(1)} ({data.reviewCount})
-            </Text>
-          </>
-        )}
-      </View>
+    <View style={s.section}>
+      <Text style={s.heading} accessibilityRole="header">Host Reviews</Text>
+      {data.avgRating !== null && (
+        <View style={s.average}>
+          <Text style={s.figure}>
+            {data.avgRating.toFixed(1)} ({data.reviewCount})
+          </Text>
+          <StarLine rating={data.avgRating} size={22} />
+        </View>
+      )}
       {data.reviews.slice(0, 3).map((r) => (
-        <View
-          key={r.id}
-          style={{
-            backgroundColor: color.paperRaised,
-            borderRadius: 10,
-            padding: space.md,
-            marginBottom: space.sm,
-            borderWidth: 1,
-            borderColor: color.haze,
-          }}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: 4 }}>
-            <StarLine rating={r.rating} />
-            {r.reviewer && (
-              <Text style={{ ...t.small, color: color.mute }}>@{r.reviewer.handle ?? r.reviewer.displayName ?? 'traveler'}</Text>
-            )}
-          </View>
+        <View key={r.id} style={s.review}>
           {r.body ? (
-            <Text style={{ ...t.body, color: color.ink, fontSize: 13 }} numberOfLines={3}>
+            <Text style={s.body} numberOfLines={5}>
               {r.body}
             </Text>
           ) : null}<ReviewPhotos photos={r.photos} />
+          <View style={s.by}>
+            <StarLine rating={r.rating} />
+            {r.reviewer && (
+              <Text style={s.quiet}>@{r.reviewer.handle ?? r.reviewer.displayName ?? 'traveler'}</Text>
+            )}
+          </View>
         </View>
       ))}
     </View>
   );
 }
+
+const s = StyleSheet.create({
+  section: { marginTop: 34, gap: 4 },
+  heading: { ...voice.section, color: brand.ink },
+  average: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 14, rowGap: 4, marginBottom: 6 },
+  figure: { ...voice.code, color: brand.ink, fontVariant: ['tabular-nums'] },
+  stars: { flexDirection: 'row', gap: 3 },
+  review: { paddingVertical: 14, gap: 10 },
+  body: { fontSize: 18, lineHeight: 25, letterSpacing: -0.35, fontWeight: '500', color: brand.ink },
+  by: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 10, rowGap: 4 },
+  quiet: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.secondary },
+  failed: { marginTop: 30, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 14 },
+  failedWords: { ...voice.card, fontSize: 18, lineHeight: 23, color: brand.ink, flexShrink: 1 },
+});

@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'; import { showAlert } from '../../../lib/showAlert.ts';
-import { ActivityIndicator, AppState, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'; import { CalendarDays, ChevronDown, ChevronRight, ChevronUp } from 'lucide-react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SharedContextRail } from './SharedContextRail.tsx';
 import { answerFor } from '../sharing/shareRevocationPoller.ts'; import { isCancelledItem } from './railBehavior.ts';
 import { useSession } from '../../../context/SessionContext.tsx';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts'; import { captureObservedOwnerSnapshot } from '../../../services/observedOwnerSnapshot.ts'; import { signInMissing, signInUncheckedCopy } from '../../../services/signInMissing.ts';
 import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts'; import { currentDiscoveryScope, onDiscoveryScopeChange } from '../../../services/discoveryViewerScope.ts';
-import { useTelegraphPalette } from '../theme/telegraphTheme.ts'; import { showMeetupDayTime } from '../../../lib/meetupTime.ts';
+import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts'; import { makeStripLook, pressedLook, say } from '../ui/look.ts'; import { StripChip } from '../ui/StripChip.tsx'; import { showMeetupDayTime } from '../../../lib/meetupTime.ts';
 import { resolveShareProjections, type ShareRef } from '../sharing/shareApi.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import type { SharedContextItem, TelegraphAction, TelegraphSharedContextProjection } from './types.ts';
 import { dayTime } from '../../../lib/dateTime/dayTime.ts'; import { eventClock, eventDay } from '../../../lib/eventDateTime.ts';
@@ -43,11 +43,12 @@ export async function currentSharedObjectLink(threadId: string, item: ShareRef):
 }
 
 /** Read on expansion, so opening a chat does not wait for another context request. */
-export function ConversationContext({ threadId, expanded, onExpanded, actions, onOpenObject }: {
+export function ConversationContext({ threadId, expanded, onExpanded, actions, onOpenObject, lead, summary }: {
   threadId: string; expanded: boolean; onExpanded: (value: boolean) => void;
+  /** Other small buttons of this conversation, in the same row and before this one. */ lead?: React.ReactNode; /** What the collapsed rail says about the shared plans, such as "2 shared plans". */ summary?: string | null;
   actions: Partial<Record<TelegraphAction, ContextAction>>; onOpenObject: (item: SharedContextItem) => void;
 }) {
-  const p = useTelegraphPalette();
+  const { palette: p, styles: s } = useTelegraphTheme(makeContextStyles);
   const { userId } = useSession(); const scope = useSyncExternalStore(onDiscoveryScopeChange, answerScope);
   const [answer, setAnswer] = useState<ContextAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -93,24 +94,49 @@ export function ConversationContext({ threadId, expanded, onExpanded, actions, o
   const items = projection ? [...projection.now, ...projection.upcoming, ...projection.unresolved, ...projection.past] : [];
   const offered = live?.offeredActions.filter(item => live.capabilities[item.capability] === true && actions[item.action]) ?? [];
   const unique = [...new Set(offered.map(item => item.action))];
-  const text = { color: p.recvText, fontSize: 15, lineHeight: 22 };
-  const button = (label: string, run: () => void) => <Pressable accessibilityRole="button" onPress={run} style={{ minHeight: 44, justifyContent: 'center', paddingVertical: 10 }}><Text style={{ ...text, color: p.operational, fontWeight: '600' }}>{label}</Text></Pressable>;
-  return <View style={{ paddingHorizontal: 16, backgroundColor: p.surfaceRaised }}>
-    {button(expanded ? 'Hide shared plans & suggestions' : 'Shared plans & suggestions', () => onExpanded(!expanded))}
-    {expanded && <View style={{ gap: 8, paddingBottom: 12 }}>
-      {loading && <ActivityIndicator accessible accessibilityLabel="Loading shared plans" />}
-      {error && <><Text style={text}>{error}</Text>{button('Retry shared plans', () => setRefresh(n => n + 1))}</>}
-      {live?.degraded && <Text style={text}>Some conversation information could not be updated.</Text>}
-      {live && !projection && <Text style={text}>Shared plans are not available right now.</Text>}
-      {projection && !items.length && <Text style={text}>{shared?.value?.incomplete ? 'Shared plans could not be fully loaded.' : 'No shared plans to show yet.'}</Text>}
-      {items.length > 0 && <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 240 }} nestedScrollEnabled>{items.map(item => <View key={`${item.objectType}:${item.objectId}`}>
-        {button(item.title, () => { if (currentRequest.current?.isCurrent()) onOpenObject(item); })}
-        <Text style={{ ...text, color: p.mute }}>{isCancelledItem(item) ? 'Cancelled' : item.orderBand.replace(/_/g, ' ').toLowerCase()}{startLabel(item)}</Text>
-      </View>)}</ScrollView>}
-      {unique.map(action => <View key={action}>{button(actions[action]!.label, () => { if (currentRequest.current?.isCurrent() && live?.capabilities[offered.find(a => a.action === action)!.capability]) actions[action]?.run(); })}</View>)}
+  const button = (label: string, run: () => void) => <StripChip raised label={label} onPress={run} />;
+  return <View>
+    <ContextRow lead={lead}>
+      <StripChip EndIcon={expanded ? ChevronUp : ChevronDown} accessibilityState={{ expanded }}
+        Icon={summary && !expanded ? CalendarDays : undefined} label={expanded ? 'Hide shared plans & suggestions' : summary ? `${summary} & suggestions` : 'Shared plans & suggestions'} onPress={() => onExpanded(!expanded)} />
+    </ContextRow>
+    {expanded && <View style={s.panel}>
+      {loading && <ActivityIndicator accessible accessibilityLabel="Loading shared plans" color={p.mute} />}
+      {error && <><Text style={s.words}>{error}</Text><View style={s.buttons}>{button('Retry shared plans', () => setRefresh(n => n + 1))}</View></>}
+      {live?.degraded && <Text style={s.words}>Some conversation information could not be updated.</Text>}
+      {live && !projection && <Text style={s.words}>Shared plans are not available right now.</Text>}
+      {projection && !items.length && <Text style={s.words}>{shared?.value?.incomplete ? 'Shared plans could not be fully loaded.' : 'No shared plans to show yet.'}</Text>}
+      {items.length > 0 && <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 240 }} nestedScrollEnabled>{items.map(item => <Pressable key={`${item.objectType}:${item.objectId}`}
+        accessibilityRole="button" onPress={() => { if (currentRequest.current?.isCurrent()) onOpenObject(item); }} style={({ pressed }) => [s.item, pressed && pressedLook]}>
+        <View style={s.itemWords}>
+          <Text style={s.itemTitle}>{item.title}</Text>
+          <Text style={s.itemWhen}>{isCancelledItem(item) ? 'Cancelled' : item.orderBand.replace(/_/g, ' ').toLowerCase()}{startLabel(item)}</Text>
+        </View>
+        <ChevronRight size={18} strokeWidth={2.2} color={p.mute} />
+      </Pressable>)}</ScrollView>}
+      {unique.length > 0 && <View style={s.buttons}>{unique.map(action => <View key={action}>{button(actions[action]!.label, () => { if (currentRequest.current?.isCurrent() && live?.capabilities[offered.find(a => a.action === action)!.capability]) actions[action]?.run(); })}</View>)}</View>}
     </View>}
   </View>;
 }
+
+/** One row of small buttons above the conversation. It moves sideways where it does not fit, and never takes a second line. */
+export function ContextRow({ lead, children }: { lead?: React.ReactNode; children?: React.ReactNode }) {
+  return <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} style={rowStyles.row} contentContainerStyle={rowStyles.inside}>{lead}{children}</ScrollView>;
+}
+const rowStyles = StyleSheet.create({
+  row: { flexGrow: 0 },
+  inside: { gap: 8, paddingHorizontal: 12, paddingBottom: 8 },
+});
+
+const makeContextStyles = (p: TelegraphPalette) => StyleSheet.create({
+  panel: { ...makeStripLook(p).panel, paddingVertical: 14, gap: 10 },
+  words: { ...say.body, color: p.recvText },
+  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  item: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
+  itemWords: { flex: 1, minWidth: 0, gap: 1 },
+  itemTitle: { ...say.name, fontSize: 16, color: p.recvText },
+  itemWhen: { ...say.small, color: p.mute },
+});
 
 /** Ignore a completion after leaving the thread or switching accounts. */
 export function useOpenSharedObject(threadId: string | undefined) {
@@ -136,19 +162,18 @@ export function useOpenSharedObject(threadId: string | undefined) {
   }, [threadId]);
 }
 
-export function GroupSharedContext({ threadId }: { threadId: string }) {
+export function GroupSharedContext({ threadId, lead, scrolled }: { threadId: string; /** The way to the trip or the circle, before what the chat shares. */ lead?: React.ReactNode; /** The conversation has moved past its first messages: the cards fold into one small button, as in a direct chat. */ scrolled?: boolean }) {
   const { userId, sessionRevision } = useSession();
-  return <GroupContextContent key={JSON.stringify([threadId, userId, sessionRevision])} threadId={threadId} />;
+  return <GroupContextContent key={JSON.stringify([threadId, userId, sessionRevision])} threadId={threadId} lead={lead} scrolled={scrolled} />;
 }
 
-function GroupContextContent({ threadId }: { threadId: string }) {
+function GroupContextContent({ threadId, lead, scrolled }: { threadId: string; lead?: React.ReactNode; scrolled?: boolean }) {
   const [expanded, setExpanded] = useState(false);
   const open = useOpenSharedObject(threadId);
-  return <>
-    <SharedContextRail threadId={threadId} onOpenObject={open} onSeeAll={() => setExpanded(true)} />
-    {expanded && <ConversationContext threadId={threadId} expanded onExpanded={setExpanded}
-      actions={{}} onOpenObject={open} />}
-  </>;
+  return <SharedContextRail threadId={threadId} scrolled={scrolled} onOpenObject={open} onSeeAll={() => setExpanded(true)} row={(summary) => expanded
+    ? <ConversationContext threadId={threadId} expanded onExpanded={setExpanded} lead={lead}
+      actions={{}} onOpenObject={open} />
+    : lead || summary ? <ContextRow lead={lead}>{summary ? <StripChip Icon={CalendarDays} EndIcon={ChevronDown} testID="telegraph-rail-minimized" accessibilityLabel={`Shared context: ${summary}`} label={summary} onPress={() => setExpanded(true)} /> : null}</ContextRow> : null} />;
 }
 
 /** A meetup's start is the day and hour its people chose; an event's is that of the clock at its place, a trip's a real moment. */

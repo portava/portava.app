@@ -28,7 +28,9 @@ import {
 } from 'react-native';
 import { MapPin } from 'lucide-react-native';
 import type { GridFilter } from '../../types/media.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { brand, voice } from '../../theme/brand.ts';
+import { color, space, radius } from '../../theme/tokens.ts';
+import { webState } from '../../lib/spokenOnWeb.ts';
 
 // ── Chip definitions ──────────────────────────────────────────────────────────
 
@@ -143,17 +145,17 @@ export function GridFilterBar({ selectedFilter, onFilterChange }: GridFilterBarP
           return (
             <Pressable
               key={chip.key}
-              style={[styles.chip, active && styles.chipActive]}
+              style={({ pressed }) => [styles.chip, active && styles.chipActive, pressed && styles.chipPressed]}
               onPress={handlePress}
               accessibilityRole="button"
-              accessibilityState={{ selected: active }}
+              accessibilityState={{ selected: active }} {...webState({ selected: active })}
               accessibilityLabel={chip.label}
             >
               {chip.key === 'nearby' && (
                 <MapPin
-                  size={11}
-                  color={active ? color.paper : color.mute}
-                  strokeWidth={2.5}
+                  size={16}
+                  color={active ? brand.accent : brand.ink}
+                  strokeWidth={2.2}
                 />
               )}
               <Text style={[styles.chipText, active && styles.chipTextActive]}>
@@ -168,10 +170,10 @@ export function GridFilterBar({ selectedFilter, onFilterChange }: GridFilterBarP
         <View
           style={styles.locationErrorBanner}
           accessibilityLiveRegion="polite"
-          accessibilityLabel="Location unavailable — showing all posts"
+          accessibilityLabel="Location unavailable. Showing all posts."
         >
           <Text style={styles.locationErrorText}>
-            Location unavailable — showing all posts
+            Location unavailable. Showing all posts.
           </Text>
         </View>
       )}
@@ -184,45 +186,43 @@ export function GridFilterBar({ selectedFilter, onFilterChange }: GridFilterBarP
 const styles = StyleSheet.create({
   wrapper: {
     backgroundColor: color.paper,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: color.haze,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: space.md,
+    paddingHorizontal: space.lg,
     paddingVertical: space.sm,
     gap: space.sm,
   },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: space.md,
-    paddingVertical: 6,
+    gap: 6,
+    minHeight: 44,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
     borderRadius: radius.pill,
-    backgroundColor: color.haze,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'transparent',
+    backgroundColor: brand.soft,
   },
   chipActive: {
-    backgroundColor: color.ink,
-    borderColor: color.ink,
+    backgroundColor: brand.ink,
+  },
+  chipPressed: {
+    opacity: 0.92, transform: [{ scale: 0.975 }],
   },
   chipText: {
-    ...t.small,
-    color: '#696660', // census-media §31.12: `mute` x 0.98, the lightest same-hue grey at 4.5:1 on haze (`mute` is 4.41)
-    fontWeight: '600',
+    ...voice.button, fontSize: 15,
+    color: brand.ink,
   },
   chipTextActive: {
-    color: color.onInk,
+    color: brand.paper,
   },
   locationErrorBanner: {
-    paddingHorizontal: space.md,
+    paddingHorizontal: space.lg,
     paddingBottom: space.sm,
   },
   locationErrorText: {
-    ...t.small,
-    color: color.mute,
+    fontSize: 14, lineHeight: 20, letterSpacing: -0.15,
+    color: brand.secondary,
   },
 });

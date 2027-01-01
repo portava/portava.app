@@ -42,14 +42,14 @@ export async function getCrewPlan(sessionId: string): Promise<CrewPlanRead> {
 
 export async function proposeCrewPlan(sessionId: string, proposal: CrewPlanProposal): Promise<CrewPlanProposeOutcome> {
   const r = await call(planUrl(sessionId), { method: 'POST', body: JSON.stringify(proposal) });
-  if (!r) return { ok: false, notCertified: null, message: 'Could not reach Rumazi. Nothing was saved — try again.' };
+  if (!r) return { ok: false, notCertified: null, message: 'We could not reach Rumazi, so we do not know whether this was saved. Please try again.' };
   return parseCrewPlanPropose(r.status, r.json);
 }
 
 /** `newer`: that plan was replaced before, the crew has another one now, and nothing was withdrawn. */
 export async function withdrawCrewPlan(sessionId: string, planId: string): Promise<{ ok: true; newer: boolean } | { ok: false; message: string }> {
   const r = await call(`${planUrl(sessionId)}?planId=${encodeURIComponent(planId)}`, { method: 'DELETE' });
-  if (!r) return { ok: false, message: 'Could not reach Rumazi. Nothing was changed — try again.' };
+  if (!r) return { ok: false, message: 'We could not reach Rumazi, so we do not know whether the plan was withdrawn. Please try again.' };
   const j = r.json as { ok?: unknown; message?: unknown; withdrawn?: unknown; plan?: unknown } | null;
   if (r.status >= 200 && r.status < 300 && j?.ok === true) return { ok: true, newer: j.withdrawn === 0 && !!j.plan };
   return { ok: false, message: typeof j?.message === 'string' ? j.message : 'The plan could not be withdrawn. Please try again.' };

@@ -132,7 +132,7 @@ export function sourceNames(sources: readonly string[]): string {
 
 /** The line beside a partial check's result. Only called when something could not run. */
 export function partialLine(c: SenseCheck): string {
-  return `Some checks couldn't run: ${sourceNames(c.failedSources)}. Nothing from them is included above — this is not everything.`;
+  return `Some checks couldn't run: ${sourceNames(c.failedSources)}. Nothing from them is included above, so this is not everything.`;
 }
 
 /**

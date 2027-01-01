@@ -58,10 +58,10 @@ jest.mock('../../../src/lib/safeNotifications', () => ({
 // are irrelevant to whether the Safe Return card is mounted.
 jest.mock('../../../src/components/layover/LayoverHero', () => {
   const { View } = require('react-native');
-  return { LayoverHero: () => <View testID="layover-hero-stub" /> };
+  return { LayoverHero: (props: any) => <View testID="layover-hero-stub">{props.flightNews}</View> };
 });
 // NOTE: intentional stub — see above.
-jest.mock('../../../src/components/layover/CanILeaveCard', () => ({ CanILeaveCard: () => null })); jest.mock('../../../src/components/layover/LayoverConstraintsCard', () => { const { View } = require('react-native'); return { LayoverConstraintsCard: (props: any) => { (global as any).__constraintsCardProps = props; return <View testID="layover-constraints-card-stub" />; } }; }); // NOTE: intentional recording stub — the card has its own suite (LayoverConstraintsCard.component.test.tsx); here it proves the MOUNT and its props
+jest.mock('../../../src/components/layover/CanILeaveCard', () => ({ CanILeaveCard: (props: any) => { (global as any).__leaveCardProps = props; return null; } })); jest.mock('../../../src/components/layover/LayoverConstraintsCard', () => { const { View } = require('react-native'); return { LayoverConstraintsCard: (props: any) => { (global as any).__constraintsCardProps = props; return <View testID="layover-constraints-card-stub" />; } }; }); // NOTE: intentional recording stub — the card has its own suite (LayoverConstraintsCard.component.test.tsx); here it proves the MOUNT and its props
 // NOTE: intentional stub — see above.
 jest.mock('../../../src/components/layover/AirportEssentialsCard', () => ({ AirportEssentialsCard: () => null }));
 // NOTE: intentional stub — see above.
@@ -103,7 +103,7 @@ function overview(returnRoutePrimary: boolean) {
   return {
     session: {
       id: 'sess-1', userId: 'u-1', airportId: 'ap-1', tripId: null,
-      arrivalTime: '2026-09-08T08:00:00.000Z', departureTime: '2026-09-08T16:00:00.000Z',
+      arrivalTime: '2026-09-08T08:00:00.000Z', departureTime: new Date(Date.now() + 6 * 3_600_000).toISOString(), // ahead: once it has passed the page speaks of the past
       boardingTime: null, layoverMinutes: 480, flightType: 'international',
       immigrationRequired: true, checkedBags: false, loungeAccess: false,
       wantsToLeave: true, comfortLevel: 'moderate', vibeChips: [],
@@ -247,7 +247,8 @@ test('the dashboard mounts the Safe Return card with a working abort control', a
 });
 
 test('a RETURN_NOW posture hoists the card above the hero', async () => {
-  (global as any).__overview = overview(true);
+  const o = overview(true), passed = new Date(Date.now() - 3 * 60_000).toISOString();
+  (global as any).__overview = { ...o, window: { ...o.window, hardReturnTime: passed }, offlineBundle: { ...o.offlineBundle, returnDeadline: { ...o.offlineBundle.returnDeadline, hardReturnTime: passed } } };
   await render(<LayoverDashboardScreen />);
 
   await waitFor(() => expect(screen.getByTestId('layover-safe-return-card')).toBeTruthy());
@@ -545,14 +546,15 @@ test('L42 — the card and the footer share one controller, so two taps are one 
 
 test('L123 — the screen passes the certified return anchor to the map card', async () => {
   (global as any).__mapCardProps = null;
-  (global as any).__overview = overview(false);
+  const o = overview(false), certified = new Date(Date.now() + 220 * 60_000).toISOString();
+  (global as any).__overview = { ...o, window: { ...o.window, hardReturnTime: certified }, safeReturn: { ...o.safeReturn, minutesToHardReturn: 260 } }; // read 40 minutes ago
   await render(<LayoverDashboardScreen />);
 
   await waitFor(() => expect((global as any).__mapCardProps).toBeTruthy());
   const anchor = (global as any).__mapCardProps.airportReturn;
   expect(anchor).toBeTruthy();
-  // The SERVER's numbers, not a local re-derivation.
-  expect(anchor.hardReturnTime).toBe(HARD_RETURN);
+  // The SERVER's hour and state, not a local re-derivation. The minutes until that hour run on, as in the clock at the top.
+  expect(anchor.hardReturnTime).toBe(certified);
   expect(anchor.minutesToHardReturn).toBe(220);
   expect(anchor.returnState).toBe('NORMAL');
   expect(anchor.canReturn).toBe(true);
@@ -690,3 +692,203 @@ test('L120 — an airport with no coordinate (0,0 is the column default) gets no
   expect(screen.getByTestId('layover-footer-ask-locals')).toBeTruthy();
 });
 
+test('on the way back the hour stays at the foot of the page, without the buttons of an open plan', async () => {
+  const o = overview(false);
+  (global as any).__overview = { ...o, session: { ...o.session, status: 'returning', departureTime: new Date(Date.now() + 5 * 3_600_000).toISOString() } };
+  await render(<LayoverDashboardScreen />);
+  await waitFor(() => expect(screen.getByText('You have started your way back to the airport. The plan is closed.')).toBeTruthy());
+  expect(screen.getByTestId('layover-dock-hour')).toHaveTextContent(/8:40/);
+  expect(screen.queryByText(/viewing a snapshot/)).toBeNull();
+  expect(screen.queryByTestId('layover-footer-ask-locals')).toBeNull();
+  expect(screen.queryByLabelText('End this layover')).toBeNull();
+});
+
+test('a finished layover whose flight has gone does not open with an alarm', async () => {
+  const o = overview(true);
+  const gone = new Date(Date.now() - 3_600_000).toISOString();
+  (global as any).__overview = { ...o, session: { ...o.session, status: 'completed', departureTime: gone } };
+  await render(<LayoverDashboardScreen />);
+  await waitFor(() => expect(screen.getByTestId('layover-safe-return-card')).toBeTruthy());
+  const order = testIdOrder();
+  expect(order.indexOf('layover-safe-return-card')).toBeGreaterThan(order.indexOf('layover-hero-stub'));
+  expect(screen.queryByText(/time to head back/i)).toBeNull();
+});
+
+test('back at the airport the page says so, and its foot names the flight once the return hour has passed', async () => {
+  const o = overview(true);
+  (global as any).__overview = {
+    ...o, session: { ...o.session, status: 'returning', departureTime: new Date(Date.now() + 5 * 3_600_000).toISOString() },
+    reentry: { state: 'reentered', reportedAt: new Date(Date.now() - 600_000).toISOString(), refreshedAt: new Date().toISOString(), flight: { state: 'not_linked' }, security: { state: 'no_live_reading' } },
+  };
+  await render(<LayoverDashboardScreen />);
+  await waitFor(() => expect(screen.getByText('You are back at the airport. The plan is closed.')).toBeTruthy());
+  expect(screen.queryByText(/started your way back/)).toBeNull();
+  expect(screen.getByTestId('layover-dock-hour')).toHaveTextContent(/^Your flight leaves at/);
+});
+
+// ── One rule for where somebody stands: the card, the foot, the map, the answer ──
+
+const BACK = { state: 'reentered', reportedAt: new Date(Date.now() - 600_000).toISOString(), refreshedAt: new Date().toISOString(), flight: { state: 'not_linked' }, security: { state: 'no_live_reading' } };
+
+test('back at the airport with the plan still open: nobody is sent there, and the plan can still be closed', async () => {
+  (global as any).__mapCardProps = null;
+  (global as any).__overview = { ...overview(true), reentry: BACK };
+  await render(<LayoverDashboardScreen />);
+  await waitFor(() => expect(screen.getByText(/^You reported being back at/)).toBeTruthy());
+  expect(screen.getByTestId('layover-dock-hour')).toHaveTextContent(/^Your flight leaves at/); // the hour of the card, not "Be back by"
+  expect(screen.queryByTestId('layover-footer-return-now')).toBeNull();
+  expect(screen.queryByTestId('layover-footer-directions')).toBeNull();
+  expect(screen.queryByText('Return to airport')).toBeNull();
+  expect(screen.getByLabelText('End this layover')).toBeTruthy();
+  expect(screen.getByText('You are back at the airport')).toBeTruthy(); // the notice of what is put away
+  expect((global as any).__leaveCardProps.closed).toBe('back');
+
+  layoverService.returnToAirportNow.mockClear();
+  await act(async () => { fireEvent.press(screen.getByText('Close my plan')); });
+  await waitFor(() => expect(layoverService.returnToAirportNow).toHaveBeenCalledTimes(1));
+});
+
+test('on a server that keeps the layover open, a plan closed by somebody who is back is not offered for closing again', async () => {
+  (global as any).__mapCardProps = null;
+  (global as any).__overview = { ...overview(false), reentry: BACK };
+  layoverService.returnToAirportNow.mockResolvedValueOnce({ kind: 'ok', result: { returnContract: { hardReturnTime: HARD_RETURN, minutesToHardReturn: 220, bufferMinutes: 95, airport: { iataCode: 'BKK', timezone: 'Asia/Bangkok' }, route: null, certification: CERTIFICATION }, posture: null, cancelledStopIds: [], effects: [], statusCapability: 'flag_off', statusApplied: false } });
+  await render(<LayoverDashboardScreen />);
+  await waitFor(() => expect(screen.getByText('Close my plan')).toBeTruthy());
+  await act(async () => { fireEvent.press(screen.getByText('Close my plan')); });
+  await waitFor(() => expect(screen.getByText('Your plan is closed')).toBeTruthy());
+  expect(screen.queryByText('Close my plan')).toBeNull();
+  expect(screen.queryByText(/You can close your plan now/)).toBeNull();
+  await waitFor(() => expect((global as any).__mapCardProps.airportReturn.closedNote).toBe('You are back at the airport, and your plan is closed.'));
+});
+
+test('a press in the dock that fails is answered there, and still sends back', async () => {
+  (global as any).__overview = overview(true);
+  layoverService.returnToAirportNow.mockResolvedValueOnce({ kind: 'offline' });
+  await render(<LayoverDashboardScreen />);
+  await waitFor(() => expect(screen.getByTestId('layover-footer-return-now')).toBeTruthy());
+  await act(async () => { fireEvent.press(screen.getByTestId('layover-footer-return-now')); });
+  await waitFor(() => expect(screen.getByText('We could not reach Rumazi. Your plan may still be open. Head back all the same.')).toBeTruthy());
+  expect(screen.getByTestId('layover-footer-return-now')).toBeTruthy();
+});
+
+test('back with hours in hand the dock offers no reminder to go back, and on the way back it has the directions', async () => {
+  (global as any).__overview = { ...overview(false), reentry: BACK };
+  const back = await render(<LayoverDashboardScreen />);
+  await waitFor(() => expect(screen.getByTestId('layover-footer-ask-locals')).toBeTruthy());
+  expect(screen.queryByTestId('layover-remind-me')).toBeNull();
+  await back.unmount();
+  const o = overview(false);
+  (global as any).__overview = { ...o, session: { ...o.session, status: 'returning' } };
+  await render(<LayoverDashboardScreen />);
+  await waitFor(() => expect(screen.getByTestId('layover-footer-directions')).toBeTruthy());
+  expect(screen.queryByTestId('layover-remind-me')).toBeNull();
+  expect(screen.queryByTestId('layover-footer-return-now')).toBeNull(); // the plan is closed already
+  expect(screen.queryByTestId('layover-footer-ask-locals')).toBeNull();
+});
+
+const REPORT = (state: string) => ({ status: 'known', state, source: 'ledger', reportedBy: 'traveller', recordedAt: '2026-09-08T10:00:00.000Z', baselineDepartureTime: null, recovery: null });
+
+test('the flight is recorded as cancelled: the dock shows the way to the airport, and the reminder is there again with a new flight', async () => {
+  const { Linking } = require('react-native');
+  const go = jest.spyOn(Linking, 'openURL').mockResolvedValue(true as never);
+  (global as any).__overview = { ...overview(false), disruption: REPORT('CANCELLED') };
+  const off = await render(<LayoverDashboardScreen />);
+  await waitFor(() => expect(screen.getByTestId('layover-footer-directions')).toBeTruthy());
+  expect(screen.queryByTestId('layover-remind-me')).toBeNull(); // for the hour of a flight that does not leave
+  expect(screen.getByTestId('layover-footer-ask-locals')).toBeTruthy();
+  await act(async () => { fireEvent.press(screen.getByTestId('layover-footer-directions')); });
+  expect(String(go.mock.calls[0]![0])).toMatch(/13\.68,100\.74/);
+  go.mockRestore();
+  await off.unmount();
+  (global as any).__overview = { ...overview(false), disruption: REPORT('RECOVERY') };
+  await render(<LayoverDashboardScreen />);
+  await waitFor(() => expect(screen.getByTestId('layover-remind-me')).toBeTruthy());
+  expect(screen.queryByTestId('layover-footer-directions')).toBeNull();
+});
+
+test('a new flight whose time is not entered: nobody is offered a reminder for the hour of the old one', async () => {
+  const o = overview(false), rebooked = (before: string) => ({ ...o, disruption: { ...REPORT('RECOVERY'), baselineDepartureTime: before } });
+  (global as any).__overview = rebooked(o.session.departureTime);
+  const old = await render(<LayoverDashboardScreen />);
+  await waitFor(() => expect(screen.getByTestId('layover-footer-directions')).toBeTruthy());
+  expect(screen.queryByTestId('layover-remind-me')).toBeNull();
+  await old.unmount();
+  (global as any).__overview = rebooked(new Date(Date.parse(o.session.departureTime) - 3_600_000).toISOString()); // entered: the page has another hour
+  await render(<LayoverDashboardScreen />);
+  await waitFor(() => expect(screen.getByTestId('layover-remind-me')).toBeTruthy());
+});
+
+test('an hour to be back by that is not today says so in the dock', async () => {
+  const o = overview(false), at = new Date(Date.now() + 26 * 3_600_000).toISOString(), leaves = new Date(Date.now() + 29 * 3_600_000).toISOString();
+  (global as any).__overview = { ...o, session: { ...o.session, departureTime: leaves }, window: { ...o.window, hardReturnTime: at }, offlineBundle: { ...o.offlineBundle, returnDeadline: { ...o.offlineBundle.returnDeadline, hardReturnTime: at } } };
+  await render(<LayoverDashboardScreen />);
+  await waitFor(() => expect(screen.getByTestId('layover-dock-hour')).toHaveTextContent(/^(Be back|Last confirmed return time,) (tomorrow|on \w+, \w+ \d+)/));
+});
+
+test('closed by the server while a delay is recorded: no dock, and the card that sends people back has the directions', async () => {
+  const { Linking } = require('react-native');
+  const go = jest.spyOn(Linking, 'openURL').mockResolvedValue(true as never);
+  const o = overview(true), gone = { ...o, session: { ...o.session, status: 'expired', departureTime: new Date(Date.now() - 3_600_000).toISOString() } };
+  (global as any).__overview = { ...gone, disruption: REPORT('DELAYED') };
+  const late = await render(<LayoverDashboardScreen />);
+  await waitFor(() => expect(screen.getByTestId('safe-return-directions')).toBeTruthy());
+  expect(screen.queryByTestId('layover-footer-directions')).toBeNull();
+  await act(async () => { fireEvent.press(screen.getByTestId('safe-return-directions')); });
+  expect(String(go.mock.calls[0]![0])).toMatch(/13\.68,100\.74/);
+  go.mockRestore();
+  await late.unmount();
+  // Nothing recorded: the flight has gone, and nobody is sent anywhere.
+  (global as any).__overview = { ...gone, disruption: { ...REPORT('CONNECTION'), source: 'default', recordedAt: null } };
+  await render(<LayoverDashboardScreen />);
+  await waitFor(() => expect(screen.getByTestId('layover-safe-return-card')).toBeTruthy());
+  expect(screen.queryByTestId('safe-return-directions')).toBeNull();
+});
+
+test('back at the airport the map offers no way there either', async () => {
+  (global as any).__mapCardProps = null;
+  (global as any).__overview = { ...overview(false), reentry: BACK };
+  await render(<LayoverDashboardScreen />);
+  await waitFor(() => expect((global as any).__mapCardProps).toBeTruthy());
+  expect((global as any).__mapCardProps.airportReturn).toMatchObject({ canReturn: false, minutesToHardReturn: null, stateWords: 'Back at the airport', hourWords: expect.stringMatching(/^The time to be back was 8:40\sPM\.$/) });
+});
+
+test('the answer to "Can I leave?" is open only while the plan is', async () => {
+  (global as any).__overview = overview(false);
+  const open = await render(<LayoverDashboardScreen />);
+  await waitFor(() => expect(screen.getByTestId('layover-hero-stub')).toBeTruthy());
+  expect((global as any).__leaveCardProps.closed).toBeNull();
+  await open.unmount();
+  const o = overview(false);
+  (global as any).__overview = { ...o, session: { ...o.session, status: 'returning' } };
+  await render(<LayoverDashboardScreen />);
+  await waitFor(() => expect(screen.getByText(/started your way back/)).toBeTruthy());
+  expect((global as any).__leaveCardProps.closed).toBe('returning');
+});
+
+test('stops that could not be cleared can still be cleared on the way back', async () => {
+  const o = overview(true);
+  const left = { id: 'stop-1', title: 'Night market', description: null, stopOrder: 1, durationMin: 60, travelMin: 20, placeId: null, recommendationId: null, lat: null, lng: null, locationLabel: null, insideAirport: false, source: 'user' };
+  (global as any).__overview = { ...o, session: { ...o.session, status: 'returning' }, stops: [left] };
+  await render(<LayoverDashboardScreen />);
+  await waitFor(() => expect(screen.getByText('Close my plan')).toBeTruthy());
+  expect(screen.getByTestId('safe-return-close-note')).toHaveTextContent('Your plan still has a stop outside the airport. Closing it removes it.');
+});
+
+test.each([['under the flight times', false, 'layover-hero-stub'], ['in the return card, while that stands above the clock', true, 'layover-safe-return-card']])(
+  'the short way to a changed flight stands once, %s', async (_where, due, holder) => {
+    (global as any).__overview = overview(due as boolean);
+    await render(<LayoverDashboardScreen />);
+    await waitFor(() => expect(screen.getByTestId('layover-flight-news')).toBeTruthy());
+    const order = testIdOrder();
+    expect(order.filter((id) => id === 'layover-flight-news')).toHaveLength(1);
+    expect(order.indexOf('layover-flight-news')).toBeGreaterThan(order.indexOf(holder as string));
+    expect(order.indexOf('layover-flight-news')).toBeLessThan(order.indexOf('layover-flight-change-card'));
+  });
+
+test('a layover that takes no reports offers no way to them', async () => {
+  const o = overview(false);
+  (global as any).__overview = { ...o, session: { ...o.session, status: 'completed' } };
+  await render(<LayoverDashboardScreen />);
+  await waitFor(() => expect(screen.getByText('You told us you made your flight. You can still read this page, but the plan can no longer be changed.')).toBeTruthy());
+  expect(screen.queryByTestId('layover-flight-news')).toBeNull();
+});

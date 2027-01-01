@@ -64,7 +64,7 @@ describe('Saved people screen', () => {
     const { findByText, queryByText, getByLabelText } = await render(<SavedPeopleScreen />);
     await findByText("We couldn't load your saved people.");
     expect(queryByText('No saved people yet')).toBeNull();
-    await fireEvent.press(getByLabelText('Retry'));
+    await fireEvent.press(getByLabelText('Try again'));
     await findByText('@ann');
   });
 

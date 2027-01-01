@@ -5,6 +5,10 @@ import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryVi
 import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
 
 let mockViewer = 'guest';
+jest.mock('react-native-safe-area-context', () => ({
+  ...jest.requireActual('react-native-safe-area-context'),
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+}));
 // NOTE: intentionally exhaustive — focused throughout the test, without native navigation.
 jest.mock('expo-router', () => ({ useFocusEffect: (callback: () => void) => require('react').useEffect(callback, [callback]), router: {} }));
 // NOTE: intentionally exhaustive — local viewer and the SDK stub below share the same identity.
@@ -44,8 +48,6 @@ jest.mock('../../../src/context/FeatureFlagsContext', () => ({ useFeatureFlags: 
 jest.mock('../../../src/hooks/useRentABuddyFlag', () => ({ useRentABuddyFlag: () => ({ enabled: false }) }));
 // NOTE: intentionally exhaustive — isolate unrelated native input.
 jest.mock('../../../src/platform/input-assistance/components/InputAssistanceSettings', () => ({ InputAssistanceSettings: () => null }));
-// NOTE: intentionally exhaustive — isolate native navigation header.
-jest.mock('../../../src/components/ScreenHeader', () => ({ ScreenHeader: () => null }));
 
 const originalFetch = global.fetch;
 const origin = process.env.EXPO_PUBLIC_API_BASE_URL;

@@ -19,10 +19,12 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLatestRead } from '../shared/latestRead.ts'; import { router } from 'expo-router'; import { usePrivateFocusEffect } from '../../../hooks/usePrivateSurfaceKey.ts';
-import { View, Text, ActivityIndicator, StyleSheet, Pressable } from 'react-native';
-import { AlertTriangle, CloudOff, Compass, Navigation, Plane } from 'lucide-react-native';
+import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { AlertTriangle, CloudOff, Navigation, Plane } from 'lucide-react-native';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { brand, corner, displayText } from '../../../theme/brand.ts';
+import { dot } from '../../../theme/tokens.ts';
+import { CardWaiting, tripCard, tripCardInk } from '../shared/tripLook.tsx';
 import {
   fetchTripToday, todayHeadline, todayWhy, todayAnswers, attentionBanner, openThings, unreadPlansLine, type TodayCurrentPlan, type TodayRead,
 } from './tripToday.ts';
@@ -35,12 +37,14 @@ interface Props {
   load?: typeof fetchTripToday;
   /** The §17.2 mode after each read (null when Today could not be read), so the screen can mount §17.3's rescue entry under it. */
   onAttention?: (mode: string | null) => void;
+  /** Goes to the card with the emergency numbers, further down the page. The warning has a button for it. */
+  onHelp?: () => void;
   /** §10.3 test seams — the real navigation handoff and its callback by default. */
   startNav?: typeof startNavigation;
   resolveNav?: typeof resolveNavigationReturn;
 }
 
-export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, startNav = startNavigation, resolveNav = resolveNavigationReturn }: Props) {
+export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, onHelp, startNav = startNavigation, resolveNav = resolveNavigationReturn }: Props) {
   const [read, setRead] = useState<TodayRead | undefined>(undefined);
   const [navNote, setNavNote] = useState<string | null>(null);
 
@@ -91,22 +95,18 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
   }, [read, tripId, startNav]);
 
   if (read === undefined) {
-    return (
-      <View style={s.wrap} testID="trip-today-loading">
-        <ActivityIndicator size="small" color={color.signal} style={{ margin: space.lg }} />
-      </View>
-    );
+    return <CardWaiting testID="trip-today-loading" />;
   }
   if (read.state === 'off') return null;
 
   if (read.state === 'unavailable') {
     return (
-      <View style={s.wrap} testID="trip-today-unavailable">
-        <View style={s.row}>
-          <CloudOff size={16} color={color.mute} />
+      <View style={tripCard.wrap} testID="trip-today-unavailable">
+        <View style={tripCard.row}>
+          <CloudOff size={22} strokeWidth={2.2} color={brand.ink} />
           <View style={{ flex: 1 }}>
-            <Text style={s.title}>Today unavailable</Text>
-            <Text style={s.detail}>
+            <Text style={tripCard.title}>Today unavailable</Text>
+            <Text style={tripCard.detail}>
               This is not a quiet day; it could not be read. {errorCopy(read.detail, '')}
             </Text>
           </View>
@@ -121,23 +121,27 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
   const alarm = banner !== null || today.health === 'DISRUPTED' || today.health === 'AT_RISK';
 
   return (
-    <View style={[s.wrap, alarm && s.wrapAlarm]} testID="trip-today-card">
+    <View style={s.wrap} testID="trip-today-card">
       {banner ? (
-        <View style={[s.row, s.banner]} testID="trip-today-attention">
-          <AlertTriangle size={16} color={color.signal} />
+        <View style={s.banner} testID="trip-today-attention">
+          <AlertTriangle size={24} strokeWidth={2.2} color={brand.strong} />
           <View style={{ flex: 1 }}>
-            <Text style={[s.title, { color: color.signalStrong }]}>{banner.title}</Text>
-            <Text style={s.detail}>{banner.detail}</Text>
+            <Text style={tripCard.title}>{banner.title}</Text>
+            <Text style={[tripCard.body, s.bannerText]}>{banner.detail}</Text>
+            {onHelp ? (
+              <Pressable onPress={onHelp} accessibilityRole="button" testID="trip-today-help" style={({ pressed }) => [s.help, pressed && s.pressed]}>
+                <Text style={s.helpText}>Get help</Text>
+              </Pressable>
+            ) : null}
           </View>
         </View>
       ) : null}
-      <View style={s.row}>
-        <Compass size={16} color={alarm ? color.signal : color.deep} />
-        <View style={{ flex: 1 }}>
-          <Text style={s.title} testID="trip-today-headline">{todayHeadline(today)}</Text>
-          {todayWhy(today) ? <Text style={s.detail} testID="trip-today-why">{todayWhy(today)}</Text> : null}
-        </View>
+      <View style={s.lead}>
+        {/* The state of the day in a colour too, beside the words that say it. */}
+        <View style={[s.state, alarm && s.stateAlarm]} />
+        <Text style={s.headline} testID="trip-today-headline">{todayHeadline(today)}</Text>
       </View>
+      {todayWhy(today) ? <Text style={s.why} testID="trip-today-why">{todayWhy(today)}</Text> : null}
       {(() => {
         // §3.2: the phase decides what this card LEADS with, and in two phases
         // what it withholds. The five answers below are unchanged and still in
@@ -153,7 +157,7 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
               </View>
             ))}
             {pv.withheld.map((w) => (
-              <Text key={w.key} style={s.detail} testID={`trip-today-phase-withheld-${w.key}`}>{w.reason}</Text>
+              <Text key={w.key} style={tripCardInk.detail} testID={`trip-today-phase-withheld-${w.key}`}>{w.reason}</Text>
             ))}
           </View>
         );
@@ -169,16 +173,17 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
       {today.unresolvedActions.length > 0 ? (
         <View style={s.actions} testID="trip-today-actions">
           {openThings(today).map((u) => (
-            <Text key={u.text} style={[s.detail, u.urgent && { color: color.signalStrong }]}>
-              • {u.text}
-            </Text>
+            <View key={u.text} style={s.open}>
+              <View style={[s.openDot, u.urgent && s.stateAlarm]} />
+              <Text style={[s.openText, u.urgent && s.urgent]}>{u.text}</Text>
+            </View>
           ))}
         </View>
       ) : null}
       {today.currentPlan?.layoverSessionId ? <RunningLayover key={today.currentPlan.layoverSessionId} plan={today.currentPlan} again={again} /> : today.currentPlan && (today.currentPlan.locationName ?? '').trim().length > 0 ? (
-        <Pressable onPress={() => void navigate()} style={s.navButton} testID="trip-today-navigate" accessibilityRole="button"
+        <Pressable onPress={() => void navigate()} style={({ pressed }) => [s.navButton, pressed && s.pressed]} testID="trip-today-navigate" accessibilityRole="button"
           accessibilityLabel={`Navigate to ${today.currentPlan.locationName}`}>
-          <Navigation size={14} color={color.signal} />
+          <Navigation size={19} strokeWidth={2.3} color={brand.ink} />
           <Text style={s.navText}>Navigate to {today.currentPlan.locationName}</Text>
         </Pressable>
       ) : null}
@@ -189,30 +194,35 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
 }
 
 const s = StyleSheet.create({
-  phase: { paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.xs, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.haze },
-  navButton: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingHorizontal: space.lg, paddingBottom: space.md },
-  navText: { ...t.stamp, color: color.signalStrong, fontWeight: '600' },
-  wrap: {
-    marginHorizontal: space.lg,
-    marginTop: space.md,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    ...shadow.card,
-    overflow: 'hidden',
+  wrap: { ...tripCardInk.wrap, paddingVertical: 22 },
+  banner: { flexDirection: 'row', alignItems: 'flex-start', gap: 14, marginHorizontal: 10, marginTop: -12, marginBottom: 20, padding: 18, borderRadius: corner.tile, backgroundColor: brand.tint },
+  bannerText: { marginTop: 3 },
+  help: { alignSelf: 'flex-start', minHeight: 48, justifyContent: 'center', paddingHorizontal: 22, paddingVertical: 10, borderRadius: 24, marginTop: 14, backgroundColor: brand.ink },
+  helpText: { fontSize: 16, lineHeight: 21, fontWeight: '800', letterSpacing: -0.3, color: brand.paper },
+  lead: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingHorizontal: 22 },
+  state: { width: dot.s12, height: dot.s12, borderRadius: dot.s12 / 2, backgroundColor: brand.paper, marginTop: 11 },
+  stateAlarm: { backgroundColor: brand.orange },
+  headline: { ...displayText(32), color: brand.paper, flex: 1 },
+  why: { ...tripCardInk.body, color: brand.onInk, paddingHorizontal: 22, marginTop: 8 },
+  detail: { ...tripCardInk.detail, paddingHorizontal: 22 },
+  phase: { paddingHorizontal: 22, marginTop: 18, gap: 14 },
+  answers: { paddingHorizontal: 22, marginTop: 18, gap: 14 },
+  answerRow: { flexDirection: 'column' },
+  question: { fontSize: 14.5, lineHeight: 19, fontWeight: '600', letterSpacing: -0.15, color: brand.onInk },
+  answer: { fontSize: 18, lineHeight: 24, fontWeight: '700', letterSpacing: -0.4, color: brand.paper, marginTop: 1 },
+  layover: { paddingHorizontal: 22, marginTop: 18 },
+  actions: { paddingHorizontal: 22, marginTop: 18, gap: 8 },
+  open: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  openDot: { width: dot.s8, height: dot.s8, borderRadius: dot.s8 / 2, backgroundColor: brand.onInk, marginTop: 7 },
+  openText: { ...tripCardInk.body, flex: 1 },
+  urgent: { fontWeight: '700' },
+  navButton: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: 54, marginHorizontal: 22, marginTop: 20,
+    paddingHorizontal: 20, paddingVertical: 14, borderRadius: 27, backgroundColor: brand.orange,
   },
-  wrapAlarm: { borderColor: color.signal },
-  banner: { borderBottomWidth: 1, borderBottomColor: color.haze },
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md },
-  title: { ...t.small, fontWeight: '600', color: color.ink },
-  detail: { ...t.stamp, color: color.mute, marginTop: 2 },
-  answers: { paddingHorizontal: space.lg, paddingBottom: space.sm, gap: space.xs },
-  answerRow: { flexDirection: 'column' }, touch: { minHeight: 44, alignSelf: 'flex-start' }, inAnswers: { paddingHorizontal: 0, paddingBottom: 0 },
-  question: { ...t.stamp, color: color.mute },
-  answer: { ...t.small, color: color.ink },
-  actions: { paddingHorizontal: space.lg, paddingBottom: space.sm },
-  zone: { ...t.stamp, color: color.mute, paddingHorizontal: space.lg, paddingBottom: space.md },
+  navText: { ...tripCard.title, flexShrink: 1, textAlign: 'center' },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
+  zone: { marginTop: 14, fontSize: 14, lineHeight: 19, color: brand.onInk, paddingHorizontal: 22 },
 });
 
 /**
@@ -246,11 +256,11 @@ function RunningLayover({ plan, again }: { plan: TodayCurrentPlan; again: (quiet
     router.push(`/layover/${plan.layoverSessionId}` as any);
   };
   return (
-    <View style={s.answers} testID="trip-today-layover">
-      <Text style={s.answer}>You are in this layover now</Text>
-      <Pressable onPress={open} style={[s.navButton, s.touch, s.inAnswers]} testID="trip-today-open-layover" accessibilityRole="button"
+    <View testID="trip-today-layover">
+      <Text style={[s.answer, s.layover]}>You are in this layover now</Text>
+      <Pressable onPress={open} style={({ pressed }) => [s.navButton, pressed && s.pressed]} testID="trip-today-open-layover" accessibilityRole="button"
         accessibilityLabel={plan.title ? `Open layover: ${plan.title}` : 'Open layover'}>
-        <Plane size={14} color={color.signal} />
+        <Plane size={19} strokeWidth={2.3} color={brand.ink} />
         <Text style={s.navText}>Open layover</Text>
       </Pressable>
     </View>

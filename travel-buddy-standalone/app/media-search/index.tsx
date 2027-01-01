@@ -8,7 +8,7 @@
  * silently.
  */
 import React from 'react';
-import { RouteBackButton } from '../../src/components/ui/RouteBackButton.tsx';
+import { WorldBar } from '../../src/features/media/components/WorldBack.tsx';
 import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
 import { View, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -33,7 +33,7 @@ export default function MediaSearchRoute() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <FrontStatusBar style="light" />
-      <RouteBackButton dark fallback="/(tabs)/media" />
+      <WorldBar title="Search" />
       <View style={styles.body}>
         <MediaSearchScreen
           initialScope={scope}

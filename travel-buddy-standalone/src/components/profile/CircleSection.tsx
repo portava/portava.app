@@ -1,6 +1,6 @@
 /**
  * CircleSection — shows mutual connections on other users' public profiles.
- * Renders: heading, stacked avatar chips, "N people you both know", "See all" link.
+ * Renders: their faces, "N people you both know" set large, and the way to all of them.
  * Returns null when viewer is unauthenticated, viewing own profile, or no mutuals.
  */
 import React, { useState, useCallback } from 'react';
@@ -8,10 +8,10 @@ import { usePrivateFocusEffect } from '../../hooks/usePrivateSurfaceKey.ts';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Avatar } from '../ui/Avatar.tsx';
 import { router } from 'expo-router';
-import { Users } from 'lucide-react-native';
+import { ArrowRight } from 'lucide-react-native';
 import { getMutualFollows, type MutualFollowUser } from '../../services/follows.ts';
 import { useSession } from '../../context/SessionContext.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { primaryIdentityText } from '../../lib/displayIdentity.ts';
+import { brand, voice } from '../../theme/brand.ts'; import { primaryIdentityText } from '../../lib/displayIdentity.ts';
 
 const MAX_AVATARS = 5;
 
@@ -54,42 +54,32 @@ export function CircleSection({ targetUserId }: Props) {
 
   return (
     <View style={cs.section}>
-      <View style={cs.headerRow}>
-        <Users size={13} color={color.mute} strokeWidth={1.8} />
-        <Text style={cs.heading}>CIRCLE</Text>
+      {/* The faces, one over the edge of the next */}
+      <View style={cs.faces}>
+        {visibleAvatars.map((u, i) => (
+          <View key={u.id} style={[cs.face, i > 0 && cs.over, { zIndex: MAX_AVATARS - i }]}>
+            <Avatar
+              uri={u.avatarUrl}
+              name={primaryIdentityText(u, '')}
+              size={52}
+              style={cs.ground}
+            />
+          </View>
+        ))}
       </View>
-
-      <View style={cs.contentRow}>
-        {/* Stacked avatar chips */}
-        <View style={cs.avatarStack}>
-          {visibleAvatars.map((u, i) => (
-            <View
-              key={u.id}
-              style={[cs.avatarWrap, i > 0 && { marginLeft: -10 }, { zIndex: MAX_AVATARS - i }]}
-            >
-              <Avatar
-                uri={u.avatarUrl}
-                name={primaryIdentityText(u, '')}
-                size={32}
-              />
-            </View>
-          ))}
-        </View>
-
-        {/* Label */}
-        <Text style={cs.label} numberOfLines={2}>
+      <View style={cs.line}>
+        <Text style={cs.label}>
           {countLabel}
         </Text>
-
-        {/* See all */}
         <Pressable
-          style={cs.seeAllBtn}
+          style={({ pressed }) => [cs.seeAll, pressed && cs.pressed]}
           onPress={() => router.push(`/mutual-connections/${targetUserId}` as any)}
-          hitSlop={8}
+          hitSlop={4}
           accessibilityLabel="See all mutual connections"
           accessibilityRole="button"
         >
-          <Text style={cs.seeAllText}>See all →</Text>
+          <Text style={cs.seeAllText}>See all</Text>
+          <ArrowRight size={18} strokeWidth={2.4} color={brand.ink} />
         </Pressable>
       </View>
     </View>
@@ -97,57 +87,14 @@ export function CircleSection({ targetUserId }: Props) {
 }
 
 const cs = StyleSheet.create({
-  section: {
-    marginHorizontal: 16,
-    marginBottom: 12,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-    gap: 8,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  heading: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: color.mute,
-    letterSpacing: 1.2,
-  },
-  contentRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  avatarStack: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexShrink: 0,
-  },
-  avatarWrap: {
-    borderRadius: 16,
-    borderWidth: 2,
-    borderColor: color.paper,
-  },
-  label: {
-    flex: 1,
-    fontSize: 13,
-    color: color.ink,
-    fontWeight: '500',
-    lineHeight: 17,
-  },
-  seeAllBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    flexShrink: 0,
-  },
-  seeAllText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: color.signal,
-  },
+  section: { marginHorizontal: 20, paddingVertical: 14, gap: 12 },
+  faces: { flexDirection: 'row', alignItems: 'center' },
+  face: { borderRadius: 30, borderWidth: 3, borderColor: brand.paper },
+  over: { marginLeft: -16 },
+  ground: { backgroundColor: brand.tint },
+  line: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 14, rowGap: 10 },
+  label: { ...voice.card, color: brand.ink, flexGrow: 1, flexShrink: 1, flexBasis: 170 },
+  seeAll: { minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 7, borderRadius: 23, paddingHorizontal: 18, paddingVertical: 10, backgroundColor: brand.soft },
+  seeAllText: { ...voice.button, fontSize: 15, color: brand.ink },
+  pressed: { opacity: 0.88, transform: [{ scale: 0.975 }] },
 });

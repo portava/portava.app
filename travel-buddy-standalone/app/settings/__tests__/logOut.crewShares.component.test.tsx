@@ -87,7 +87,7 @@ it('without a running share, "Log out" logs out at once', async () => {
 it('names each running share and its end, and does nothing before the answer', async () => {
   sharesReply = () => answer({ crewSharesInView: [share(), share({ tripId: 'trip-2', tripTitle: null })] });
   await open();
-  const hour = inAnHour.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const hour = inAnHour.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   expect(asked()).toEqual([{ title: 'You are sharing your location', message: expect.any(String), labels: ['Cancel', 'Log out, keep sharing', 'Stop and log out'] }]);
   expect(asked()[0]!.message).toContain('The people you chose on your trip “Cebu” can see your location share until');
   expect(asked()[0]!.message).toContain('The people you chose on one of your trips can see');

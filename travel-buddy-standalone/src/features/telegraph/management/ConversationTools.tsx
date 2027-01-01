@@ -1,5 +1,5 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native'; import { FormScrollView } from '../../../components/ui/FormScrollView.tsx';
+import { ActivityIndicator, Alert, Pressable, Text, TextInput, View } from 'react-native'; import { Forward, UserMinus, UserPlus, type LucideIcon } from 'lucide-react-native'; import { FormScrollView } from '../../../components/ui/FormScrollView.tsx';
 import { router, useFocusEffect } from 'expo-router'; import { returnToPreviousScreen } from '../../../components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSession } from '../../../context/SessionContext.tsx';
@@ -8,8 +8,8 @@ import type { TravelerSearchResult } from '../../../services/follows.ts';
 import { recordSuggestionSelection } from '../../../platform/input-assistance/services/selectionRecorder.ts';
 import { useInputAssistance } from '../../../platform/input-assistance/hooks/useInputAssistance.ts';
 import { formConversationGroup, forwardThreadMessage, getMyThreads, getThreadControls, moderateThreadMember, updateMessageContentCapability, updateThreadControls, type CarryForwardSelection, type MessageContentCapability, type MsgResult, type ThreadControls, type ThreadControlState, type ThreadSummary } from '../../../services/messaging.ts';
-import { useTelegraphPalette } from '../theme/telegraphTheme.ts';
-
+import { useTelegraphTheme } from '../theme/telegraphTheme.ts'; import { Avatar } from '../../../components/ui/Avatar.tsx';
+import { InkSwitch, PageButton, PageHead, makePageLook } from '../ui/PageParts.tsx'; import { pressedLook } from '../ui/look.ts';
 import { CarryForwardPicker } from './CarryForwardPicker.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import { dayTime } from '../../../lib/dateTime/dayTime.ts'; import { personLines, primaryIdentityText } from '../../../lib/displayIdentity.ts'; import { knownIdentityText } from '../../../lib/identityLine.ts';
 
@@ -24,7 +24,7 @@ const CAPABILITIES: Array<[MessageContentCapability, string, string]> = [
 ];
 
 export function ConversationTools({ threadId, messageId, mode }: ConversationToolsProps) {
-  const p = useTelegraphPalette();
+  const { palette: p, styles: s } = useTelegraphTheme(makePageLook);
   const insets = useSafeAreaInsets();
   const { userId } = useSession();
   const ownerRef = useRef<MessagingOwnerRequest | null>(null);
@@ -110,10 +110,16 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
       otherUserId: thread.threadType === 'direct' || thread.threadType === 'rent_buddy_booking' ? thread.otherMembers[0]?.id : undefined,
       ...(contextId ? { contextId } : {}), ...(thread.mutedAt ? { muted: '1' } : {}) } } as never);
   }
-  const text = { color: p.recvText };
-  const secondary = { color: p.mute };
-  function button(label: string, onPress: () => void, disabled = false, key = label) {
-    return <Pressable key={key} accessibilityRole="button" accessibilityState={{ disabled: disabled || busy }} disabled={disabled || busy} onPress={onPress} style={[s.button, { backgroundColor: p.operational, opacity: disabled || busy ? 0.5 : 1 }]}><Text style={[s.buttonText, { color: p.operationalOn }]}>{label}</Text></Pressable>;
+  const button = (label: string, onPress: () => void, disabled = false, key = label, tone: 'main' | 'quiet' | 'raised' | 'danger' = 'quiet', /** Said aloud after the label, where the page shows the same button once for every member. */ who?: string) =>
+    <PageButton key={key} label={label} accessibilityLabel={who ? `${label}, ${who}` : undefined} tone={tone} disabled={disabled || busy} onPress={onPress} />;
+  /** Somebody, or a conversation, that one press adds, takes out or sends to. */
+  function person(label: string, Icon: LucideIcon, face: { uri?: string | null; name?: string | null; kind?: 'person' | 'trip' | 'circle' | 'group' }, onPress: () => void, disabled: boolean, key: string) {
+    return <Pressable key={key} accessibilityRole="button" accessibilityState={{ disabled: disabled || busy }} disabled={disabled || busy} onPress={onPress}
+      style={({ pressed }) => [s.person, (disabled || busy) && s.off, pressed && pressedLook]}>
+      <Avatar size={48} uri={face.uri} name={face.name} kind={face.kind} />
+      <Text style={s.personName} numberOfLines={2}>{label}</Text>
+      <Icon size={21} strokeWidth={2.2} color={p.recvText} />
+    </Pressable>;
   }
   const groupForm = () => ({ userIds: selected.map((person) => person.id), title: title.trim() || undefined, ...(carried.length ? { carryForward: carried } : {}) });
   const groupKey = () => `${userId}:${threadId}:${JSON.stringify(groupForm())}`;
@@ -129,53 +135,57 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
       { text: 'Confirm', style: action === 'remove' ? 'destructive' : 'default', onPress: () => void run((owner) => moderateThreadMember(threadId, memberId, action, owner, 60), () => { setNotice(`${label}: confirmed.`); if (action === 'remove') void load(); }) },
     ]);
   }
-  return <View style={[s.screen, { backgroundColor: p.surface, paddingTop: insets.top }]}>
-    <View style={[s.header, { borderBottomColor: p.hairline }]}><Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(tabs)/messages')} style={s.back}><Text style={text}>Back</Text></Pressable><Text accessibilityRole="header" style={[s.heading, text]}>{TITLES[mode]}</Text></View>
+  const eligible = threads.filter((thread) => thread.id !== threadId && !thread.archivedAt && !thread.isE2ee && thread.threadType !== 'rent_buddy_booking');
+  return <View style={[s.page, { paddingTop: insets.top }]}>
+    <PageHead title={TITLES[mode]} onBack={() => returnToPreviousScreen('/(tabs)/messages')} />
     <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[s.content, { paddingBottom: insets.bottom + 24 }]}>
-      {loading ? <ActivityIndicator accessible accessibilityLabel="Loading conversation" color={p.operational} /> : null}
-      {error ? <View accessibilityRole="alert"><Text style={[s.body, text]}>{error}</Text>{button('Reload', () => void load())}</View> : null}
-      {!loading && someMissing && (mode === 'forward' || (mode !== 'permission' && !currentThread)) ? <View><Text accessibilityRole="alert" style={[s.body, text]}>Some conversations could not be loaded.</Text>{!error && button('Reload', () => void load())}</View> : null}
-      {notice ? <Text accessibilityLiveRegion="polite" style={[s.body, text]}>{notice}</Text> : null}
+      {loading ? <ActivityIndicator accessible accessibilityLabel="Loading conversation" color={p.recvText} /> : null}
+      {error ? <View accessibilityRole="alert" style={s.panel}><Text style={s.words}>{error}</Text>{button('Reload', () => void load(), false, 'reload', 'raised')}</View> : null}
+      {!loading && someMissing && (mode === 'forward' || (mode !== 'permission' && !currentThread)) ? <View style={s.panel}><Text accessibilityRole="alert" style={s.words}>Some conversations could not be loaded.</Text>{!error && button('Reload', () => void load(), false, 'reload', 'raised')}</View> : null}
+      {notice ? <Text accessibilityLiveRegion="polite" style={s.words}>{notice}</Text> : null}
       {!loading && mode === 'add' && <>
-        <Text style={[s.body, secondary]}>Create a new group with the people in this chat. Your direct conversation and its messages stay private.</Text>
-        <TextInput accessibilityLabel="Group name" value={title} onChangeText={setTitle} maxLength={80} placeholder="Group name (optional)" placeholderTextColor={p.mute} style={[s.input, text, { borderColor: p.hairline }]} />
-        <TextInput accessibilityLabel="Search people" value={query} onChangeText={setQuery} autoCapitalize="none" placeholder="Search by name or username" placeholderTextColor={p.mute} style={[s.input, text, { borderColor: p.hairline }]} />
-        {selected.map((person) => button(`Remove ${primaryIdentityText(person, 'traveler')}`, () => setSelected((items) => items.filter((item) => item.id !== person.id)), false, person.id))}
-        {searching && <ActivityIndicator accessible accessibilityLabel="Searching people" color={p.operational} />}
-        {searchError && <Text accessibilityRole="alert" style={text}>{searchError}</Text>}
-        {!searching && query.trim().length >= 2 && !people.length && !searchError && <Text style={secondary}>No matching people.</Text>}
-        {people.filter((person) => !selected.some((item) => item.id === person.id)).map((person) => button(`Add ${primaryIdentityText(person, 'traveler')}`, () => {
-          recordSuggestionSelection(person.suggestion, { policy: recipientSearch.policy, query });
-          setSelected(items => [...items, { id: person.id, displayName: person.displayName, username: person.username }]);
-        }, selected.length >= 10, person.id))}
-        <Text style={[s.body, secondary]}>{selected.length}/10 people selected</Text>
+        <Text style={s.quietWords}>Create a new group with the people in this chat. Your direct conversation and its messages stay private.</Text>
+        <TextInput accessibilityLabel="Group name" value={title} onChangeText={setTitle} maxLength={80} placeholder="Group name (optional)" placeholderTextColor={p.mute} style={s.field} />
+        <TextInput accessibilityLabel="Search people" value={query} onChangeText={setQuery} autoCapitalize="none" placeholder="Search by name or username" placeholderTextColor={p.mute} style={s.field} />
+        {selected.map((one) => person(`Remove ${primaryIdentityText(one, 'traveler')}`, UserMinus, { name: primaryIdentityText(one, 'traveler') }, () => setSelected((items) => items.filter((item) => item.id !== one.id)), false, one.id))}
+        {searching && <ActivityIndicator accessible accessibilityLabel="Searching people" color={p.recvText} />}
+        {searchError && <Text accessibilityRole="alert" style={s.words}>{searchError}</Text>}
+        {!searching && query.trim().length >= 2 && !people.length && !searchError && <Text style={s.quietWords}>No matching people.</Text>}
+        {people.filter((found) => !selected.some((item) => item.id === found.id)).map((found) => person(`Add ${primaryIdentityText(found, 'traveler')}`, UserPlus, { name: primaryIdentityText(found, 'traveler') }, () => {
+          recordSuggestionSelection(found.suggestion, { policy: recipientSearch.policy, query });
+          setSelected(items => [...items, { id: found.id, displayName: found.displayName, username: found.username }]);
+        }, selected.length >= 10, found.id))}
+        <Text style={s.quietWords}>{selected.length}/10 people selected</Text>
         <CarryForwardPicker key={`${userId}:${threadId}`} threadId={threadId} owner={ownerRef.current} selected={carried} onChange={setCarried} disabled={busy} />
-        {button('Create group', () => void run((owner) => formConversationGroup(threadId, { ...groupForm(), requestId: requestIdFor(groupKey()) }, owner), (data) => { forwardRequests.current.delete(groupKey()); router.replace({ pathname: '/messages/[id]', params: { id: data.threadId, threadType: 'group', title: title.trim() || 'Group chat' } } as never); }), selected.length === 0 || !currentThread)}
+        {button('Create group', () => void run((owner) => formConversationGroup(threadId, { ...groupForm(), requestId: requestIdFor(groupKey()) }, owner), (data) => { forwardRequests.current.delete(groupKey()); router.replace({ pathname: '/messages/[id]', params: { id: data.threadId, threadType: 'group', title: title.trim() || 'Group chat' } } as never); }), selected.length === 0 || !currentThread, 'create', 'main')}
       </>}
       {!loading && mode === 'forward' && <>
-        <Text style={[s.body, secondary]}>Choose a conversation. The original message’s forwarding and access rules still apply.</Text>
-        {threads.filter((thread) => thread.id !== threadId && !thread.archivedAt && !thread.isE2ee && thread.threadType !== 'rent_buddy_booking').map((thread) => button(thread.title ?? (thread.otherMembers.map(knownIdentityText).filter(Boolean).join(', ') || 'Conversation'), () => void run((owner) => forwardThreadMessage(thread.id, messageId ?? '', owner, forwardRequestId(thread.id)), (receipt) => confirmForward(thread, receipt)), !messageId, thread.id))}
-        {!error && !someMissing && threads.filter((thread) => thread.id !== threadId && !thread.archivedAt && !thread.isE2ee && thread.threadType !== 'rent_buddy_booking').length === 0 && <Text style={secondary}>No eligible conversations. Start a chat first.</Text>}
+        <Text style={s.quietWords}>Choose a conversation. The original message’s forwarding and access rules still apply.</Text>
+        <View>{eligible.map((thread) => { const name = thread.title ?? (thread.otherMembers.map(knownIdentityText).filter(Boolean).join(', ') || 'Conversation'); const one = thread.threadType === 'direct' ? thread.otherMembers[0] : undefined;
+          return person(name, Forward, { uri: one?.avatarUrl, name, kind: thread.threadType === 'trip' ? 'trip' : thread.threadType === 'circle' ? 'circle' : one ? 'person' : 'group' },
+            () => void run((owner) => forwardThreadMessage(thread.id, messageId ?? '', owner, forwardRequestId(thread.id)), (receipt) => confirmForward(thread, receipt)), !messageId, thread.id); })}</View>
+        {!error && !someMissing && eligible.length === 0 && <Text style={s.quietWords}>No eligible conversations. Start a chat first.</Text>}
       </>}
       {!loading && mode === 'permission' && <>
-        <Text style={[s.body, secondary]}>Choose how this message may be forwarded. These settings do not grant access to a private source.</Text>
-        {CAPABILITIES.map(([capability, label, detail]) => <View key={capability}><Text style={[s.body, secondary]}>{detail}</Text>{button(label, () => void run((owner) => updateMessageContentCapability(threadId, messageId ?? '', capability, owner), () => setNotice(`${label}: saved.`)), !messageId)}</View>)}
+        <Text style={s.quietWords}>Choose how this message may be forwarded. These settings do not grant access to a private source.</Text>
+        {CAPABILITIES.map(([capability, label, detail]) => <View key={capability} style={s.panel}><Text style={s.words}>{detail}</Text>{button(label, () => void run((owner) => updateMessageContentCapability(threadId, messageId ?? '', capability, owner), () => setNotice(`${label}: saved.`)), !messageId, capability, 'raised')}</View>)}
       </>}
       {!loading && mode === 'manage' && controls && <>
-        {controls.mutedUntil && <Text style={[s.body, text]}>You are muted {controls.mutedUntil === 'indefinite' ? 'until a host lifts the mute' : `until ${dayTime(controls.mutedUntil)}`}.</Text>}
-        <Text style={[s.body, secondary]}>{controls.isHost ? 'Host controls apply to every sending method.' : 'Only hosts can change these settings.'}</Text>
-        {(['postingPolicy', 'mediaPolicy', 'linkPolicy'] as const).map((key, index) => <View key={key} style={s.row}><Text style={[s.body, text]}>{['Only hosts can post', 'Only hosts can send media', 'Only hosts can send links'][index]}</Text><Switch accessibilityLabel={['Only hosts can post', 'Only hosts can send media', 'Only hosts can send links'][index]} disabled={!controls.isHost || busy} value={controls.controls[key] === 'hosts_only'} onValueChange={(value) => setControls({ ...controls, controls: { ...controls.controls, [key]: value ? 'hosts_only' : 'everyone' } })} /></View>)}
-        <Text style={[s.body, text]}>Seconds between messages (0–3600)</Text>
-        <TextInput accessibilityLabel="Slow mode seconds" editable={controls.isHost && !busy} keyboardType="number-pad" value={slowMode} onChangeText={setSlowMode} style={[s.input, text, { borderColor: p.hairline }]} />
-        {controls.isHost && button('Save group settings', () => void run((owner) => updateThreadControls(threadId, changedControls(controls.controls), owner), (data) => { stored.current = data.controls; setControls({ ...controls, controls: data.controls }); setSlowMode(String(data.controls.slowModeSeconds)); setNotice('Group settings saved.'); }), !/^\d+$/.test(slowMode) || Number(slowMode) > 3600)}
-        <Text accessibilityRole="header" style={[s.heading, text]}>Members</Text>
-        {currentThread?.otherMembers.map((member) => <View key={member.id} style={[s.member, { borderColor: p.hairline }]}><Text style={[s.body, text]}>{primaryIdentityText(member)}</Text>{controls.isHost && <>{button('Mute for 1 hour', () => moderate(member.id, 'mute'), false, 'mute')}{button('Unmute member', () => moderate(member.id, 'unmute'), false, 'unmute')}{currentThread.threadType === 'group' && button('Remove member', () => moderate(member.id, 'remove'), false, 'remove')}</>}</View>)}
-        {currentThread?.threadType !== 'group' && controls.isHost && <Text style={[s.body, secondary]}>Manage trip or circle membership from its own page.</Text>}
+        {controls.mutedUntil && <Text style={s.words}>You are muted {controls.mutedUntil === 'indefinite' ? 'until a host lifts the mute' : `until ${dayTime(controls.mutedUntil)}`}.</Text>}
+        <Text style={s.quietWords}>{controls.isHost ? 'Host controls apply to every sending method.' : 'Only hosts can change these settings.'}</Text>
+        <View style={s.panel}>
+          {(['postingPolicy', 'mediaPolicy', 'linkPolicy'] as const).map((key, index) => <View key={key} style={s.row}><Text style={s.rowWords}>{['Only hosts can post', 'Only hosts can send media', 'Only hosts can send links'][index]}</Text><InkSwitch accessibilityLabel={['Only hosts can post', 'Only hosts can send media', 'Only hosts can send links'][index]} disabled={!controls.isHost || busy} value={controls.controls[key] === 'hosts_only'} onValueChange={(value) => setControls({ ...controls, controls: { ...controls.controls, [key]: value ? 'hosts_only' : 'everyone' } })} /></View>)}
+          <Text style={s.rowWords}>Seconds between messages (0 to 3600)</Text>
+          <TextInput accessibilityLabel="Slow mode seconds" editable={controls.isHost && !busy} keyboardType="number-pad" value={slowMode} onChangeText={setSlowMode} style={[s.field, s.fieldRaised]} />
+        </View>
+        {controls.isHost && button('Save group settings', () => void run((owner) => updateThreadControls(threadId, changedControls(controls.controls), owner), (data) => { stored.current = data.controls; setControls({ ...controls, controls: data.controls }); setSlowMode(String(data.controls.slowModeSeconds)); setNotice('Group settings saved.'); }), !/^\d+$/.test(slowMode) || Number(slowMode) > 3600, 'save', 'main')}
+        <Text accessibilityRole="header" style={[s.heading, { marginTop: 14 }]}>Members</Text>
+        {currentThread?.otherMembers.map((member) => <View key={member.id} style={controls.isHost ? s.panel : null}>
+          <View style={s.person}><Avatar size={48} uri={member.avatarUrl} name={primaryIdentityText(member)} /><Text style={s.personName}>{primaryIdentityText(member)}</Text></View>
+          {controls.isHost && <>{button('Mute for 1 hour', () => moderate(member.id, 'mute'), false, 'mute', 'raised', primaryIdentityText(member))}{button('Unmute member', () => moderate(member.id, 'unmute'), false, 'unmute', 'raised', primaryIdentityText(member))}{currentThread.threadType === 'group' && button('Remove member', () => moderate(member.id, 'remove'), false, 'remove', 'danger', primaryIdentityText(member))}</>}</View>)}
+        {currentThread?.threadType !== 'group' && controls.isHost && <Text style={s.quietWords}>Manage trip or circle membership from its own page.</Text>}
       </>}
-      {busy && <ActivityIndicator accessible accessibilityLabel="Saving" color={p.operational} />}
+      {busy && <ActivityIndicator accessible accessibilityLabel="Saving" color={p.recvText} />}
     </FormScrollView>
   </View>;
 }
-const s = StyleSheet.create({
-  screen: { flex: 1 }, header: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, padding: 12, gap: 12 }, back: { minHeight: 44, minWidth: 48, justifyContent: 'center' }, heading: { fontSize: 20, fontWeight: '700', flexShrink: 1 }, content: { padding: 20, gap: 16 }, body: { fontSize: 16, lineHeight: 23, flexShrink: 1 }, input: { borderWidth: 1, borderRadius: 12, padding: 14, fontSize: 16, minHeight: 48, textAlign: 'auto' }, button: { padding: 14, minHeight: 48, borderRadius: 12, justifyContent: 'center' }, buttonText: { fontSize: 16, fontWeight: '600' }, row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }, member: { paddingVertical: 16, borderTopWidth: 1, gap: 10 },
-});

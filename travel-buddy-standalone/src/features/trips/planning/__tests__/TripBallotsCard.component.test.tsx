@@ -21,7 +21,7 @@ it('shows each open vote with its tally and the viewer\'s own ballot, and not de
   const load = jest.fn().mockResolvedValue(board([proposal(), proposal({ id: 'p2', status: 'accepted', payload: { title: 'Old one' } })]));
   await render(<TripBallotsCard tripId="t1" isOwner={false} load={load} />);
   await waitFor(() => screen.getByText('Dinner at 8pm'));
-  expect(screen.getByTestId('ballot-tally-p1').props.children).toBe('1 yes · 0 no · 0 abstain — 1 of 3 voted');
+  expect(screen.getByTestId('ballot-tally-p1').props.children).toBe('1 yes · 0 no · 0 abstain. 1 of 3 voted');
   expect(screen.getByTestId('ballot-myvote-p1').props.children).toBe('You have not voted');
   expect(screen.queryByText('Old one')).toBeNull();
   // Not the owner, rule not met: no Accept offered.

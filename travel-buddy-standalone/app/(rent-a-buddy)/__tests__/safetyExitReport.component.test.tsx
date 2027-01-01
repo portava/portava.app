@@ -170,17 +170,17 @@ it('a report that was sent is not in the next one, and one that was refused stay
   await pass(0);
   const details = () => screen.getByLabelText('Additional details (optional)');
   const send = () => act(async () => { fireEvent.press(screen.getByText('Submit report')); await jest.advanceTimersByTimeAsync(1500); });
-  await fireEvent.press(screen.getByLabelText('Report traveller'));
+  await fireEvent.press(screen.getByLabelText('Report traveler'));
   await fireEvent.press(screen.getAllByRole('radio')[0]!);
   await fireEvent.changeText(details(), 'He shouted at me');
   await send();
   expect(alerts().map(([title]) => title)).not.toContain('Report submitted');
-  await fireEvent.press(screen.getByLabelText('Report traveller'));
+  await fireEvent.press(screen.getByLabelText('Report traveler'));
   expect(details().props.value).toBe('He shouted at me');
   refused = false;
   await send();
   expect(alerts().at(-1)![0]).toBe('Report submitted');
-  await fireEvent.press(screen.getByLabelText('Report traveller'));
+  await fireEvent.press(screen.getByLabelText('Report traveler'));
   expect(details().props.value).toBe('');
 });
 
@@ -660,7 +660,7 @@ describe('words that could not be sent', () => {
   const titles = () => alerts().map(([title]) => title);
   const refusedAll = async (url: string, init?: RequestInit, list: object[] = [BOOKING]) => (init?.method === 'POST'
     ? { ok: false, status: 429, json: async () => ({ error: 'rate_limited' }) } : { ok: true, status: 200, json: async () => ({ requests: list }) });
-  const sheets = [['Report traveller', 'Submit report'], ['End booking early', 'End booking now']] as const;
+  const sheets = [['Report traveler', 'Submit report'], ['End booking early', 'End booking now']] as const;
   const fail = async (label: string, confirm: string) => {
     await fireEvent.press(screen.getByLabelText(label));
     await fireEvent.press(screen.getAllByRole('radio')[0]!);
@@ -730,7 +730,7 @@ describe('words that could not be sent', () => {
     expect(screen.getByText(new RegExp(`It is about your session with ${name}`))).toBeTruthy();
     return [details().props.value, screen.getAllByRole('radio').some((r) => r.props.accessibilityState?.checked || r.props['aria-checked'])];
   };
-  const yes = { 'Report traveller': 'Yes, send it', 'End booking early': 'Yes, end it' };
+  const yes = { 'Report traveler': 'Yes, send it', 'End booking early': 'Yes, end it' };
 
   it.each(sheets.flatMap(([label, confirm]) => [[label, confirm, 'Tess', 'Tess shouted at me'], [label, confirm, 'Ben', '']] as const))('%s: written before the booking was known, "%s" was refused; then the form about %s holds "%s"', async (label, confirm, next, words) => {
     const api = server(null);
@@ -806,7 +806,7 @@ describe('words that could not be sent', () => {
     const refusing = global.fetch;
     global.fetch = ((url: string, init?: RequestInit) => { void refusing(url as never, init); return Promise.resolve({ ok: true, status: 200, json: async () => (init?.method === 'POST' ? { ok: true } : { requests: tessAndBen() }) }); }) as never;
     await answer('Send it again');
-    expect(alerts().at(-1)![0]).toBe(label === 'Report traveller' ? 'Report submitted' : 'Booking ended early');
+    expect(alerts().at(-1)![0]).toBe(label === 'Report traveler' ? 'Report submitted' : 'Booking ended early');
     expect(sent).toEqual(Array(3).fill(expect.stringMatching(/^ben: .*Ben hit me$/)));
     expect(await opened(label, 'Tess')).toEqual(['', false]);
     expect(screen.queryByText(/is still here/)).toBeNull(); // they were sent
@@ -973,7 +973,7 @@ describe('words that could not be sent', () => {
     await render(<BuddySafetyTools />);
     await pass(0);
     await write(label, confirm, 'Tess shouted at me');
-    expect(buttons()).toContain(label === 'Report traveller' ? 'No, send nothing' : 'No, do not end it'); // it only closes the question
+    expect(buttons()).toContain(label === 'Report traveler' ? 'No, send nothing' : 'No, do not end it'); // it only closes the question
     api.list = null;
     await pass(30 * 60_000);
     await fireEvent.press(screen.getByLabelText(label));
@@ -1027,7 +1027,7 @@ describe('words that could not be sent', () => {
     for (const [place, words] of [[2, first], [1, 'second']] as const) {
       await fireEvent.press(screen.getByLabelText(label));
       const radio = screen.getAllByRole('radio')[place]!;
-      names.push(place === 2 ? (label === 'Report traveller' ? 'Brought unapproved extra guests' : 'Traveller requested inappropriate services') : (label === 'Report traveller' ? 'Requested adult or romantic services' : 'Traveller is being disrespectful'));
+      names.push(place === 2 ? (label === 'Report traveler' ? 'Brought unapproved extra guests' : 'Traveler requested inappropriate services') : (label === 'Report traveler' ? 'Requested adult or romantic services' : 'Traveler is being disrespectful'));
       await fireEvent.press(radio);
       if (words) await fireEvent.changeText(details(), words);
       await submit(confirm, 1500);

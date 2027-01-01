@@ -11,11 +11,13 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, FlatList, StyleSheet, ActivityIndicator } from 'react-native';
 import { Flag } from 'lucide-react-native';
 import {
+  PanelMessage,
+  SettingsDivider,
   SettingsScreen,
   SettingsSection,
 } from '../../../src/components/settings/SettingsUI';
-import { PP } from '../../../src/theme/passportTokens';
-import { space, radius, type as t } from '../../../src/theme/tokens'; import { errorCopy } from '../../../src/lib/errorCopy'; import { TryAgain } from '../../../src/components/ui/TryAgain';
+import { brand } from '../../../src/theme/brand.ts';
+import { space, radius } from '../../../src/theme/tokens'; import { errorCopy } from '../../../src/lib/errorCopy';
 import {
   getMyModerationReports,
   MODERATION_CATEGORY_LABELS,
@@ -28,10 +30,10 @@ import {
 // ── Status chip ───────────────────────────────────────────────────────────────
 
 const STATUS_CHIP: Record<string, { label: string; bg: string; fg: string }> = {
-  open:       { label: 'Under review',  bg: '#EFF6FF', fg: '#2563EB' },
-  reviewing:  { label: 'Reviewing',     bg: '#FEF9C3', fg: '#854D0E' },
-  actioned:   { label: 'Actioned',      bg: '#DCFCE7', fg: '#166534' },
-  dismissed:  { label: 'Dismissed',     bg: '#F3F4F6', fg: '#6B7280' },
+  open:       { label: 'Under review',  bg: brand.paper, fg: brand.ink },
+  reviewing:  { label: 'Reviewing',     bg: brand.tint, fg: brand.ink },
+  actioned:   { label: 'Actioned',      bg: '#DDF2E5', fg: '#1B5E43' },
+  dismissed:  { label: 'Dismissed',     bg: brand.paper, fg: brand.secondary },
 };
 
 function StatusChip({ status }: { status: string }) {
@@ -70,13 +72,13 @@ function ReportRow({ report }: { report: ModerationReport }) {
   return (
     <View style={sx.row}>
       <View style={sx.rowLeft}>
-        <Flag size={14} color={PP.inkMuted} />
-        <View style={{ flex: 1 }}>
+        <View style={sx.rowIcon}><Flag size={19} color={brand.ink} strokeWidth={2.2} /></View>
+        <View style={sx.rowWords}>
           <Text style={sx.rowTitle}>{subjectLabel} · {categoryLabel}</Text>
           <Text style={sx.rowDate}>{timeAgo(report.created_at)}</Text>
+          <StatusChip status={report.status} />
         </View>
       </View>
-      <StatusChip status={report.status} />
     </View>
   );
 }
@@ -109,12 +111,12 @@ export default function YourReportsScreen() {
     >
       <SettingsSection title="Report history">
         {loading ? (
-          <View style={sx.center}><ActivityIndicator color={PP.ink} /></View>
+          <View style={sx.center}><ActivityIndicator color={brand.ink} /></View>
         ) : error ? (
-          <View style={sx.center}><Text style={sx.errorText}>{error}</Text><TryAgain onPress={() => setAttempt((n) => n + 1)} /></View>
+          <PanelMessage onRetry={() => setAttempt((n) => n + 1)}>{error}</PanelMessage>
         ) : reports.length === 0 ? (
-          <View style={sx.center}>
-            <Flag size={28} color={PP.inkMuted} />
+          <View style={sx.empty}>
+            <View style={sx.rowIcon}><Flag size={19} color={brand.ink} strokeWidth={2.2} /></View>
             <Text style={sx.emptyText}>No reports submitted.</Text>
           </View>
         ) : (
@@ -123,7 +125,7 @@ export default function YourReportsScreen() {
             keyExtractor={(r) => r.id}
             renderItem={({ item }) => <ReportRow report={item} />}
             scrollEnabled={false}
-            ItemSeparatorComponent={() => <View style={sx.divider} />}
+            ItemSeparatorComponent={SettingsDivider}
           />
         )}
       </SettingsSection>
@@ -134,42 +136,17 @@ export default function YourReportsScreen() {
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const sx = StyleSheet.create({
-  center: {
-    padding: space.xl,
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  errorText: { ...t.body, color: PP.inkMuted, textAlign: 'center' },
-  emptyText: { ...t.body, color: PP.inkMuted, textAlign: 'center', marginTop: space.sm },
+  center: { padding: space.xl, alignItems: 'center' },
+  empty: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg },
+  emptyText: { flex: 1, fontSize: 16, lineHeight: 21, color: brand.secondary },
 
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: space.md,
-    paddingHorizontal: space.md,
-    minHeight: 52,
-  },
-  rowLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    flex: 1,
-    paddingRight: space.sm,
-  },
-  rowTitle: { ...t.small, fontWeight: '600', color: PP.ink },
-  rowDate:  { ...t.small, color: PP.inkMuted, marginTop: 2 },
+  row: { padding: space.lg },
+  rowLeft: { flexDirection: 'row', gap: space.md },
+  rowIcon: { width: 40, height: 40, borderRadius: 13, backgroundColor: brand.paper, alignItems: 'center', justifyContent: 'center' },
+  rowWords: { flex: 1 },
+  rowTitle: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
+  rowDate: { fontSize: 14, lineHeight: 19, color: brand.secondary, marginTop: 2 },
 
-  chip: {
-    borderRadius: radius.pill,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  chipText: { fontSize: 11, fontWeight: '700' },
-
-  divider: {
-    height: 1,
-    backgroundColor: PP.paper,
-    marginHorizontal: space.md,
-  },
+  chip: { alignSelf: 'flex-start', marginTop: space.sm, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 6 },
+  chipText: { fontSize: 13, lineHeight: 17, fontWeight: '700' },
 });

@@ -115,6 +115,17 @@ export function phasePresentation(phase: unknown): PhasePresentation | null {
   return isOperationalPhase(phase) ? P[phase] : null;
 }
 
+/** "Free time" and "nothing is planned" is also what the server falls back to when it knows of no plan. Without the repeating ones it cannot know. */
+const NOT_SURE: Partial<Record<OperationalPhase, Pick<PhasePresentation, 'label' | 'why'>>> = {
+  FREE_TIME: { label: 'No plan found for now', why: 'There may be one, because we could not check the repeating plans of this trip.' },
+  REST: { label: P.REST.label, why: 'It is night where your trip is, and we found no plan for now. There may be one, because we could not check the repeating plans of this trip.' },
+};
+/** What the phase is called on the page, and why; null when it is not known. */
+export function phaseWords(t: TripToday): Pick<PhasePresentation, 'label' | 'why'> | null {
+  const { phase } = t.nowState;
+  return isOperationalPhase(phase) ? (repeatingUnread(t) ? NOT_SURE[phase] : null) ?? P[phase] : null;
+}
+
 export interface PhaseSection { key: SectionKey; label: string; detail: string }
 
 // ── sentences both halves of the card use ───────────────────────────────────
@@ -127,6 +138,12 @@ export function nextWords(c: TodayNextCommitment, zone: string | null | undefine
   const be = known(c.arriveBy) ? `, be there by ${tripMoment(c.arriveBy, zone, now)}` : '';
   return `${what}${be}. ${known(c.mustLeaveBy) ? `Leave by ${tripMoment(c.mustLeaveBy!, zone, now)}.` : 'We cannot say yet when to leave.'}`;
 }
+
+/** Repeating plans are fixed plans too. While they could not be read, nothing about now or next is complete. */
+export const repeatingUnread = (t: TripToday): boolean => t.routineSource?.status === 'unread';
+/** The next fixed plan that is known, and that another one may come before it when the repeating plans were not read. */
+export const comesNext = (t: TripToday, c: TodayNextCommitment, now: number = Date.now()): string =>
+  `${nextWords(c, t.timezone, now)}${repeatingUnread(t) ? ' Something else may come before it, because we could not check the repeating plans of this trip.' : ''}`;
 
 export function freeWords(w: TodayFreeWindow, zone: string | null | undefined, now: number = Date.now()): string {
   const from = Date.parse(w.beginsAt), left = (Date.parse(w.endsAt) - now) / 60_000, until = `until ${tripMoment(w.endsAt, zone, now)}`;
@@ -141,7 +158,7 @@ export const pausedWords = (t: TripToday): string =>
 function section(key: SectionKey, t: TripToday, now: number = Date.now()): PhaseSection | null {
   switch (key) {
     case 'plan': return t.currentPlan ? { key, label: 'Now', detail: currentPlanWords(t.currentPlan) } : null;
-    case 'commitment': return t.nextCommitment ? { key, label: 'Next', detail: nextWords(t.nextCommitment, t.timezone, now) } : null;
+    case 'commitment': return t.nextCommitment ? { key, label: 'Next', detail: comesNext(t, t.nextCommitment, now) } : null;
     case 'windows': {
       const w = t.freeWindows[0];
       return w ? { key, label: 'Free time', detail: freeWords(w, t.timezone, now) } : null;

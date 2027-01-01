@@ -78,6 +78,14 @@ jest.mock('../../../stores/mediaStore.ts', () => ({
   }),
 }));
 
+// ── What else is on in the city — nothing here ────────────────────────────────
+// NOTE: intentional stub — this file is about the posts; the events and gems between them have GridFeed.weave and
+// useRoamWeave.
+jest.mock('../useRoamWeave.ts', () => {
+  const nothing = { extras: [], settled: true, now: 0, words: null, refresh: () => {} };
+  return { useRoamWeave: () => nothing };
+});
+
 // ── GridFilterBar — stub ──────────────────────────────────────────────────────
 // NOTE: intentional stub — filter bar interaction not under test here.
 jest.mock('../GridFilterBar.tsx', () => ({ GridFilterBar: () => null }));

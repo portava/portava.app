@@ -1,14 +1,14 @@
 /**
  * AvailabilityChip — compact availability indicator for the Passport header.
  *
- * Renders a small rounded pill with a green accent dot when the user is
- * open to meet. Returns null (nothing rendered) when chipState is null.
- *
- * Consistent with the Passport card's cream/gold design language.
+ * Renders an ink pill with a green dot when the user is open to meet. The dot
+ * is the state; the pill is the same for every state. Returns null (nothing
+ * rendered) when chipState is null.
  */
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import type { AvailabilityChipState } from '../../lib/availabilityChip.ts';
+import { brand } from '../../theme/brand.ts';
 import { dot } from '../../theme/tokens.ts';
 
 interface AvailabilityChipProps {
@@ -18,9 +18,6 @@ interface AvailabilityChipProps {
 }
 
 const GREEN_DOT = '#22C55E';
-const CHIP_BG   = '#F0FAF4';
-const CHIP_BORDER = 'rgba(34,197,94,0.35)';
-const TEXT_COLOR  = '#166534';
 
 export function AvailabilityChip({ chipState, onPress, testID }: AvailabilityChipProps) {
   if (!chipState) return null;
@@ -44,7 +41,7 @@ export function AvailabilityChip({ chipState, onPress, testID }: AvailabilityChi
 
       {/* Text content */}
       <View style={s.textWrap}>
-        <Text style={s.primary} numberOfLines={1}>
+        <Text style={s.primary} numberOfLines={2}>
           {chipState.primary}
           {chipState.secondary ? (
             <Text style={s.secondary}>{` · ${chipState.secondary}`}</Text>
@@ -60,33 +57,32 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    maxWidth: '100%',
+    gap: 8,
+    minHeight: 34,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
     borderRadius: 999,
-    backgroundColor: CHIP_BG,
-    borderWidth: 1,
-    borderColor: CHIP_BORDER,
-    marginTop: 4,
+    backgroundColor: brand.ink,
   },
   dot: {
-    width: dot.s7,
-    height: dot.s7,
-    borderRadius: dot.s7 / 2,
+    width: dot.s8,
+    height: dot.s8,
+    borderRadius: dot.s8 / 2,
     backgroundColor: GREEN_DOT,
   },
   textWrap: {
     flexShrink: 1,
   },
   primary: {
-    fontSize: 12,
+    fontSize: 14,
+    lineHeight: 18,
     fontWeight: '700',
-    color: TEXT_COLOR,
-    letterSpacing: 0.1,
+    color: brand.paper,
+    letterSpacing: -0.2,
   },
   secondary: {
-    fontSize: 12,
     fontWeight: '500',
-    color: TEXT_COLOR,
+    color: brand.onInk,
   },
 });

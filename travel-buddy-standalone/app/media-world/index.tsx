@@ -16,7 +16,7 @@
  * an Event or Trip surface, or a search result, sends the viewer here.
  */
 import React from 'react';
-import { RouteBackButton } from '../../src/components/ui/RouteBackButton.tsx';
+import { WorldBack } from '../../src/features/media/components/WorldBack.tsx';
 import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
 import { useLocalSearchParams } from 'expo-router';
 import { MediaWorldShell } from '../../src/features/media/screens/MediaWorldShell.tsx';
@@ -34,7 +34,7 @@ export default function MediaWorldRoute() {
     <>
       <FrontStatusBar style="light" />
       <MediaWorldShell
-        headerAccessory={<RouteBackButton dark fallback="/(tabs)/media" />}
+        headerAccessory={<WorldBack onPhoto />} accessoryInRow
         cityId={cityId}
         cityName={cityName}
         lat={coords?.lat ?? null}

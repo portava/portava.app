@@ -116,12 +116,12 @@ describe('ActiveSafeReturnCard → EmergencyHelpSheet', () => {
   it("hands the sheet the session's trip: Japan's numbers, not 112", async () => {
     await act(async () => { render(<ActiveSafeReturnCard session={session() as never} />); });
     await press(screen.getByTestId('safe-return-emergency'));
-    await waitFor(() => expect(screen.getByText('Call 110 — police')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Call 110 police')).toBeTruthy());
     expect(mockTrip).toHaveBeenCalledWith('trip-jp');
-    await press(screen.getByText('Call 119 — ambulance, fire'));
+    await press(screen.getByText('Call 119 ambulance, fire'));
     expect(openSpy.mock.calls.map((c) => String(c[0]))).toEqual(['tel:119']);
     await press(screen.getByRole('button',{name:'Close Emergency Help'}));
-    expect(screen.queryByText('Call 110 — police')).toBeNull();
+    expect(screen.queryByText('Call 110 police')).toBeNull();
     expect(screen.getByRole('button',{name:'Emergency help'})).toBeTruthy();
   });
 
@@ -149,7 +149,7 @@ describe('MissedCheckinPrompt', () => {
     expect(screen.queryByText('Alert my Trusted Circle')).toBeNull();
     expect(screen.queryByText('Share my approximate location')).toBeNull();
     await press(screen.getByText('Emergency Help'));
-    await waitFor(() => expect(screen.getByText('Call 110 — police')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Call 110 police')).toBeTruthy());
     expect(mockTrip).toHaveBeenCalledWith('trip-jp');
     expect(screen.queryByText('Share your location')).toBeNull();
   });

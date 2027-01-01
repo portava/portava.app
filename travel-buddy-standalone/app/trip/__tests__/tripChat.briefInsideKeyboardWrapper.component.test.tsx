@@ -29,6 +29,7 @@ let mockParams: { id?: string } = { id: 'trip-1' };
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 62, bottom: 34, left: 0, right: 0 }),
   SafeAreaProvider: ({ children }: { children: React.ReactNode }) => children,
+  SafeAreaView: ({ children }: { children: React.ReactNode }) => children,
 }));
 
 // NOTE: intentionally exhaustive — the keyboard wrapper as a marked pass-through View. Jest has no keyboard or layout;
@@ -224,7 +225,7 @@ it('says that the page is not there when the link names no trip, and does not wa
   mockParams = {};
   try {
     await render(<TripChatScreen />);
-    expect(screen.getByText('Page not found')).toBeTruthy();
+    expect(screen.getByLabelText('Page not found')).toBeTruthy();
     expect(screen.queryByTestId('keyboard-wrapper')).toBeNull();
   } finally { mockParams = { id: 'trip-1' }; }
 });

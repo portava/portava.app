@@ -66,9 +66,9 @@ it('loads the selected window before editing and reuses an owned audience only o
   await waitFor(() => expect(screen.getByText(/^Edit sharing for/)).toBeTruthy());
   expect(jest.mocked(fetchOwnedApi).mock.calls.some(([path]) => path.endsWith('/signal'))).toBe(false);
   await fireEvent.press(screen.getByText(/^Edit sharing for/));
-  await waitFor(() => expect(screen.getByText('○ Trip crew')).toBeTruthy());
-  await fireEvent.press(screen.getByText('○ Trip crew'));
-  await fireEvent.press(screen.getByText('○ Nearby only'));
+  await waitFor(() => expect(screen.getByText('Trip crew')).toBeTruthy());
+  await fireEvent.press(screen.getByText('Trip crew'));
+  await fireEvent.press(screen.getByText('Nearby only'));
   expect(requests()).toHaveLength(0);
   await fireEvent.press(screen.getByText('Save window sharing'));
   await waitFor(() => expect(screen.getByText('Window sharing saved.')).toBeTruthy());

@@ -32,7 +32,7 @@ describe('CompassRemembers', () => {
       <CompassRemembers memories={[MEM]} onTeach={noop} onEdit={noop} onForget={noop} />,
     );
     expect(screen.getByText('Prefers vegetarian food')).toBeTruthy();
-    expect(screen.getByText('LONG-TERM PREFERENCE · FOOD')).toBeTruthy();
+    expect(screen.getByText('Long-term preference · food')).toBeTruthy();
     expect(screen.getByText('You taught this')).toBeTruthy();
     expect(screen.getByText('Compass Remembers')).toBeTruthy();
     expect(screen.getByText('Teach My Compass')).toBeTruthy();

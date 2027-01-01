@@ -157,7 +157,7 @@ const s = StyleSheet.create({
     gap: 8,
   },
   eyebrow: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 9,
     letterSpacing: 2.5,
     color: VERIFY_TEAL,
@@ -173,7 +173,7 @@ const s = StyleSheet.create({
     gap: 3,
   },
   stampTitle: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 16,
     fontWeight: '700',
     letterSpacing: 1.2,
@@ -217,7 +217,7 @@ const s = StyleSheet.create({
     backgroundColor: VERIFY_TEAL_BG,
   },
   since: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 9,
     letterSpacing: 1,
     color: 'rgba(250,249,246,0.4)',
@@ -244,7 +244,7 @@ const s = StyleSheet.create({
     paddingVertical: 4,
   },
   pendingTitle: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 13,
     fontWeight: '700',
     letterSpacing: 0.8,

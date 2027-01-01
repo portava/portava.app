@@ -16,6 +16,7 @@ jest.mock('../../../src/services/eventMenuEvidence', () => ({
 }));
 
 let mockParams: Record<string, string> = { id: 'event-x' };
+let mockSession: { userId: string | null; loading?: boolean } = { userId: 'u1' };
 
 // ── Safe-area ─────────────────────────────────────────────────────────────────
 jest.mock('react-native-safe-area-context', () => ({
@@ -45,7 +46,7 @@ jest.mock('../../../src/hooks/useNavBarCollapse', () => ({
 // ── Session ───────────────────────────────────────────────────────────────────
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/context/SessionContext', () => ({
-  useSession: () => ({ userId: 'u1' }),
+  useSession: () => mockSession,
 }));
 
 // ── EventVoiceRoomCard — needs LiveKit provider; irrelevant here ───────────────
@@ -169,7 +170,7 @@ jest.mock('../../../src/lib/eventRoleActions', () => {
 // ── Visual helpers ────────────────────────────────────────────────────────────
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/lib/visuals/resolveHeaderImage', () => ({
-  resolveHeaderImage: jest.fn().mockReturnValue(null),
+  resolveHeaderImage: jest.fn().mockReturnValue(null), fallbackSlug: () => 'generic-event',
 }));
 jest.mock('../../../src/lib/visuals/fallbackAssets', () => ({
   fallbackUriFor: jest.fn().mockReturnValue(null),
@@ -211,6 +212,7 @@ jest.mock('../../../src/components/events/EventMemoryCard.tsx', () => ({ EventMe
 jest.mock('../../../src/components/events/SharedEventLinkPreview.tsx', () => ({ SharedEventLinkPreview: () => null }));
 
 import EventDetailScreen from '../[id].tsx';
+import { clearPostAuthRedirect, getPostAuthRedirect } from '../../../src/lib/postAuthRedirect.ts';
 
 const loaded = (over: Record<string, unknown> = {}) => ({
   ok: true,
@@ -245,14 +247,16 @@ describe.each([['no history', false], ['history', true]] as const)('Event detail
   beforeEach(() => {
     jest.clearAllMocks();
     mockParams = { id: 'event-x' };
+    mockSession = { userId: 'u1' };
     jest.mocked(router.canGoBack).mockReturnValue(warm);
   });
 
   it.each(STATES)('%s', async (_state, reply, text, exits) => {
     mockGetEvent.mockImplementation(reply);
     await render(<EventDetailScreen />);
-    expect((await screen.findAllByText(text)).length).toBeGreaterThan(0);
-    const controls = () => [...screen.queryAllByLabelText('Go back'), ...screen.queryAllByText('Go back')];
+    // The name of an event is a header whose last word hangs (a text of its own); every other page says its line in one text.
+    await waitFor(() => expect([...screen.queryAllByText(text), ...screen.queryAllByRole('header', { name: text })].length).toBeGreaterThan(0));
+    const controls = () => screen.queryAllByRole('button', { name: 'Go back' });
     expect(controls()).toHaveLength(exits);
     for (let i = 0; i < exits; i++) {
       jest.mocked(router.back).mockClear();
@@ -276,9 +280,21 @@ describe.each([['no history', false], ['history', true]] as const)('Event detail
     await waitFor(() => expect(scheduleLocalNotificationAt).toHaveBeenCalledTimes(1));
     const [at, { title, body }] = scheduleLocalNotificationAt.mock.calls[0];
     expect([at.toISOString(), title]).toEqual(['2099-01-01T17:00:00.000Z', 'Harbour walk']);
-    expect(body).toMatch(/^Starts Fri, Jan 2 · 3:00\sAM.* — Sky Bar$/);
+    expect(body).toMatch(/^Starts Fri, Jan 2 · 3:00\sAM.* · Sky Bar$/);
     expect(await screen.findByText('Reminder set')).toBeTruthy();
     choose.mockRestore();
+  });
+
+  it('signed out, it asks to sign in instead of offering a retry that cannot help, and comes back to the shared link', async () => {
+    mockSession = { userId: null, loading: false };
+    mockParams = { id: 'event-x', share: 'token-123' };
+    mockGetEvent.mockImplementation(async () => ({ ok: false, message: 'Not authenticated' }));
+    await render(<EventDetailScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Sign in' }));
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(jest.mocked(router.replace).mock.calls).toEqual([['/(auth)/sign-in']]);
+    expect(getPostAuthRedirect()).toBe('/event/event-x?share=token-123');
+    clearPostAuthRedirect();
   });
 
   it('after hiding a suggestion', async () => {

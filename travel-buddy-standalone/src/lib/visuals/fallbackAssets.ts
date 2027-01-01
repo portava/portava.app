@@ -33,12 +33,19 @@ const ASSET_MAP: Record<string, number> = {
   'sports-event':       require('../../../assets/fallbacks/sports-event.webp'),
 };
 
+/** On web Metro replaces `require('x.webp')` by `{ uri, width, height }`, or by the path alone when it has no size. */
+function webAddress(asset: unknown): string | null {
+  const uri = typeof asset === 'object' && asset !== null && 'uri' in asset ? asset.uri : asset;
+  return typeof uri === 'string' ? uri : null;
+}
+
 /**
  * Resolve a bundled fallback WebP URI for the given slug.
  *
  * On native: returns a `file://` or `asset://` URI via `Image.resolveAssetSource`.
- * On web: returns a relative path string (`/assets/fallbacks/<slug>.webp`)
- * because `resolveAssetSource` may return an empty object or throw on Expo web.
+ * On web: returns the address the bundler put in the module itself. A path
+ * written by hand (`/assets/fallbacks/<slug>.webp`) is served by neither the
+ * dev server nor an export, and `resolveAssetSource` is not there to ask.
  *
  * Returns `null` only when the slug is unrecognised (should not happen if
  * `fallbackSlug()` in resolveHeaderImage.ts is kept in sync).
@@ -47,7 +54,7 @@ export function fallbackUriFor(slug: string): string | null {
   const assetId = ASSET_MAP[slug];
   if (assetId == null) return null;
   if (Platform.OS === 'web') {
-    return `/assets/fallbacks/${slug}.webp`;
+    return webAddress(assetId);
   }
   try {
     return Image.resolveAssetSource(assetId).uri;

@@ -453,7 +453,8 @@ test('MD120 the gem page states what verified visitors found — only when the s
   // The detail mapping carries it, and the page renders it.
   assert.match(read('services/hiddenGems.ts'), /visitOutcomes: normalizeGemVisitOutcomes\(r\.visitOutcomes\),/);
   const page = readFileSync(join(SRC, '..', 'app', 'gems', '[id].tsx'), 'utf8');
-  assert.match(page, /\{gemVisitOutcomeSentence\(gem\.visitOutcomes\) \? \(\s*<Text style=\{styles\.visitOutcome\}[^>]*>\{gemVisitOutcomeSentence\(gem\.visitOutcomes\)\}<\/Text>/);
+  assert.match(page, /\boutcome = gemVisitOutcomeSentence\(gem\.visitOutcomes\)[,;]/);
+  assert.match(page, /\{outcome \? <Section style=\{styles\.close\}><DetailRow icon=\{BadgeCheck\}><Text style=\{styles\.outcome\}[^>]*>\{outcome\}<\/Text><\/DetailRow><\/Section> : null\}/, 'the sentence, and nothing at all without one');
 });
 
 test('MD393 profile_open / place_open, MD376 gem_open, MD374 visual_opportunity_open are emitted where the viewer opens them', () => {

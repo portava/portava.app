@@ -44,5 +44,5 @@ it('a transient failure still asks for a retry', async () => {
   mockSubmit.mockResolvedValue({ ok: false, error: 'network_error' });
   const r = await render(<PromptBlock subjectId="p" question={Q} visibility="private" />);
   fireEvent.press(r.getByTestId('intel-q-arrival-busy'));
-  await r.findByText(/tap to try again/);
+  await r.findByText(/Tap to try again/);
 });

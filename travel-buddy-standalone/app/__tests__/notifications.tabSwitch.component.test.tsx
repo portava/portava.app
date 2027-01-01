@@ -168,13 +168,13 @@ describe('ActivityCenter — tab-switch header duplication (non-Requests tabs)',
     fireEvent.press(screen.getByText('Trips'));
 
     await waitFor(() => {
-      expect(screen.getAllByText('Activity Center')).toHaveLength(1);
+      expect(screen.getAllByRole('header', { name: 'Activity Center' })).toHaveLength(1);
     });
 
     fireEvent.press(screen.getByText('All'));
 
     await waitFor(() => {
-      expect(screen.getAllByText('Activity Center')).toHaveLength(1);
+      expect(screen.getAllByRole('header', { name: 'Activity Center' })).toHaveLength(1);
     });
 
     await unmount();
@@ -201,13 +201,13 @@ describe('ActivityCenter — tab-switch header duplication (non-Requests tabs)',
     fireEvent.press(screen.getByText('Trips'));
 
     await waitFor(() => {
-      expect(screen.getAllByText('Activity Center')).toHaveLength(1);
+      expect(screen.getAllByRole('header', { name: 'Activity Center' })).toHaveLength(1);
     });
 
     fireEvent.press(screen.getByText('All'));
 
     await waitFor(() => {
-      expect(screen.getAllByText('Activity Center')).toHaveLength(1);
+      expect(screen.getAllByRole('header', { name: 'Activity Center' })).toHaveLength(1);
     });
   });
 });

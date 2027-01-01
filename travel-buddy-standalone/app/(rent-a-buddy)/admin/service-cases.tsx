@@ -1,12 +1,15 @@
 import { bookingErrorCopy, changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors.ts';
-import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Text, View } from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
-import { TextBox } from '../../../src/components/ui/TextBox.tsx';
+import { Alert, Text } from 'react-native';
+import { Check, EyeOff, FileSearch, Info, Link2, RefreshCw } from 'lucide-react-native';
+import {
+  AdminActions, AdminButton, AdminEmpty, AdminError, AdminFacts, AdminField, AdminLoading, AdminNotice, AdminPanel, AdminRecord, AdminScroll, StatusWord, adminLook,
+} from '../../../src/components/admin/AdminKit';
+import { brand } from '../../../src/theme/brand';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import { useOneAtATime } from '../../../src/hooks/useOneAtATime';
-import { RabAdminScaffold, adminCard as c } from '../../../src/components/rentabuddy/RabAdminScaffold';
+import { RabAdminScaffold, RabAdminStale } from '../../../src/components/rentabuddy/RabAdminScaffold';
 import {
   updateFinanceFollowup,
   recordPayoutDecision,
@@ -20,9 +23,10 @@ import {
   decideSegmentCase,
   type SegmentCase,
   type ReviewAppealCase,
-} from '../../../src/services/rentABuddy';
-import { SmallButton } from '../../../src/components/ui/SmallButton.tsx';
+} from '../../../src/services/rentABuddy'; import { dayTime } from '../../../src/lib/dateTime/dayTime.ts';
 
+/** Amounts are read and typed in the smallest unit of the currency, as the ledger holds them. */
+const minor = (amount: number | null, currency: string) => `${amount} ${currency} minor units`;
 const REREAD = 'Rumazi did not answer, so this may or may not have been saved. The payment evidence is read again now. Check it before you save this again.';
 
 /** `locked`: the list is being read again, or could not be. Nothing is decided from cases that were read before. */
@@ -39,26 +43,35 @@ function Appeal({ item, refresh, locked }: { item: ReviewAppealCase; refresh: ()
       setBusy(false);
     }
   }
+  const closed = locked || busy || !reason.trim(), review = `Review ${item.review_id.slice(0, 8)}`;
+  // What a removal does: rab_decide_review_appeal and rab_refresh_review_release on the server.
+  const askRemove = () => Alert.alert(
+    'Remove this review?',
+    `${review}. It is no longer shown to others, and it no longer counts in the rating of the person it is about. This decision cannot be changed afterwards.`,
+    [{ text: 'Cancel', style: 'cancel' }, { text: 'Remove review', style: 'destructive', onPress: () => { void decide(false); } }],
+  );
   return (
-    <View style={c.card}>
-      <Text style={c.title}>Review {item.review_id}</Text>
-      {item.hold_basis && <Text>Eligibility hold · {item.hold_basis.replace(/_/g, ' ')}</Text>}
-      <Text>{item.reason}</Text>
-      <TextBox
-        label="Decision reason"
+    <AdminRecord
+      title={`Review ${item.review_id}`} meta={item.hold_basis ? `Eligibility hold · ${item.hold_basis.replace(/_/g, ' ')}` : undefined}
+      side={<AdminField
+        label="Decision reason" accessibilityLabel={`Decision reason. ${review}`}
         placeholder="Decision reason"
         value={reason}
         onChangeText={setReason}
         maxLength={2000}
-      />
-      <SmallButton label="Keep review" disabled={locked || busy || !reason.trim()} onPress={() => decide(true)} />
-      <SmallButton label="Remove review" disabled={locked || busy || !reason.trim()} onPress={() => decide(false)} />
-    </View>
+      />}
+      actions={<AdminActions>
+        <AdminButton tone="primary" icon={Check} label="Keep review" accessibilityLabel={`Keep review. ${review}`} disabled={closed} onPress={() => decide(true)} />
+        <AdminButton tone="danger" icon={EyeOff} label="Remove review" accessibilityLabel={`Remove review. ${review}`} disabled={closed} onPress={askRemove} />
+      </AdminActions>}
+    >
+      <Text style={adminLook.body}>{item.reason}</Text>
+    </AdminRecord>
   );
 }
 function Settlement({ item, refresh, locked }: { item: SegmentCase; refresh: () => void; locked: boolean }) {
   const [evidence, setEvidence] = useState<PaymentCaseEvidence | null>(null);
-  const served = item.rab_served_segments;
+  const served = item.rab_served_segments, booking = `Booking ${item.id.slice(0, 8)}`;
   const [deadline, setDeadline] = useState('');
   const [payoutReference, setPayoutReference] = useState('');
   const [savingPayout, setSavingPayout] = useState(false);
@@ -122,109 +135,127 @@ function Settlement({ item, refresh, locked }: { item: SegmentCase; refresh: () 
     }
   }
   return (
-    <View style={c.card}>
-      <Text style={c.title}>Booking {item.id}</Text>
-      <Text>
-        {new Date(served.began_at).toLocaleString()} – {new Date(served.ended_at).toLocaleString()}
-      </Text>
-      <Text>
-        Reviewed booking total · {item.reviewed_total_minor} {served.currency} minor units
-      </Text>
+    <AdminPanel>
+      <Text accessibilityRole="header" style={adminLook.title}>Booking {item.id}</Text>
+      <AdminFacts columns facts={[
+        ['Served', `${dayTime(served.began_at)} to ${dayTime(served.ended_at)}`],
+        ['Reviewed booking total', minor(item.reviewed_total_minor, served.currency)],
+        evidence?.followup && ['Next update', dayTime(evidence.followup.nextUpdate)],
+      ]} />
       {item.internal_hold && (
-        <Text>Confidential hold. Neither person can see it, so do not mention it to them. Keeping the full amount releases it
-          without a trace. Any other amount opens a case that both can see.</Text>
+        <AdminNotice tone="warn" icon={EyeOff}>Confidential hold. Neither person can see it, so do not mention it to them. Keeping the full amount releases it
+          without a trace. Any other amount opens a case that both can see.</AdminNotice>
       )}
-      <SmallButton
-        label="Read payment evidence"
-        onPress={async () => {
-          const r = await getPaymentCaseEvidence(item.id);
-          if (r.ok) setEvidence(r.data);
-          else Alert.alert('Evidence unavailable', bookingErrorCopy(r.error));
-        }}
-      />
-      <TextBox
-        accessibilityLabel="Next Finance update (ISO date and time)"
+
+      <Text style={adminLook.label}>Evidence</Text>
+      <AdminActions style={flat}>
+        <AdminButton
+          label="Read payment evidence" accessibilityLabel={`Read payment evidence. ${booking}`} icon={FileSearch} tone={evidence ? 'neutral' : 'primary'}
+          onPress={async () => {
+            const r = await getPaymentCaseEvidence(item.id);
+            if (r.ok) setEvidence(r.data);
+            else Alert.alert('Evidence unavailable', bookingErrorCopy(r.error));
+          }}
+        />
+      </AdminActions>
+      {evidence?.allocation?.state === 'calculated' && (
+        <AdminFacts columns facts={[
+          ['Verified service', minor(evidence.allocation.deliveredServiceMinor, evidence.allocation.currency)],
+          ['Undelivered', minor(evidence.allocation.undeliveredServiceMinor, evidence.allocation.currency)],
+          ['Commission', minor(evidence.allocation.commissionMinor, evidence.allocation.currency)],
+          ['Buddy service earnings', minor(evidence.allocation.serviceEarningsMinor, evidence.allocation.currency)],
+          ['Designated tip', minor(evidence.allocation.tipDesignatedMinor, evidence.allocation.currency)],
+        ]} />
+      )}
+      {evidence?.allocation?.state === 'finance_review' && <AdminNotice tone="warn">{`Finance review required · ${evidence.allocation.reason.replace(/_/g, ' ')}`}</AdminNotice>}
+      {evidence?.payments.map((p) => (
+        <AdminPanel key={p.paymentId} style={inner}>
+          <Text style={adminLook.bodyStrong}>Attempt {p.attempt}</Text>
+          <AdminFacts columns facts={[
+            ['State', <StatusWord key="state" state={p.state} />],
+            ['Captured', minor(p.capturedMinor, p.currency)],
+            ['Refunded', minor(p.refundedMinor, p.currency)],
+            p.payoutId && ['Payout', `${p.payoutId} · ${p.payoutState}`],
+          ]} />
+          {evidence.payoutDecisions?.filter(d => d.paymentId === p.paymentId).map(d => (
+            <Text key={d.revision} style={adminLook.strong}>Decision {d.revision} · {d.disposition.replace(/_/g, ' ')} · {d.reference}</Text>
+          ))}
+          {p.payoutId && p.payoutState === 'paid' && <>
+            <AdminField label="Payout decision reference" accessibilityLabel="Payout responsibility decision reference" placeholder="Payout decision reference"
+              style={well} maxLength={500} value={payoutReference} onChangeText={setPayoutReference} />
+            <AdminActions style={flat}>
+              {(['unresolved','platform_funded','provider_responsibility'] as const).map(disposition => (
+                <AdminButton key={disposition} label={'Record ' + disposition.replace(/_/g, ' ')} accessibilityLabel={`Record ${disposition.replace(/_/g, ' ')}. Payout of attempt ${p.attempt}, ${booking.toLowerCase()}`} style={well}
+                  disabled={savingPayout || !payoutReference.trim()}
+                  onPress={() => void classify(p.paymentId,p.payoutId!,disposition)} />
+              ))}
+            </AdminActions>
+          </>}
+          {p.refunds.map((r) => (
+            <Text key={r.id} style={adminLook.meta}>
+              Refund {r.id} · {r.amountMinor} · {r.state}
+            </Text>
+          ))}
+        </AdminPanel>
+      ))}
+      {!!evidence?.ledger.length && <AdminPanel style={inner}>
+        <Text style={adminLook.bodyStrong}>Ledger</Text>
+        {evidence.ledger.map((l) => (
+          <Text key={l.id} style={adminLook.meta}>
+            {l.kind} · {l.amountMinor} {l.currency} minor units · {l.id}
+          </Text>
+        ))}
+      </AdminPanel>}
+
+      <Text style={adminLook.label}>Follow-up</Text>
+      <AdminField
+        label="Next update" accessibilityLabel="Next Finance update (ISO date and time)"
         placeholder="Next update with time zone"
         value={deadline}
         onChangeText={setDeadline}
       />
-      <SmallButton
-        label="Own case and set next update"
-        disabled={!Number.isFinite(Date.parse(deadline))}
-        onPress={() => void follow({ nextUpdate: deadline })}
-      />
-      {evidence?.followup && (
-        <Text>Next update · {new Date(evidence.followup.nextUpdate).toLocaleString()}</Text>
-      )}
-      {evidence?.allocation?.state === 'calculated' && (
-        <Text>Verified service {evidence.allocation.deliveredServiceMinor} · undelivered {evidence.allocation.undeliveredServiceMinor}
-          {' · commission '}{evidence.allocation.commissionMinor} · Buddy service earnings {evidence.allocation.serviceEarningsMinor}
-          {' · designated tip '}{evidence.allocation.tipDesignatedMinor} ({evidence.allocation.currency} minor units)</Text>
-      )}
-      {evidence?.allocation?.state === 'finance_review' && <Text>Finance review required · {evidence.allocation.reason.replace(/_/g, ' ')}</Text>}
-      {evidence?.payments.map((p) => (
-        <View key={p.paymentId}>
-          <Text>
-            Attempt {p.attempt} · {p.state} · {p.capturedMinor} captured / {p.refundedMinor} refunded (
-            {p.currency} minor units)
-          </Text>
-          {p.payoutId && (
-            <Text>
-              Payout {p.payoutId} · {p.payoutState}
-            </Text>
-          )}
-          {evidence.payoutDecisions?.filter(d => d.paymentId === p.paymentId).map(d => (
-            <Text key={d.revision}>Decision {d.revision} · {d.disposition.replace(/_/g, ' ')} · {d.reference}</Text>
-          ))}
-          {p.payoutId && p.payoutState === 'paid' && <>
-            <TextBox accessibilityLabel="Payout responsibility decision reference" placeholder="Payout decision reference"
-              maxLength={500} value={payoutReference} onChangeText={setPayoutReference} />
-            {(['unresolved','platform_funded','provider_responsibility'] as const).map(disposition => (
-              <SmallButton key={disposition} label={'Record ' + disposition.replace(/_/g, ' ')}
-                disabled={savingPayout || !payoutReference.trim()}
-                onPress={() => void classify(p.paymentId,p.payoutId!,disposition)} />
+      <AdminActions style={flat}>
+        <AdminButton
+          label="Own case and set next update" accessibilityLabel={`Own case and set next update. ${booking}`}
+          disabled={!Number.isFinite(Date.parse(deadline))}
+          onPress={() => void follow({ nextUpdate: deadline })}
+        />
+        {evidence?.followup &&
+          evidence.ledger
+            .filter((l) => ['refund', 'chargeback', 'reversal'].includes(l.kind))
+            .map((l) => (
+              <AdminButton
+                accessibilityLabel={`${evidence.corrections?.includes(l.id) ? 'Correction linked' : 'Link posted'}. ${l.kind} ${l.amountMinor} ${l.currency}, ${booking.toLowerCase()}`}
+                key={l.id} icon={evidence.corrections?.includes(l.id) ? Check : Link2}
+                label={
+                  evidence.corrections?.includes(l.id)
+                    ? 'Correction linked'
+                    : 'Link posted ' + l.kind + ' ' + l.amountMinor + ' ' + l.currency
+                }
+                disabled={evidence.corrections?.includes(l.id)}
+                onPress={() => void follow({ transactionId: l.id })}
+              />
             ))}
-          </>}
-          {p.refunds.map((r) => (
-            <Text key={r.id}>
-              Refund {r.id} · {r.amountMinor} · {r.state}
-            </Text>
-          ))}
-        </View>
-      ))}
-      {evidence?.followup &&
-        evidence.ledger
-          .filter((l) => ['refund', 'chargeback', 'reversal'].includes(l.kind))
-          .map((l) => (
-            <SmallButton
-              key={l.id}
-              label={
-                evidence.corrections?.includes(l.id)
-                  ? 'Correction linked'
-                  : 'Link posted ' + l.kind + ' ' + l.amountMinor + ' ' + l.currency
-              }
-              disabled={evidence.corrections?.includes(l.id)}
-              onPress={() => void follow({ transactionId: l.id })}
-            />
-          ))}
-      {evidence?.ledger.map((l) => (
-        <Text key={l.id}>
-          {l.kind} · {l.amountMinor} {l.currency} minor units · {l.id}
-        </Text>
-      ))}
-      {recorded && <Text>Recorded decision · {recorded.reference} · tax credit {recorded.taxCreditMinor} {served.currency} minor units
-        {recorded.taxReference ? ' · '+recorded.taxReference : ''}</Text>}
-      {!recorded && evidence?.acceptedTerms && <View>
-        <Text>Tip for the original Buddy · {evidence.acceptedTerms.tipMinor} {served.currency} minor units</Text>
-        {milestones.map(m=><SmallButton key={m.id} label={(delivered.includes(m.id)?'Delivered':'Mark delivered')+' · '+m.label+' · '+m.amountMinor}
-          onPress={()=>setDelivered(ids=>ids.includes(m.id)?ids.filter(id=>id!==m.id):[...ids,m.id])}/>)}
+      </AdminActions>
+
+      <Text style={adminLook.label}>Settlement decision</Text>
+      {recorded && <AdminNotice tone="good" title="Recorded decision">{`${recorded.reference} · tax credit ${minor(recorded.taxCreditMinor, served.currency)}${recorded.taxReference ? ` · ${recorded.taxReference}` : ''}`}</AdminNotice>}
+      {!recorded && evidence?.acceptedTerms && <>
+        <Text style={adminLook.body}>Tip for the original Buddy · {evidence.acceptedTerms.tipMinor} {served.currency} minor units</Text>
+        <AdminActions style={flat}>
+          {milestones.map(m => {
+            const done = delivered.includes(m.id);
+            return <AdminButton key={m.id} selected={done} tone={done ? 'primary' : 'neutral'} icon={done ? Check : undefined} label={(done?'Delivered':'Mark delivered')+' · '+m.label+' · '+m.amountMinor} accessibilityLabel={`${done ? 'Delivered' : 'Mark delivered'}. ${m.label}, ${m.amountMinor}, ${booking.toLowerCase()}`}
+              onPress={()=>setDelivered(ids=>ids.includes(m.id)?ids.filter(id=>id!==m.id):[...ids,m.id])}/>;
+          })}
+        </AdminActions>
         {tax && tax.taxMinor>0 && <>
-          <Text>Original tax · {tax.taxMinor} {served.currency} minor units · {tax.references.join(', ')}</Text>
-          <TextBox accessibilityLabel="Tax credit in minor units" placeholder="Tax credit in minor units" value={taxCredit} keyboardType="number-pad" onChangeText={setTaxCredit}/>
-          <TextBox accessibilityLabel="Tax credit receipt reference" placeholder="Tax credit receipt reference" value={taxReference} maxLength={500} onChangeText={setTaxReference}/>
+          <Text style={adminLook.body}>Original tax · {tax.taxMinor} {served.currency} minor units · {tax.references.join(', ')}</Text>
+          <AdminField label="Tax credit in minor units" placeholder="Tax credit in minor units" value={taxCredit} keyboardType="number-pad" onChangeText={setTaxCredit}/>
+          <AdminField label="Tax credit receipt reference" placeholder="Tax credit receipt reference" value={taxReference} maxLength={500} onChangeText={setTaxReference}/>
         </>}
-      </View>}
-      <TextBox
+      </>}
+      <AdminField
         label="Service amount due in minor units"
         placeholder="Amount due in minor units"
         value={due}
@@ -232,23 +263,23 @@ function Settlement({ item, refresh, locked }: { item: SegmentCase; refresh: () 
         editable={!recorded && !milestones.length && (served.agreed_minor == null || !!item.internal_hold)}
         onChangeText={setAmount}
       />
-      <TextBox
-        accessibilityLabel="Finance decision reference"
+      <AdminField
+        label="Finance decision reference"
         placeholder="Finance decision reference"
         value={recorded?.reference ?? reference}
         editable={!recorded}
         onChangeText={setReference}
         maxLength={500}
       />
-      <SmallButton
-        label="Review settlement decision"
+      <AdminButton
+        label="Review settlement decision" accessibilityLabel={`Review settlement decision. ${booking}`} tone="destroy" large
         disabled={
           locked || busy || !!incomplete || !/^\d+$/.test(due) || Number(due) > item.reviewed_total_minor || !decisionReference
         }
         onPress={() =>
           Alert.alert(
             'Apply this Finance decision?',
-            `${due} ${served.currency} minor units for the verified service. Any excess card payment eligible for a refund will be submitted to the processor.`,
+            `${booking}: ${due} ${served.currency} minor units for the verified service. Any excess card payment eligible for a refund will be submitted to the processor.`,
             [
               { text: 'Cancel', style: 'cancel' },
               { text: 'Apply decision', onPress: () => void once(submit) },
@@ -256,9 +287,13 @@ function Settlement({ item, refresh, locked }: { item: SegmentCase; refresh: () 
           )
         }
       />
-    </View>
+    </AdminPanel>
   );
 }
+/** Payments and the ledger lie on paper inside the record, so what stands in them is soft again. */
+const flat = { marginTop: 0 }, inner = { backgroundColor: brand.paper, borderRadius: 18 }, well = { backgroundColor: brand.soft };
+const NONE = ['No open appeals', 'No open segment settlements'];
+
 export default function ServiceCases() {
   const loadingAdmin = useRequireAdmin();
   const [tab, setTab] = useState('appeals');
@@ -319,21 +354,21 @@ export default function ServiceCases() {
       activeTab={tab}
       onTab={setTab}
     >
-      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={c.list}>
+      <AdminScroll>
         {/* The same words with and without such a case: they must not tell this person that there is one. */}
         {onlyAdmin && (
-          <Text>
+          <AdminNotice tone="warn" icon={Info}>
             You are the only active administrator. Cases on bookings you take part in yourself are never listed here, and
             nobody else can decide them. Add a second administrator.
-          </Text>
+          </AdminNotice>
         )}
-        <StaleNote show={stale} onRetry={refresh} />
-        {!!state && <Text>{state}</Text>}
+        <RabAdminStale show={stale} onRetry={refresh} />
+        {!state ? null : state === 'Loading…' ? <AdminLoading label="Loading the cases" /> : NONE.includes(state) ? <AdminEmpty message={state} /> : <AdminError title="The cases could not be loaded" message={state} />}
         {tab === 'appeals'
           ? appeals.map((item) => <Appeal key={item.id} item={item} refresh={refresh} locked={locked} />)
           : cases.map((item) => <Settlement key={item.id} item={item} refresh={refresh} locked={locked} />)}
-        <SmallButton label="Refresh cases" onPress={refresh} />
-      </FormScrollView>
+        <AdminActions><AdminButton label="Refresh cases" icon={RefreshCw} onPress={refresh} /></AdminActions>
+      </AdminScroll>
     </RabAdminScaffold>
   );
 }

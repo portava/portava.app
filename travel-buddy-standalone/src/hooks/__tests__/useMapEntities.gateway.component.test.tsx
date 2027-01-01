@@ -404,6 +404,18 @@ describe('a partial gateway answer is reported, never re-fetched', () => {
     expect(result.current.objects).toHaveLength(3);
   });
 
+  it('says that places were asked for and not read, and only then', async () => {
+    // "0 places" on the map would be a claim that nobody read.
+    fetchMapProjection.mockResolvedValue(envelope([TRIP_OBJ], ['trips']));
+    const asked = await load(['trips'], { places: true });
+    await waitFor(() => expect(asked.result.current.placesUnread).toBe(true));
+    const notAsked = await load(['trips']);
+    expect(notAsked.result.current.placesUnread).toBe(false);
+    fetchMapProjection.mockResolvedValue(envelope([TRIP_OBJ], ['trips', 'places']));
+    const read = await load(['trips'], { places: true });
+    expect(read.result.current.placesUnread).toBe(false);
+  });
+
   it('the friends layer maps to the server source named "circle"', async () => {
     // The one layer whose gateway source name is not its own. Get it wrong and
     // friends are permanently "unread" while their pins render perfectly.

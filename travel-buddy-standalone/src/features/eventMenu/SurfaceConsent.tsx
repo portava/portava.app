@@ -104,7 +104,7 @@ function ConsentRow({
   }
   return (
     <View testID={'event-consent-' + surface} style={ui.card}>
-      <Text style={ui.title}>{title} event suggestions</Text>
+      <Text accessibilityRole="header" style={ui.title}>{title} event suggestions</Text>
       {data && (
         <>
           <Text style={ui.note}>{data.disclosure.text}</Text>
@@ -122,7 +122,7 @@ function ConsentRow({
           ) : historyEnabled && data.historyEnabled ? (
             <>
               <Text style={ui.label}>Allow history for</Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+              <View style={ui.choices}>
                 {[1, 7, 30].map((n) => (
                   <Button
                     key={n}

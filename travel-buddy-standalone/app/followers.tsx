@@ -1,15 +1,12 @@
 import React, { useCallback, useState, useRef } from 'react';
-import {
-  View, Text, FlatList, Pressable, StyleSheet,
-  ActivityIndicator,
-} from 'react-native';
-import { useFocusEffect, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
+import { View, FlatList } from 'react-native';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { Users } from 'lucide-react-native';
 import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey';
 import { AppHeader } from '../src/components/ui/AppHeader';
-import { Avatar } from '../src/components/ui/Avatar';
+import { EmptyState } from '../src/components/ui/EmptyState';
+import { PeopleCount, PeopleError, PeopleSkeleton, PersonRow, peopleList } from '../src/components/profile/PersonRow.tsx';
 import { OfficialBadge } from '../src/components/OfficialBadge';
-import { color, space, radius, type as t } from '../src/theme/tokens';
 import { useSession } from '../src/context/SessionContext';
 import { identityHandle, primaryIdentityText, handleUnderName } from '../src/lib/displayIdentity';
 import { navigateToProfile } from '../src/lib/navigateToProfile';
@@ -17,6 +14,9 @@ import { getMyFollowers, getUserFollowers } from '../src/services/follows';
 import type { FollowUser } from '../src/services/follows';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
+
+/** The server reads the latest 200 and may leave some of them out, so near that number the rows are no count. */
+const LIST_CAP = 150;
 
 export default function FollowersScreen() {
   const { userId, title } = useLocalSearchParams<{ userId?: string; title?: string }>();
@@ -51,70 +51,43 @@ function FollowersList({userId,title}: {userId?: string;title?: string}) {
   useFocusEffect(useCallback(() => { void load(); return () => { generation.current++; }; }, [load]));
 
   return (
-    <View style={{ flex: 1, backgroundColor: color.paper }}>
+    <View style={peopleList.page}>
       <AppHeader variant="detail" title={title ? `${title}'s Followers` : 'Followers'} onBack={() => returnToPreviousScreen('/(tabs)/passport')} />
       {loading ? (
-        <View style={s.center}>
-          <ActivityIndicator color={color.signal} />
-        </View>
+        <PeopleSkeleton label="Loading followers" />
       ) : loadError ? (
-        <View style={s.center} testID="followers-error">
-          <Text style={s.empty}>Followers could not be loaded</Text>
-          <Pressable onPress={() => void load()} accessibilityRole="button" accessibilityLabel="Try loading followers again">
-            <Text style={s.retry}>Try again</Text>
-          </Pressable>
+        <View style={peopleList.middle}>
+          <PeopleError testID="followers-error" title="Followers could not be loaded" again="Try loading followers again" onRetry={() => void load()} />
         </View>
       ) : users.length === 0 ? (
-        <View style={s.center}>
-          <Users size={32} color={color.haze} />
-          <Text style={s.empty}>No followers yet</Text>
-          <Text style={s.emptySub}>{userId ? 'People who follow them will appear here.' : 'People who follow you will appear here.'}</Text>
+        <View style={peopleList.middle}>
+          <EmptyState icon={Users} title="No followers yet" description={userId ? 'People who follow them will appear here.' : 'People who follow you will appear here.'}
+            primaryAction={userId ? undefined : { label: 'Find travelers', onPress: () => router.push('/discover' as never) }} />
         </View>
       ) : (
         <FlatList
           data={users}
           keyExtractor={(u, index) => u.id || 'unresolved-' + index}
-          contentContainerStyle={{ padding: space.lg, gap: space.sm }}
+          contentContainerStyle={peopleList.content}
           onScroll={navBarScrollHandler}
           scrollEventThrottle={16}
+          ListHeaderComponent={users.length < LIST_CAP ? <PeopleCount>{users.length === 1 ? '1 person' : `${users.length} people`}</PeopleCount> : null}
           ListFooterComponent={<NavBarFiller />}
           renderItem={({ item }) => {
             const handle = identityHandle({ handle: item.handle });
-            const shown = primaryIdentityText(item, ''), beside = handleUnderName(item);
-            const content = (
-              <>
-                <Avatar
-                  uri={item.avatarUrl}
-                  name={shown}
-                  size={44}
-                  style={s.avatarBox}
-                />
-                <View style={{ flex: 1 }}>
-                  <View style={s.nameRow}>
-                    <Text style={s.name} numberOfLines={1}>
-                      {shown || 'Unknown'}
-                    </Text>
-                    {item.isOfficial ? <OfficialBadge size="sm" /> : null}
-                  </View>
-                  {beside ? (
-                    <Text style={s.handle} numberOfLines={1}>{beside}</Text>
-                  ) : null}
-                </View>
-              </>
-            );
+            const shown = primaryIdentityText(item, '');
             // Without a handle only the viewer's own row has a destination:
             // /u/<id> does nothing but look up the handle this row is missing.
-            if (!handle && !(currentUserId && item.id === currentUserId)) {
-              return <View style={s.row} accessible>{content}</View>;
-            }
+            const opens = !!handle || (!!currentUserId && item.id === currentUserId);
             return (
-              <Pressable
-                style={s.row}
-                onPress={() => navigateToProfile(handle ?? item.id, item.id, currentUserId)}
-                accessibilityRole="button"
-              >
-                {content}
-              </Pressable>
+              <PersonRow
+                avatarUrl={item.avatarUrl}
+                initialsOf={shown}
+                name={shown || 'Unknown'}
+                badge={item.isOfficial ? <OfficialBadge size="sm" /> : null}
+                handle={handleUnderName(item)}
+                onPress={opens ? () => navigateToProfile(handle ?? item.id, item.id, currentUserId) : undefined}
+              />
             );
           }}
         />
@@ -122,25 +95,3 @@ function FollowersList({userId,title}: {userId?: string;title?: string}) {
     </View>
   );
 }
-
-const s = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.sm },
-  empty: { ...t.body, color: color.mute, fontWeight: '600' },
-  emptySub: { ...t.small, color: color.mute },
-  retry: { ...t.bodyStrong, color: color.signal, marginTop: space.sm },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    backgroundColor: color.paperRaised,
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    padding: space.md,
-  },
-  // Sizing/shape now come from <Avatar size>; this carries layout only.
-  avatarBox: { flexShrink: 0 },
-  nameRow: { flexDirection: 'row', alignItems: 'center' },
-  name: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  handle: { ...t.small, color: color.mute },
-});

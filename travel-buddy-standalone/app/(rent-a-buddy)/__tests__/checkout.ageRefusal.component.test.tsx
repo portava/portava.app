@@ -98,13 +98,15 @@ const PACKAGES: BuddyPackage[] = [
 async function fillForm(experience?: string | RegExp) {
   await render(<RentABuddyCheckout />);
   await waitFor(() => expect(screen.getByText('Select date')).toBeTruthy());
-  if (experience) await fireEvent.press(screen.getByText(experience));
+  if (experience) await fireEvent.press(choice(experience));
   await fireEvent.press(screen.getByText('Select date'));
   await fireEvent.press(screen.getByTestId('pick-date'));
   await fireEvent.changeText(screen.getByPlaceholderText('e.g. Louvre main entrance, near the pyramid'), 'Zócalo, by the flagpole');
   await fireEvent.press(screen.getByText(/I confirm this booking is for cultural, social, or practical travel support only/));
 }
 
+/** A package is a button named by its title, price and length; a kind of experience is found by its words. */
+const choice = (name: string | RegExp) => screen.queryByRole('button', { name }) ?? screen.getByText(name);
 async function fillAndBook(experience?: string | RegExp) {
   await fillForm(experience);
   await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
@@ -133,7 +135,7 @@ it('the button keeps readable words while the booking cannot be sent, and its ow
   const ink = () => StyleSheet.flatten(screen.getByText('Request Booking').props.style).color;
   expect(ink()).toBe(color.mute); // on a haze fill, where color.onInk cannot be read
   await fireEvent.press(screen.getByText(/I confirm this booking is for cultural, social, or practical travel support only/));
-  expect(ink()).toBe(color.onInk);
+  expect(ink()).toBe(color.ink); // the words of an orange button are ink
 });
 
 describe('checkout package price review', () => {
@@ -276,7 +278,7 @@ describe('checkout — age refusals apply only to the age-relevant request conte
     await fillAndBook(nightlife);
     await waitFor(() => expect(screen.getByTestId('booking-ineligible-banner')).toBeTruthy());
     expect(JSON.parse(request.mock.calls[0]![1]!.body as string).category).toBe('nightlife');
-    await fireEvent.press(screen.getByText(nightlife));
+    await fireEvent.press(choice(nightlife));
     await fireEvent.changeText(screen.getByPlaceholderText("Tell your Buddy what you're hoping to experience…"), 'Architecture and public squares');
     await fireEvent.changeText(screen.getByPlaceholderText('e.g. Louvre main entrance, near the pyramid'), 'Museum entrance');
     expect(screen.getByTestId('checkout-confirm-btn')).toBeDisabled();
@@ -284,7 +286,7 @@ describe('checkout — age refusals apply only to the age-relevant request conte
     expect(request).toHaveBeenCalledTimes(1);
     expect(router.replace).not.toHaveBeenCalled();
 
-    await fireEvent.press(screen.getByText(city));
+    await fireEvent.press(choice(city));
     expect(screen.queryByTestId('booking-ineligible-banner')).toBeNull();
     expect(screen.getByTestId('checkout-confirm-btn')).not.toBeDisabled();
     expect(request).toHaveBeenCalledTimes(1);
@@ -368,8 +370,8 @@ it('layover checkout shows airport time, keeps its specialism, and sends the ses
  (createBooking as jest.Mock).mockImplementation(jest.requireActual('../../../src/services/rentABuddy').createBooking);
  const request=jest.spyOn(global,'fetch').mockResolvedValue({ok:false,status:409,json:async()=>({error:'layover_booking_crosses_deadline'})} as Response),alert=jest.spyOn(Alert,'alert').mockImplementation(()=>{});
  await fillForm();expect(screen.getByTestId('layover-booking-window')).toHaveTextContent(/Singapore time/);expect(screen.queryByText('Type of experience')).toBeNull();
- await fireEvent.press(screen.getByText('Select (optional)'));await fireEvent.press(screen.getByTestId('pick-time'));await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
- await waitFor(()=>expect(request).toHaveBeenCalledTimes(1));const body=JSON.parse(String(request.mock.calls[0][1]?.body));expect(body).toMatchObject({category:'layover',layoverSessionId:'session-123',startTime:'09:00'});expect(body).not.toHaveProperty('bookingEndsBy');expect(body).not.toHaveProperty('packageId');await waitFor(()=>expect(alert).toHaveBeenCalledWith('Booking failed',expect.stringMatching(/outside your certified layover window/i)));expect(router.replace).not.toHaveBeenCalled();
+ await fireEvent.press(screen.getByText('Select time'));await fireEvent.press(screen.getByTestId('pick-time'));await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
+ await waitFor(()=>expect(request).toHaveBeenCalledTimes(1));const body=JSON.parse(String(request.mock.calls[0][1]?.body));expect(body).toMatchObject({category:'layover',layoverSessionId:'session-123',startTime:'09:00'});expect(body).not.toHaveProperty('bookingEndsBy');expect(body).not.toHaveProperty('packageId');await waitFor(()=>expect(alert).toHaveBeenCalledWith('Booking failed',expect.stringMatching(/outside the confirmed time of your layover/i)));expect(router.replace).not.toHaveBeenCalled();
 });
 
 describe('the kinds of service at the checkout',()=>{
@@ -615,7 +617,7 @@ it('carries a Compass choice through profile, exact offer review and booking rec
   await view.unmount();
   (useLocalSearchParams as jest.Mock).mockReturnValue(routerPush.mock.lastCall![0].params);
   view = await render(<Appointments />);
-  await fireEvent.press(await screen.findByText(/2030-12-10/));
+  await fireEvent.press(await screen.findByRole('button', { name: /2030-12-10/ }));
   await fireEvent.press(await screen.findByText('Review offer'));
   const selected = routerPush.mock.lastCall![0].params;
   expect(selected).toMatchObject({

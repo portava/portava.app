@@ -343,7 +343,7 @@ export function useMediaComposer(policyKey: ContentPolicyKey): UseMediaComposerR
     // with no visible media.
     // Videos always return processed=false (no server transcode) — scope to images.
     if (result.processed === false && currentItem.type === 'image') {
-      const msg = "This photo format isn't supported — please remove and pick a JPEG or PNG";
+      const msg = "This photo format isn't supported. Please remove it and pick a JPEG or PNG";
       setItems((prev) =>
         prev.map((it) =>
           it.id === id

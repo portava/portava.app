@@ -8,14 +8,21 @@
  */
 import React, { useEffect, useState, useCallback } from 'react';
 import {
-  View, Text, TextInput, Pressable, StyleSheet,
+  View, Text, Pressable, StyleSheet,
   ActivityIndicator, KeyboardAvoidingView, Platform, Alert,
 } from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
-import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
-import { ArrowLeft, Globe, Lock, Luggage } from 'lucide-react-native';
+import { useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
+import { Globe, Lock, Luggage, Play } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getPostById, updatePost, type PostRow, type PostVisibility } from '../../../src/services/posts';
 import { useSession } from '../../../src/context/SessionContext';
-import { color, space, radius, type as t } from '../../../src/theme/tokens'; import { errorCopy } from '../../../src/lib/errorCopy';
+import { avatar, layout } from '../../../src/theme/tokens';
+import { brand, corner, voice } from '../../../src/theme/brand.ts';
+import { ArchiveHead } from '../../../src/components/ArchiveWall.tsx';
+import { GLASS, MediaTile } from '../../../src/components/photoPage.tsx';
+import { choice, FieldInput, sheet } from '../../../src/components/ui/formKit.tsx';
+import { ShimmerBox } from '../../../src/components/ui/ShimmerBox.tsx';
+import { postTileStill } from '../../../src/lib/media/videoPosterRef.ts'; import { errorCopy } from '../../../src/lib/errorCopy'; import { webState } from '../../../src/lib/spokenOnWeb'; import { useUnsavedGuard } from '../../../src/components/settings/SettingsUI.tsx';
 
 const CONTENT_MAX = 2000;
 
@@ -28,13 +35,14 @@ const VISIBILITY_OPTIONS: { value: PostVisibility; label: string; Icon: React.Co
 export default function EditPostScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { userId } = useSession();
+  const insets = useSafeAreaInsets();
 
   const [post, setPost] = useState<PostRow | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [content, setContent] = useState('');
   const [visibility, setVisibility] = useState<PostVisibility>('public');
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState(false), [saved, setSaved] = useState(false);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -55,6 +63,8 @@ export default function EditPostScreen() {
 
   const isOwner = post != null && userId != null && post.authorId === userId;
   const dirty = post != null && (content !== (post.content ?? '') || visibility !== post.visibility);
+  useUnsavedGuard(isOwner && dirty && !saved);
+  useEffect(() => { if (saved) returnToPreviousScreen(id ? `/post/${id}` : '/'); }, [saved, id]); // once the question above is off
 
   const handleSave = useCallback(async () => {
     if (!post || saving) return;
@@ -70,137 +80,128 @@ export default function EditPostScreen() {
       Alert.alert('Could not save', errorCopy(res.message, 'Something went wrong. Please try again.'));
       return;
     }
-    router.back();
+    setSaved(true);
   }, [post, content, visibility, saving]);
+
+  const still = post ? postTileStill(post) : null;
+  const head = <ArchiveHead lead="Edit" accent="Post" backLabel="Back" onBack={() => returnToPreviousScreen(id ? `/post/${id}` : '/')} />;
+  const idle = !isOwner || !dirty;
 
   return (
     <KeyboardAvoidingView
-      style={s.root}
+      style={[s.root, { paddingTop: insets.top }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      {/* Header */}
-      <View style={s.header}>
-        <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen(id ? `/post/${id}` : '/')} hitSlop={11} accessibilityLabel="Back">
-          <ArrowLeft size={22} color={color.ink} />
-        </Pressable>
-        <Text style={s.headerTitle}>Edit Post</Text>
-        <Pressable
-          onPress={handleSave}
-          disabled={!isOwner || !dirty || saving}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Save changes" accessibilityState={{ busy: saving }}
-        >
-          {saving
-            ? <ActivityIndicator size="small" color={color.signal} />
-            : <Text style={[s.saveText, (!isOwner || !dirty) && s.saveTextDisabled]}>Save</Text>}
-        </Pressable>
-      </View>
-
       {loading ? (
-        <View style={s.center}><ActivityIndicator color={color.signal} /></View>
+        <View style={s.body}>
+          {head}
+          <View style={s.waiting} accessible accessibilityLabel="Loading post" accessibilityState={{ busy: true }}>
+            <ShimmerBox height={250} borderRadius={corner.card} /><ShimmerBox height={24} width="80%" borderRadius={8} /><ShimmerBox height={24} width="55%" borderRadius={8} />
+          </View>
+        </View>
       ) : loadError ? (
-        <View style={s.center}>
+        <View style={s.body}>
+          {head}
           <Text style={s.errTitle}>Could not load this post</Text>
           <Text style={s.errSub}>{loadError}</Text>
-          <Pressable style={s.retryBtn} onPress={load} accessibilityRole="button">
-            <Text style={s.retryText}>Try again</Text>
+          <Pressable style={({ pressed }) => [sheet.main, s.retryBtn, pressed && choice.pressed]} onPress={load} accessibilityRole="button">
+            <Text style={sheet.mainText}>Try again</Text>
           </Pressable>
         </View>
       ) : !post ? (
-        <View style={s.center}>
+        <View style={s.body}>
+          {head}
           <Text style={s.errTitle}>Post not found</Text>
           <Text style={s.errSub}>It may have been deleted.</Text>
         </View>
       ) : !isOwner ? (
-        <View style={s.center}>
+        <View style={s.body}>
+          {head}
           <Text style={s.errTitle}>Only the author can edit this post</Text>
         </View>
       ) : (
-        <FormScrollView style={{ flex: 1 }} contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
-          <Text style={s.label}>CAPTION</Text>
-          <TextInput
-            style={s.input}
-            value={content}
-            onChangeText={setContent}
-            multiline
-            maxLength={CONTENT_MAX}
-            placeholder="Share your travel moment…" accessibilityLabel="Caption"
-            placeholderTextColor={color.mute}
-            textAlignVertical="top"
-            autoFocus
-          />
-          <Text style={s.count}>{content.length}/{CONTENT_MAX}</Text>
+        <>
+          <FormScrollView style={{ flex: 1 }} contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
+            {head}
+            {still?.uri ? (
+              <MediaTile uri={still.uri} shade="none" pixels={1000} alt="The media of this post" style={s.photo}>
+                {still.isVideo ? <View style={s.video}><Play size={20} strokeWidth={2.4} color={brand.paper} fill={brand.paper} /></View> : null}
+              </MediaTile>
+            ) : null}
+            <Text style={s.label}>Caption</Text>
+            <View>
+              <FieldInput
+                style={s.input}
+                value={content}
+                onChangeText={setContent} editable={!saving}
+                multiline
+                maxLength={CONTENT_MAX}
+                placeholder="Share your travel moment…" accessibilityLabel="Caption"
+                textAlignVertical="top"
+                autoFocus
+              />
+              <Text style={s.count}>{content.length}/{CONTENT_MAX}</Text>
+            </View>
 
-          <Text style={s.label}>VISIBILITY</Text>
-          <View style={s.visRow}>
-            {VISIBILITY_OPTIONS.map(({ value, label, Icon }) => {
-              const on = visibility === value;
-              return (
-                <Pressable
-                  key={value}
-                  style={[s.visChip, on && s.visChipOn]}
-                  onPress={() => setVisibility(value)}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: on }}
-                  accessibilityLabel={`Visibility: ${label}`}
-                >
-                  <Icon size={14} color={on ? color.onInk : color.ink} />
-                  <Text style={[s.visText, on && s.visTextOn]}>{label}</Text>
-                </Pressable>
-              );
-            })}
+            <Text style={s.label}>Visibility</Text>
+            <View style={choice.row}>
+              {VISIBILITY_OPTIONS.map(({ value, label, Icon }) => {
+                const on = visibility === value;
+                return (
+                  <Pressable
+                    key={value}
+                    style={({ pressed }) => [choice.chip, on && choice.on, pressed && choice.pressed]}
+                    onPress={() => setVisibility(value)} disabled={saving}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: on }} {...webState({ selected: on })}
+                    accessibilityLabel={`Visibility: ${label}`}
+                  >
+                    <Icon size={18} strokeWidth={2.3} color={on ? brand.paper : brand.ink} />
+                    <Text style={[choice.text, on && choice.textOn]}>{label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Text style={s.hint}>
+              Photos and videos can't be changed after posting. To swap media, delete this post and create a new one.
+            </Text>
+          </FormScrollView>
+          <View style={[s.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+            <Pressable
+              onPress={handleSave}
+              disabled={idle || saving}
+              accessibilityRole="button"
+              accessibilityLabel="Save changes" accessibilityState={{ busy: saving, disabled: idle || saving }}
+              style={({ pressed }) => [sheet.main, idle && sheet.mainOff, pressed && choice.pressed]}
+            >
+              {saving
+                ? <ActivityIndicator size="small" color={brand.ink} />
+                : <Text style={[sheet.mainText, idle && sheet.mainTextOff]}>Save</Text>}
+            </Pressable>
           </View>
-
-          <Text style={s.hint}>
-            Photos and videos can't be changed after posting — to swap media, delete this post and create a new one.
-          </Text>
-        </FormScrollView>
+        </>
       )}
     </KeyboardAvoidingView>
   );
 }
 
+const COLUMN = { width: '100%', maxWidth: layout.maxWidth, alignSelf: 'center', paddingHorizontal: 20 } as const;
+
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.paper },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: space.lg, paddingTop: 56, paddingBottom: space.md,
-    borderBottomWidth: 1, borderBottomColor: color.haze,
-  },
-  headerTitle: { ...t.heading, color: color.ink },
-  saveText: { ...t.bodyStrong, color: color.signal },
-  saveTextDisabled: { color: color.faint },
+  root: { flex: 1, backgroundColor: brand.paper },
+  body: { ...COLUMN, paddingBottom: 28, gap: 14 },
+  footer: { ...COLUMN, paddingTop: 10, backgroundColor: brand.paper },
+  waiting: { gap: 14, paddingTop: 12 },
+  errTitle: { ...voice.section, color: brand.ink, marginTop: 18 },
+  errSub: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.secondary },
+  retryBtn: { alignSelf: 'flex-start', marginTop: 8 },
 
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl, gap: space.sm },
-  errTitle: { ...t.bodyStrong, color: color.ink, textAlign: 'center' },
-  errSub: { ...t.small, color: color.mute, textAlign: 'center' },
-  retryBtn: {
-    marginTop: space.sm, paddingHorizontal: space.xl, paddingVertical: space.sm,
-    borderRadius: radius.pill, borderWidth: 1, borderColor: color.signal,
-  },
-  retryText: { ...t.bodyStrong, color: color.signal },
-
-  body: { padding: space.lg, gap: space.sm },
-  label: {
-    fontSize: 11, fontWeight: '700', letterSpacing: 1.2,
-    color: color.mute, marginTop: space.md,
-  },
-  input: {
-    minHeight: 140, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
-    padding: space.md, ...t.body, color: color.ink, backgroundColor: color.paperRaised,
-  },
-  count: { ...t.small, color: color.mute, alignSelf: 'flex-end', fontSize: 11 },
-
-  visRow: { flexDirection: 'row', gap: space.sm },
-  visChip: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    minHeight: 36, paddingHorizontal: 12, borderRadius: radius.pill,
-    borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised,
-  },
-  visChipOn: { backgroundColor: color.signal, borderColor: color.signal },
-  visText: { ...t.small, fontWeight: '600', color: color.ink },
-  visTextOn: { color: color.onInk },
-
-  hint: { ...t.small, color: color.mute, marginTop: space.md, lineHeight: 18 },
+  photo: { height: 260, borderRadius: corner.card, marginTop: 12 },
+  video: { position: 'absolute', left: 14, bottom: 14, width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: GLASS },
+  label: { fontSize: 19, lineHeight: 24, fontWeight: '800', letterSpacing: -0.5, color: brand.ink, marginTop: 14 },
+  // Written on the page itself, as large as it is read on the post.
+  input: { backgroundColor: brand.paper, borderWidth: 0, borderRadius: 0, borderBottomWidth: 2, borderColor: brand.ink, paddingHorizontal: 0, paddingTop: 4, paddingBottom: 14, minHeight: 116, fontSize: 21, lineHeight: 28, fontWeight: '600', letterSpacing: -0.5 },
+  count: { fontSize: 14, lineHeight: 19, color: brand.secondary, textAlign: 'right', marginTop: 6, fontVariant: ['tabular-nums'] },
+  hint: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary, marginTop: 8 },
 });

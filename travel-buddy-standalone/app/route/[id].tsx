@@ -16,14 +16,21 @@
 import React, { useState, useCallback, useEffect } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet,
-  ActivityIndicator, Alert, Linking,
+  ActivityIndicator, Alert, Linking, useWindowDimensions,
 } from 'react-native';
 import { useLocalSearchParams, Stack } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import {
-  Route, CheckCircle, SkipForward, StopCircle, ChevronDown, ChevronUp,
-  MapPin, Shield, Compass, Maximize2, Users, AlertTriangle,
+  Route, SkipForward, StopCircle, ChevronDown, ChevronUp, ArrowUpRight, Bike, Bus, Car, CarFront, Check, Footprints, MapPinOff,
+  Shield, TriangleAlert, type LucideIcon,
 } from 'lucide-react-native';
-import { color, space, radius, type as t, avatar, icon } from '../../src/theme/tokens';
+import { avatar } from '../../src/theme/tokens';
+import { brand, corner, displayText, displayWidth, voice } from '../../src/theme/brand';
+import { RoundButton } from '../../src/components/auth/RoundButton.tsx';
+import { RouteStopMark } from '../../src/components/RouteStopMark.tsx';
+import { TiltHeading } from '../../src/components/ui/TiltHeading.tsx';
+import { TripNotice } from '../../src/components/trip/TripStates.tsx';
+import { titleParts } from '../../src/components/trip/TripFront.tsx';
+import { tripCard } from '../../src/features/trips/shared/tripLook.tsx';
 import { useSession } from '../../src/context/SessionContext';
 import { joinRoutePlan, leaveRoutePlan, requestRoundTripFare, acceptRoutePlan, completeRoutePlan } from '../../src/services/routePlan'; import { forThisAccount } from '../../src/services/forThisAccount.ts';
 import { postCompassAsk, type CompassQuickAction } from '../../src/services/compass';
@@ -33,7 +40,7 @@ import { RouteFullMapModal } from '../../src/components/RouteFullMapModal';
 import { SafeReturnSetupSheet } from '../../src/components/safeReturn/SafeReturnSetupSheet';
 import { useSafeReturnSetup } from '../../src/components/safeReturn/useSafeReturnSetup';
 import { useLocationContext } from '../../src/context/LocationContext';
-import type { RouteStop, RouteLeg } from '../../src/services/routePlan';
+import type { RouteStop } from '../../src/services/routePlan';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { useStickyBarInset } from '../../src/hooks/useBottomInset'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 
@@ -47,19 +54,19 @@ const FINAL_STOP_WARN_THRESHOLD = 1_500; // metres
  * renderer handles both Compass-driven and fallback chips.
  */
 const STATIC_COMPASS_FALLBACK: Array<{ label: string; kind: string }> = [
-  { label: '⏭ Skip stop',           kind: 'skip'      },
-  { label: '🚗 Long leg: rideshare?', kind: 'rideshare' },
-  { label: '🗺️ About stop order',     kind: 'reorder'   },
+  { label: 'Skip stop',           kind: 'skip'      },
+  { label: 'Long leg: rideshare?', kind: 'rideshare' },
+  { label: 'About stop order',     kind: 'reorder'   },
 ];
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-const MODE_LABEL: Record<string, string> = {
-  walk:      '🚶 Walk',
-  rideshare: '🚗 Rideshare',
-  transit:   '🚌 Transit',
-  bike:      '🚴 Bike',
-  drive:     '🚙 Drive',
+const MODES: Record<string, { label: string; Icon: LucideIcon }> = {
+  walk:      { label: 'Walk',      Icon: Footprints },
+  rideshare: { label: 'Rideshare', Icon: CarFront },
+  transit:   { label: 'Transit',   Icon: Bus },
+  bike:      { label: 'Bike',      Icon: Bike },
+  drive:     { label: 'Drive',     Icon: Car },
 };
 
 function formatDuration(seconds: number): string {
@@ -93,7 +100,7 @@ function ActiveRoute() {
   const {
     plan: fullPlan, loading, error, refreshFailed,
     markArrived, skipStop,
-    completedCount, totalCount, progressFraction, nextStop,
+    completedCount, totalCount, nextStop,
     memberProgress, refreshMembers,
   } = useRoutePlan({ planId: id ?? null });
 
@@ -325,37 +332,60 @@ function ActiveRoute() {
     ? Math.ceil((fullPlan.legs?.reduce((sum, l) => sum + l.durationSeconds, 0) ?? 0) / 60) + 15
     : 30;
 
+  const { width, height, fontScale } = useWindowDimensions();
+
   if (loading) {
     return (
-      <View style={styles.centered}>
+      <View style={styles.root}>
         <Stack.Screen options={{ title: 'Route', headerShown: true }} />
-        <ActivityIndicator size="large" color={color.deep} />
-        <Text style={styles.loadingText}>Loading route…</Text>
+        <View style={styles.page} accessible accessibilityRole="progressbar" accessibilityLabel="Loading route…">
+          <View style={[styles.front, { minHeight: 300 }]}>
+            <View style={[styles.waitingBar, { width: '74%' }]} />
+            <View style={[styles.waitingBar, { width: '48%' }]} />
+            <Text style={styles.frontFact}>Loading route…</Text>
+          </View>
+        </View>
       </View>
     );
   }
 
   if (!fullPlan) {
     return (
-      <View style={styles.centered}>
+      <View style={styles.root}>
         <Stack.Screen options={{ title: 'Route', headerShown: true }} />
-        <Text style={styles.errorText}>{error ?? 'Route not found'}</Text>
-        <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen('/')} style={styles.backBtn}>
-          <Text style={styles.backBtnText}>Go back</Text>
-        </Pressable>
+        <TripNotice underBar scene="road" lead="No route to" accent="show" text={error ?? 'Route not found'}
+          action={{ label: 'Go back', onPress: () => returnToPreviousScreen('/') }} />
       </View>
     );
   }
 
   const { plan, stops, legs } = fullPlan;
   const legByFromStop = new Map(legs.map((l) => [l.fromStopId, l]));
+  const { lead, accent } = titleParts(plan.title || 'Route');
+  const widest = Math.max(displayWidth(accent), ...lead.split(' ').map(displayWidth));
+  const size = Math.round(Math.max(32, Math.min(72, (Math.min(width, 720) - 72) / widest)) / Math.max(1, Math.min(fontScale, 1.35)));
+  const metres = legs.reduce((sum, l) => sum + l.distanceMeters, 0);
+  const seconds = legs.reduce((sum, l) => sum + l.durationSeconds, 0);
+  const members = memberProgress?.members ?? [];
 
   return (
     <>
-      <Stack.Screen options={{ title: plan.title, headerShown: true }} />
+      <Stack.Screen options={{ title: 'Route', headerShown: true }} />
 
       <View style={styles.root}>
-        <ScrollView contentContainerStyle={[styles.content, { paddingBottom: barInset }]} showsVerticalScrollIndicator={false} onScroll={navBarScrollHandler} scrollEventThrottle={16}>
+        <ScrollView contentContainerStyle={[styles.page, { paddingBottom: barInset + 20 }]} showsVerticalScrollIndicator={false} onScroll={navBarScrollHandler} scrollEventThrottle={16}>
+          {/* What the route is, how long it is, and how far one is along it */}
+          <View style={styles.front}>
+            <TiltHeading key={accent} lead={lead || undefined} accent={accent} size={size} color={brand.paper} label={plan.title} />
+            {legs.length > 0 ? <Text style={styles.frontFact}>{`About ${formatDistance(Math.round(metres))}, ${formatDuration(seconds).replace('~', '')}`}</Text> : null}
+            <View style={styles.steps} aria-hidden>
+              {stops.map((stop) => (
+                <View key={stop.id} style={[styles.step, stop.checkpointStatus === 'arrived' && styles.stepDone, stop.checkpointStatus === 'skipped' && styles.stepSkipped]} />
+              ))}
+            </View>
+            <Text style={styles.frontCount} accessibilityLabel={`${completedCount} of ${totalCount} stops done`}>{completedCount}/{totalCount} stops</Text>
+          </View>
+
           {/* Mini-map — expand opens full-screen modal */}
           <View style={styles.mapWrapper}>
             <RouteMinimapView
@@ -364,66 +394,134 @@ function ActiveRoute() {
               userLng={userLng}
               // A Safe Return check on its way would open its form over the map, where iOS loses it.
               onExpand={() => { safeReturnSheet.onClose(); setFullMapVisible(true); }}
-              height={220}
+              height={Math.max(240, Math.min(340, height * 0.36))}
             />
           </View>
 
-          {/* Progress bar */}
-          <View style={styles.progressRow}>
-            <View style={styles.progressBg}>
-              <View style={[styles.progressFill, { width: `${progressFraction * 100}%` }]} />
-            </View>
-            <Text style={styles.progressLabel}>{completedCount}/{totalCount} stops</Text>
-          </View>{refreshFailed && <Text style={styles.refreshFailed} accessibilityLiveRegion="polite">Could not refresh. This is the last version that loaded.</Text>}
-
-          {/* Approximation notice */}
-          <View style={styles.approxBanner}>
-            <Text style={styles.approxText}>
-              ℹ️ Distances and times are approximate (straight-line). No live routing provider.
-            </Text>
-          </View>
+          {refreshFailed && <Text style={styles.refreshFailed} accessibilityLiveRegion="polite">Could not refresh. This is the last version that loaded.</Text>}
 
           {/* Final-stop distance-to-end warning */}
           {showFinalStopWarning && (
-            <View style={styles.finalStopWarning}>
-              <AlertTriangle size={13} color="#C62828" />
-              <Text style={styles.finalStopWarningText}>
+            <View style={styles.warning}>
+              <TriangleAlert size={24} strokeWidth={2.2} color={brand.ink} />
+              <Text style={styles.warningText}>
                 Your last stop is{' '}
-                <Text style={{ fontWeight: '700' }}>{formatDistance(Math.round(lastStopDistanceToHome!))}</Text>
-                {' '}from your accommodation — consider arranging a rideshare back.
+                <Text style={styles.strong}>{formatDistance(Math.round(lastStopDistanceToHome!))}</Text>
+                {' '}from your accommodation. Consider arranging a rideshare back.
               </Text>
             </View>
           )}
 
           {/* GPS status when route is active */}
           {routeStarted && locationState.permissionStatus === 'denied' && (
-            <View style={styles.gpsWarning}>
-              <Text style={styles.gpsWarningText}>
-                📍 GPS is off — mark stops manually using the "Arrived" button.
+            <View style={styles.warning}>
+              <MapPinOff size={24} strokeWidth={2.2} color={brand.ink} />
+              <Text style={styles.warningText}>
+                GPS is off. Mark stops manually using the "Arrived" button.
               </Text>
             </View>
           )}
 
+          {/* Stop + leg cards */}
+          <Text accessibilityRole="header" style={styles.heading}>Stops</Text>
+          <View style={styles.stops}>
+            {stops.map((stop: RouteStop, idx: number) => {
+              const nextLeg  = legByFromStop.get(stop.id);
+              const isNext   = nextStop?.id === stop.id;
+              const isDone   = stop.checkpointStatus === 'arrived';
+              const isSkipped = stop.checkpointStatus === 'skipped';
+              const loc      = stop.structuredLocation;
+              const last     = idx === stops.length - 1;
+              const mode     = nextLeg ? MODES[nextLeg.mode] : undefined;
+              const ModeIcon = mode?.Icon ?? Route;
+
+              return (
+                <View key={stop.id} style={styles.stop}>
+                  <View style={styles.rail}>
+                    <RouteStopMark number={idx + 1} status={stop.checkpointStatus} next={isNext} size="large" />
+                    {last ? null : <View style={[styles.line, isDone && styles.lineDone]} />}
+                  </View>
+                  <View style={[styles.stopBody, last && styles.stopLast]}>
+                    {isNext ? <Text style={styles.nextLabel}>Next stop</Text> : null}
+                    <Text style={[isNext ? styles.stopTitleNext : styles.stopTitle, (isDone || isSkipped) && styles.stopTitleDone]}>{stop.title}</Text>
+                    {isDone ? <Text style={styles.quiet}>Arrived</Text> : null}
+                    {isSkipped ? <Text style={styles.quiet}>Skipped</Text> : null}
+                    {heldBack === stop.id && !isDone && !isSkipped ? (
+                      <Text style={styles.held} accessibilityRole="alert">
+                        Not marked by itself: your location sharing is paused or off, or could not be checked. Press Arrived to mark it.
+                      </Text>
+                    ) : null}
+                    {!isDone && !isSkipped && routeStarted ? (
+                      <View style={styles.stopActions}>
+                        <Pressable accessibilityRole="button" style={({ pressed }) => [styles.arrived, isNext && styles.arrivedNext, pressed && styles.pressed]} onPress={() => setStopStatus(stop.id, 'arrived')}>
+                          <Check size={20} strokeWidth={2.6} color={brand.ink} />
+                          <Text style={styles.pillText}>Arrived</Text>
+                        </Pressable>
+                        <Pressable accessibilityRole="button" style={({ pressed }) => [styles.skip, pressed && styles.pressed]} onPress={() => setStopStatus(stop.id, 'skipped')} hitSlop={4} accessibilityLabel="Skip stop">
+                          <SkipForward size={20} strokeWidth={2.2} color={brand.ink} />
+                        </Pressable>
+                      </View>
+                    ) : null}
+                    {loc?.lat != null && loc?.lng != null ? (
+                      <Pressable accessibilityRole="link"
+                        onPress={() => Linking.openURL(`https://maps.google.com/?q=${loc.lat},${loc.lng}`)}
+                        style={({ pressed }) => [styles.maps, pressed && styles.pressed]} hitSlop={4}
+                      >
+                        <Text style={styles.mapsText}>Open in Maps</Text>
+                        <ArrowUpRight size={18} strokeWidth={2.4} color={brand.ink} />
+                      </Pressable>
+                    ) : null}
+                    {idx > 0 && fullPlan.quoteRequestsAvailable && plan.ownerUserId === currentUserId &&
+                      [stops[0], stop].every(s => s.sourceType === 'place' || s.sourceType === 'plan_item') && (
+                      <Pressable accessibilityRole="button" style={({ pressed }) => [styles.maps, pressed && styles.pressed]} hitSlop={4}
+                        onPress={async () => {
+                          try {
+                            await requestRoundTripFare(plan.id, stops[0].id, stop.id);
+                            Alert.alert('Quote request recorded', `Round trip from ${stops[0].title} to ${stop.title}.`);
+                          } catch (error) {
+                            Alert.alert('Quote unavailable', errorCopy(error, 'Please try again.'));
+                          }
+                        }}>
+                        <Text style={styles.mapsText}>Request round-trip fare from {stops[0].title}</Text>
+                      </Pressable>
+                    )}
+                    {nextLeg ? (
+                      <View style={styles.leg}>
+                        <ModeIcon size={20} strokeWidth={2.2} color={brand.secondary} />
+                        <Text style={styles.legText}>
+                          <Text style={styles.strong}>{mode?.label ?? nextLeg.mode}</Text>
+                          {`, ${formatDistance(nextLeg.distanceMeters)}, ${formatDuration(nextLeg.durationSeconds)}${nextLeg.isApproximated ? ' approx.' : ''}`}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+
+          {/* Approximation notice */}
+          <Text style={styles.approx}>Distances and times are approximate (straight-line). No live routing provider.</Text>
+
           {/* Compass explanation + actionable chips */}
           {plan.compassExplanation ? (
-            <View style={styles.compassCard}>
-              <Pressable accessibilityRole="button" accessibilityState={{ expanded: compassExpanded }} style={styles.compassHeader} onPress={() => setCompassExpanded((v) => !v)}>
-                <Compass size={15} color={color.deep} />
-                <Text style={styles.compassTitle}>Why this order?</Text>
-                {compassExpanded ? <ChevronUp size={14} color={color.mute} /> : <ChevronDown size={14} color={color.mute} />}
+            <View style={styles.panel}>
+              <Pressable accessibilityRole="button" accessibilityState={{ expanded: compassExpanded }} aria-expanded={compassExpanded} style={styles.panelHead} onPress={() => setCompassExpanded((v) => !v)}>
+                <Text style={styles.panelTitle}>Why this order?</Text>
+                {compassExpanded ? <ChevronUp size={24} strokeWidth={2.2} color={brand.ink} /> : <ChevronDown size={24} strokeWidth={2.2} color={brand.ink} />}
               </Pressable>
               {compassExpanded ? (
-                <Text style={styles.compassBody}>{plan.compassExplanation}</Text>
+                <Text style={styles.panelText}>{plan.compassExplanation}</Text>
               ) : null}
               {/* Actionable Compass chips — driven by Compass pipeline response */}
-              <View style={styles.compassChips}>
+              <View style={styles.chips}>
                 {(compassActions ?? STATIC_COMPASS_FALLBACK).map((action) => (
                   <Pressable accessibilityRole="button"
                     key={action.kind + action.label}
-                    style={styles.compassChip}
+                    style={({ pressed }) => [tripCard.button, pressed && styles.pressed]}
                     onPress={() => handleCompassAction(action.kind, action.label)}
                   >
-                    <Text style={styles.compassChipText}>{action.label}</Text>
+                    <Text style={tripCard.buttonText}>{action.label}</Text>
                   </Pressable>
                 ))}
               </View>
@@ -434,34 +532,33 @@ function ActiveRoute() {
           {/* Show group card whenever the plan is trip-linked, even with 0 members,
               so the Join button is always visible to trip members on a fresh route. */}
           {plan.tripId != null && memberProgress != null && (() => {
-            const selfMember = memberProgress.members.find((m) => m.userId === currentUserId);
+            const selfMember = members.find((m) => m.userId === currentUserId);
             const isOwner    = selfMember?.isOwner ?? false;
             const isJoined   = selfMember != null;
             return (
-              <View style={styles.membersCard}>
-                <Pressable accessibilityRole="button" accessibilityState={{ expanded: membersExpanded }} style={styles.membersHeader} onPress={() => setMembersExpanded((v) => !v)}>
-                  <Users size={14} color={color.deep} />
-                  <Text style={styles.membersTitle}>
-                    {memberProgress.members.length > 0
-                      ? `${memberProgress.members.length} trip member${memberProgress.members.length !== 1 ? 's' : ''}`
+              <View style={styles.crew}>
+                <Pressable accessibilityRole="button" accessibilityState={{ expanded: membersExpanded }} aria-expanded={membersExpanded} style={styles.panelHead} onPress={() => setMembersExpanded((v) => !v)}>
+                  <Text style={[styles.panelTitle, styles.onInk]}>
+                    {members.length > 0
+                      ? `${members.length} trip member${members.length !== 1 ? 's' : ''}`
                       : 'Trip route'}
                   </Text>
-                  {membersExpanded ? <ChevronUp size={13} color={color.mute} /> : <ChevronDown size={13} color={color.mute} />}
+                  {membersExpanded ? <ChevronUp size={24} strokeWidth={2.2} color={brand.paper} /> : <ChevronDown size={24} strokeWidth={2.2} color={brand.paper} />}
                 </Pressable>
                 {membersExpanded && (
-                  <View style={styles.membersList}>
-                    {memberProgress.members.map((m) => (
-                      <View key={m.userId} style={styles.memberRow}>
-                        <View style={styles.memberAvatar}>
-                          <Text style={styles.memberAvatarText}>
+                  <View style={styles.members}>
+                    {members.map((m) => (
+                      <View key={m.userId} style={styles.member}>
+                        <View style={styles.face}>
+                          <Text style={styles.faceText} maxFontSizeMultiplier={1.2}>
                             {(m.displayName ?? 'T').replace(/^@/, '')[0]?.toUpperCase()}
                           </Text>
                         </View>
                         <Text style={styles.memberName} numberOfLines={1}>{m.displayName}</Text>
-                        {m.isOwner && <View style={styles.ownerBadge}><Text style={styles.ownerBadgeText}>owner</Text></View>}
+                        {m.isOwner && <Text style={styles.owner}>owner</Text>}
                       </View>
                     ))}
-                    <Text style={styles.memberProgressNote}>
+                    <Text style={styles.memberNote}>
                       {memberProgress.arrivedCount}/{memberProgress.totalStops} checkpoints completed
                     </Text>
                   </View>
@@ -469,13 +566,13 @@ function ActiveRoute() {
                 {/* Join / Leave toggle for non-owner trip members */}
                 {!isOwner && currentUserId && (
                   <Pressable accessibilityRole="button" accessibilityLabel={isJoined ? 'Leave Route' : 'Join Route'} accessibilityState={{ busy: membershipLoading }}
-                    style={[styles.memberToggleBtn, isJoined && styles.memberToggleBtnLeave]}
+                    style={({ pressed }) => [styles.join, isJoined && styles.leave, pressed && styles.pressed]}
                     onPress={isJoined ? handleLeaveRoute : handleJoinRoute}
                     disabled={membershipLoading}
                   >
                     {membershipLoading
-                      ? <ActivityIndicator size="small" color={isJoined ? color.signal : color.deep} />
-                      : <Text style={[styles.memberToggleBtnText, isJoined && styles.memberToggleBtnTextLeave]}>
+                      ? <ActivityIndicator size="small" color={isJoined ? brand.paper : brand.ink} />
+                      : <Text style={[styles.pillText, isJoined && styles.onInk]}>
                           {isJoined ? 'Leave Route' : 'Join Route'}
                         </Text>
                     }
@@ -484,128 +581,36 @@ function ActiveRoute() {
               </View>
             );
           })()}
-
-          {/* Stop + leg cards */}
-          {stops.map((stop: RouteStop, idx: number) => {
-            const nextLeg  = legByFromStop.get(stop.id);
-            const isNext   = nextStop?.id === stop.id;
-            const isDone   = stop.checkpointStatus === 'arrived';
-            const isSkipped = stop.checkpointStatus === 'skipped';
-            const loc      = stop.structuredLocation;
-
-            return (
-              <View key={stop.id}>
-                <View style={[
-                  styles.stopCard,
-                  isNext && styles.stopCardNext,
-                  isDone && styles.stopCardDone,
-                ]}>
-                  <View style={styles.stopCardLeft}>
-                    <View style={[
-                      styles.stopBadge,
-                      isDone && styles.stopBadgeDone,
-                      isSkipped && styles.stopBadgeSkipped,
-                      isNext && styles.stopBadgeNext,
-                    ]}>
-                      {isDone ? (
-                        <CheckCircle size={14} color="#fff" />
-                      ) : (
-                        <Text style={styles.stopBadgeText}>{idx + 1}</Text>
-                      )}
-                    </View>
-                  </View>
-                  <View style={styles.stopCardBody}>
-                    <Text style={[styles.stopTitle, isDone && styles.stopTitleDone]}>{stop.title}</Text>
-                    {isSkipped ? <Text style={styles.skippedLabel}>Skipped</Text> : null}
-                    {heldBack === stop.id && !isDone && !isSkipped ? (
-                      <Text style={styles.skippedLabel} accessibilityRole="alert">
-                        Not marked by itself: your location sharing is paused or off, or could not be checked. Press Arrived to mark it.
-                      </Text>
-                    ) : null}
-                    {loc?.lat != null && loc?.lng != null ? (
-                      <Pressable accessibilityRole="link"
-                        onPress={() => Linking.openURL(`https://maps.google.com/?q=${loc.lat},${loc.lng}`)}
-                        style={styles.openMapsBtn}
-                      >
-                        <MapPin size={11} color={color.deep} />
-                        <Text style={styles.openMapsBtnText}>Open in Maps</Text>
-                      </Pressable>
-                    ) : null}
-                  </View>
-                  {!isDone && !isSkipped && routeStarted ? (
-                    <View style={styles.stopCardActions}>
-                      <Pressable accessibilityRole="button" style={styles.arrivedBtn} onPress={() => setStopStatus(stop.id, 'arrived')}>
-                        <Text style={styles.arrivedBtnText}>Arrived</Text>
-                      </Pressable>
-                      <Pressable accessibilityRole="button" style={styles.skipBtn} onPress={() => setStopStatus(stop.id, 'skipped')} hitSlop={{ top: 12, bottom: 12, left: 8, right: 15 }} accessibilityLabel="Skip stop">
-                        <SkipForward size={13} color={color.mute} />
-                      </Pressable>
-                    </View>
-                  ) : null}
-                </View>
-
-                {idx > 0 && fullPlan.quoteRequestsAvailable && plan.ownerUserId === currentUserId &&
-                  [stops[0], stop].every(s => s.sourceType === 'place' || s.sourceType === 'plan_item') && (
-                  <Pressable accessibilityRole="button" style={styles.skipBtn}
-                    onPress={async () => {
-                      try {
-                        await requestRoundTripFare(plan.id, stops[0].id, stop.id);
-                        Alert.alert('Quote request recorded', `Round trip from ${stops[0].title} to ${stop.title}.`);
-                      } catch (error) {
-                        Alert.alert('Quote unavailable', errorCopy(error, 'Please try again.'));
-                      }
-                    }}>
-                    <Text style={styles.legModeText}>Request round-trip fare from {stops[0].title}</Text>
-                  </Pressable>
-                )}
-                {nextLeg ? (
-                  <View style={styles.legRow}>
-                    <View style={styles.legLine} />
-                    <View style={styles.legInfo}>
-                      <Text style={styles.legModeText}>{MODE_LABEL[nextLeg.mode] ?? nextLeg.mode}</Text>
-                      <Text style={styles.legMetaText}>
-                        {formatDistance(nextLeg.distanceMeters)} · {formatDuration(nextLeg.durationSeconds)}
-                      </Text>
-                      {nextLeg.isApproximated ? (
-                        <Text style={styles.legApproxText}>approx.</Text>
-                      ) : null}
-                    </View>
-                  </View>
-                ) : null}
-              </View>
-            );
-          })}
         </ScrollView>
 
         {/* Action bar */}
         <View style={styles.actionBar} onLayout={onBarLayout}>
-          {!routeStarted ? (
-            <Pressable accessibilityRole="button" style={styles.startBtn} onPress={handleStartRoute}>
-              <Route size={16} color="#fff" />
-              <Text style={styles.startBtnText}>Start Route</Text>
-            </Pressable>
-          ) : (
-            <View style={styles.activeActions}>
-              <Pressable
-                style={[styles.safeReturnBtn, safeReturnChecking && { opacity: 0.7 }]}
-                accessibilityRole="button" accessibilityLabel="Safe Return"
-                accessibilityState={{busy:safeReturnChecking,disabled:safeReturnChecking}}
-                onPress={() => { setSafeReturnOpenedAt(Date.now()); openSafeReturn(); }}
-                disabled={safeReturnChecking}
-              >
-                {safeReturnChecking
-                  ? <ActivityIndicator size="small" color={color.deep} />
-                  : <Shield size={15} color={color.deep} />}
-                <Text style={styles.safeReturnBtnText}>
-                  {safeReturnChecking ? 'Checking…' : 'Safe Return'}
-                </Text>
-              </Pressable>
-              <Pressable accessibilityRole="button" style={styles.endBtn} onPress={handleEndSession}>
-                <StopCircle size={15} color={color.signal} />
-                <Text style={styles.endBtnText}>End</Text>
-              </Pressable>
-            </View>
-          )}
+          <View style={styles.actionIn}>
+            {!routeStarted ? (
+              <RoundButton title="Start Route" icon={Route} iconFirst onPress={handleStartRoute} style={styles.grow} />
+            ) : (
+              <>
+                <Pressable
+                  style={({ pressed }) => [styles.safeReturn, safeReturnChecking && { opacity: 0.7 }, pressed && styles.pressed]}
+                  accessibilityRole="button" accessibilityLabel="Safe Return"
+                  accessibilityState={{busy:safeReturnChecking,disabled:safeReturnChecking}}
+                  onPress={() => { setSafeReturnOpenedAt(Date.now()); openSafeReturn(); }}
+                  disabled={safeReturnChecking}
+                >
+                  {safeReturnChecking
+                    ? <ActivityIndicator size="small" color={brand.paper} />
+                    : <Shield size={21} strokeWidth={2.3} color={brand.paper} />}
+                  <Text style={styles.safeReturnText}>
+                    {safeReturnChecking ? 'Checking…' : 'Safe Return'}
+                  </Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" style={({ pressed }) => [styles.end, pressed && styles.pressed]} onPress={handleEndSession}>
+                  <StopCircle size={21} strokeWidth={2.3} color={brand.ink} />
+                  <Text style={styles.endText}>End</Text>
+                </Pressable>
+              </>
+            )}
+          </View>
         </View>
       </View>
 
@@ -619,7 +624,7 @@ function ActiveRoute() {
             ? new Date(safeReturnOpenedAt + estimatedReturnMinutes * 60_000).toISOString()
             : null
         }
-        suggestionReason={`Your route has ${totalCount} stops — estimated ~${estimatedReturnMinutes} min total.`}
+        suggestionReason={`Your route has ${totalCount} stops, estimated ~${estimatedReturnMinutes} min total.`}
       />
 
       <RouteFullMapModal
@@ -637,137 +642,74 @@ function ActiveRoute() {
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.paper },
-  centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 40 },
-  loadingText: { ...t.small, color: color.mute, marginTop: space.md },
-  errorText: { ...t.body, color: color.signal, textAlign: 'center' },
-  backBtn: { marginTop: space.lg },
-  backBtnText: { ...t.bodyStrong, color: color.deep },
-  content: {},
-  mapWrapper: { margin: space.md },
-  progressRow: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    paddingHorizontal: space.lg, marginBottom: space.sm,
-  },
-  progressBg: { flex: 1, height: 6, backgroundColor: color.haze, borderRadius: 3, overflow: 'hidden' },
-  progressFill: { height: 6, backgroundColor: color.deep },
-  progressLabel: { ...t.small, color: color.mute, fontSize: 12 },
-  approxBanner: {
-    marginHorizontal: space.lg, marginBottom: space.sm,
-    backgroundColor: '#FFF8E1', borderRadius: radius.sm, padding: space.sm,
-  },
-  approxText: { ...t.small, color: '#7B5E00', fontSize: 11 },
-  finalStopWarning: {
-    flexDirection: 'row', alignItems: 'flex-start', gap: space.xs,
-    marginHorizontal: space.lg, marginBottom: space.sm,
-    backgroundColor: '#FFEBEE', borderRadius: radius.sm, padding: space.sm,
-  },
-  finalStopWarningText: { ...t.small, color: '#C62828', fontSize: 11, flex: 1, lineHeight: 16 },
-  gpsWarning: {
-    marginHorizontal: space.lg, marginBottom: space.sm,
-    backgroundColor: '#FFF3E0', borderRadius: radius.sm, padding: space.sm,
-  },
-  gpsWarningText: { ...t.small, color: '#E65100', fontSize: 11 }, refreshFailed: { ...t.small, color: color.mute, marginHorizontal: space.lg, marginBottom: space.sm },
-  compassCard: {
-    marginHorizontal: space.lg, marginBottom: space.md,
-    backgroundColor: '#EAF2F4', borderRadius: radius.md, padding: space.md,
-  },
-  compassHeader: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  compassTitle: { ...t.bodyStrong, color: color.deep, fontSize: 13, flex: 1 },
-  compassBody: { ...t.small, color: color.ink, fontSize: 12, lineHeight: 18, marginTop: space.sm },
-  compassChips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.sm },
-  compassChip: {
-    borderRadius: radius.sm, borderWidth: 1, borderColor: color.deep,
-    paddingHorizontal: space.sm, paddingVertical: 4,
-  },
-  compassChipText: { ...t.small, color: color.deep, fontSize: 11 },
-  membersCard: {
-    marginHorizontal: space.lg, marginBottom: space.md,
-    backgroundColor: color.paperRaised, borderRadius: radius.md,
-    borderWidth: 1, borderColor: color.haze, padding: space.md,
-  },
-  membersHeader: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  membersTitle: { ...t.bodyStrong, color: color.ink, fontSize: 13, flex: 1 },
-  membersList: { marginTop: space.sm, gap: space.xs },
-  memberRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  memberAvatar: {
-    width: icon.s24, height: icon.s24, borderRadius: icon.s24 / 2,
-    backgroundColor: color.deep, alignItems: 'center', justifyContent: 'center',
-  },
-  memberAvatarText: { color: '#fff', fontSize: 11, fontWeight: '700' },
-  memberName: { ...t.small, color: color.ink, fontSize: 12, flex: 1 },
-  ownerBadge: { backgroundColor: '#EAF2F4', borderRadius: 4, paddingHorizontal: 5, paddingVertical: 2 },
-  ownerBadgeText: { ...t.small, color: color.deep, fontSize: 10, fontWeight: '600' },
-  memberProgressNote: { ...t.small, color: color.mute, fontSize: 11, marginTop: 4 },
-  memberToggleBtn: {
-    marginTop: space.md, paddingVertical: space.sm, borderRadius: radius.sm,
-    backgroundColor: '#EAF2F4', alignItems: 'center',
-  },
-  memberToggleBtnLeave: { backgroundColor: '#FEF2F2' },
-  memberToggleBtnText: { ...t.bodyStrong, color: color.deep, fontSize: 13 },
-  memberToggleBtnTextLeave: { color: color.signal },
-  stopCard: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    marginHorizontal: space.lg, marginBottom: 2,
-    backgroundColor: color.paperRaised, borderRadius: radius.md,
-    borderWidth: 1, borderColor: color.haze, padding: space.md,
-  },
-  stopCardNext: { borderColor: color.deep, backgroundColor: '#EAF2F4' },
-  stopCardDone: { opacity: 0.6 },
-  stopCardLeft: {},
-  stopBadge: {
-    width: avatar.s28, height: avatar.s28, borderRadius: avatar.s28 / 2,
-    backgroundColor: '#E76F51', alignItems: 'center', justifyContent: 'center',
-  },
-  stopBadgeDone:    { backgroundColor: '#999' },
-  stopBadgeSkipped: { backgroundColor: '#ccc' },
-  stopBadgeNext:    { backgroundColor: color.deep },
-  stopBadgeText: { ...t.small, color: '#fff', fontSize: 12, fontWeight: '700' },
-  stopCardBody: { flex: 1 },
-  stopTitle: { ...t.body, color: color.ink, fontSize: 14 },
-  stopTitleDone: { textDecorationLine: 'line-through', color: color.mute },
-  skippedLabel: { ...t.small, color: color.mute, fontSize: 11 },
-  openMapsBtn: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 2 },
-  openMapsBtnText: { ...t.small, color: color.deep, fontSize: 11 },
-  stopCardActions: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  arrivedBtn: {
-    backgroundColor: color.deep, borderRadius: radius.sm,
-    paddingHorizontal: space.sm, paddingVertical: 5,
-  },
-  arrivedBtnText: { ...t.small, color: '#fff', fontSize: 12, fontWeight: '600' },
-  skipBtn: { padding: 4 },
-  legRow: {
-    flexDirection: 'row', alignItems: 'center',
-    marginLeft: space.lg + 14, marginRight: space.lg, marginVertical: 2,
-  },
-  legLine: { width: 2, height: 24, backgroundColor: color.haze, marginHorizontal: 12 },
-  legInfo: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
-  legModeText: { ...t.small, color: color.ink, fontSize: 12, fontWeight: '500' },
-  legMetaText: { ...t.small, color: color.mute, fontSize: 12 },
-  legApproxText: { ...t.small, color: color.mute, fontSize: 10, fontStyle: 'italic' },
-  actionBar: {
-    position: 'absolute', bottom: 0, left: 0, right: 0,
-    backgroundColor: color.paperRaised, borderTopWidth: 1, borderTopColor: color.haze,
-    padding: space.lg, paddingBottom: 32,
-  },
-  startBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: space.sm, backgroundColor: color.deep, borderRadius: radius.md, padding: space.lg,
-  },
-  startBtnText: { ...t.bodyStrong, color: '#fff', fontSize: 15 },
-  activeActions: { flexDirection: 'row', gap: space.sm },
-  safeReturnBtn: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: space.sm, borderRadius: radius.md, borderWidth: 1, borderColor: color.deep,
-    backgroundColor: '#EAF2F4', padding: space.md,
-  },
-  safeReturnBtnText: { ...t.bodyStrong, color: color.deep, fontSize: 14 },
-  endBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: space.sm, borderRadius: radius.md, borderWidth: 1, borderColor: color.signal,
-    backgroundColor: '#FFF0EE', padding: space.md, paddingHorizontal: space.lg,
-  },
-  endBtnText: { ...t.bodyStrong, color: color.signal, fontSize: 14 },
+  root: { flex: 1, backgroundColor: brand.paper },
+  page: { width: '100%', maxWidth: 720, alignSelf: 'center' },
+  pressed: { opacity: 0.88, transform: [{ scale: 0.975 }] },
+  strong: { fontWeight: '800', color: brand.ink },
+  onInk: { color: brand.paper },
+
+  front: { marginHorizontal: 12, marginTop: 4, paddingHorizontal: 22, paddingTop: 34, paddingBottom: 74, justifyContent: 'flex-end', borderRadius: corner.card + 4, backgroundColor: brand.ink },
+  frontFact: { fontSize: 19, lineHeight: 26, fontWeight: '700', letterSpacing: -0.4, color: brand.paper, marginTop: 14 },
+  steps: { flexDirection: 'row', gap: 5, marginTop: 24 },
+  step: { flex: 1, height: 8, borderRadius: 4, backgroundColor: '#55555E' },
+  stepDone: { backgroundColor: brand.orange },
+  stepSkipped: { backgroundColor: brand.inkLine },
+  frontCount: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.2, color: brand.onInk, marginTop: 10 },
+  waitingBar: { height: 44, borderRadius: 14, backgroundColor: brand.inkLine, marginBottom: 12 },
+  mapWrapper: { marginHorizontal: 24, marginTop: -48 },
+
+  refreshFailed: { fontSize: 15, lineHeight: 21, color: brand.secondary, marginHorizontal: 20, marginTop: 16 },
+  warning: { flexDirection: 'row', gap: 14, marginHorizontal: 12, marginTop: 12, padding: 20, borderRadius: corner.card, backgroundColor: brand.tint },
+  warningText: { flex: 1, fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.ink },
+  heading: { ...displayText(40), color: brand.ink, marginHorizontal: 20, marginTop: 44, marginBottom: 20 },
+
+  stops: { marginHorizontal: 20 },
+  stop: { flexDirection: 'row', gap: 16 },
+  rail: { width: avatar.s44, alignItems: 'center' },
+  line: { flex: 1, width: 4, borderRadius: 2, marginVertical: 6, backgroundColor: brand.line },
+  lineDone: { backgroundColor: brand.ink },
+  stopBody: { flex: 1, paddingTop: 9, paddingBottom: 30 },
+  stopLast: { paddingBottom: 8 },
+  nextLabel: { fontSize: 15, lineHeight: 19, fontWeight: '800', letterSpacing: -0.25, color: brand.strong, marginBottom: 2 },
+  stopTitle: { fontSize: 20, lineHeight: 25, fontWeight: '800', letterSpacing: -0.6, color: brand.ink },
+  stopTitleNext: { ...displayText(30), color: brand.ink },
+  stopTitleDone: { fontWeight: '700', color: brand.secondary },
+  quiet: { fontSize: 15, lineHeight: 20, letterSpacing: -0.15, color: brand.secondary, marginTop: 2 },
+  held: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.ink, marginTop: 8 },
+  stopActions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14 },
+  arrived: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 48, borderRadius: 24, paddingHorizontal: 20, backgroundColor: brand.soft },
+  arrivedNext: { minHeight: 56, borderRadius: 28, paddingHorizontal: 28, backgroundColor: brand.orange },
+  pillText: { ...voice.button, color: brand.ink },
+  skip: { width: avatar.s48, height: avatar.s48, borderRadius: avatar.s48 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.soft },
+  maps: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', minHeight: 44 },
+  mapsText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink, textDecorationLine: 'underline', flexShrink: 1 },
+  leg: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 14 },
+  legText: { flex: 1, fontSize: 15.5, lineHeight: 21, letterSpacing: -0.2, color: brand.secondary },
+  approx: { fontSize: 14.5, lineHeight: 20, letterSpacing: -0.1, color: brand.secondary, marginHorizontal: 20, marginTop: 18 },
+
+  panel: { marginHorizontal: 12, marginTop: 34, padding: 20, borderRadius: corner.card, backgroundColor: brand.soft },
+  panelHead: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 },
+  panelTitle: { ...voice.section, flex: 1, color: brand.ink },
+  panelText: { fontSize: 17, lineHeight: 25, letterSpacing: -0.2, color: brand.ink, marginTop: 8 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 },
+  crew: { marginHorizontal: 12, marginTop: 12, padding: 20, borderRadius: corner.card, backgroundColor: brand.ink },
+  members: { marginTop: 8 },
+  member: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 60 },
+  face: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.accent },
+  faceText: { fontSize: 19, lineHeight: 24, fontWeight: '800', color: brand.ink },
+  memberName: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.paper },
+  owner: { fontSize: 15, lineHeight: 20, color: brand.onInk },
+  memberNote: { fontSize: 15, lineHeight: 21, color: brand.onInk, marginTop: 6 },
+  join: { minHeight: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 22, marginTop: 14, backgroundColor: brand.orange },
+  leave: { backgroundColor: brand.inkLine },
+
+  actionBar: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: brand.paper, borderTopLeftRadius: corner.card, borderTopRightRadius: corner.card, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 32, boxShadow: '0px -6px 24px rgba(20,20,22,0.08)' },
+  actionIn: { flexDirection: 'row', gap: 10, width: '100%', maxWidth: 688, alignSelf: 'center' },
+  grow: { flex: 1 },
+  safeReturn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: 58, borderRadius: 29, paddingHorizontal: 18, backgroundColor: brand.ink },
+  safeReturnText: { ...voice.button, fontWeight: '800', color: brand.paper, flexShrink: 1 },
+  end: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 58, borderRadius: 29, paddingHorizontal: 24, backgroundColor: brand.soft },
+  endText: { ...voice.button, fontWeight: '800', color: brand.ink },
 });
 
 /** Another account starts afresh: nothing the previous person had open or started carries over. */

@@ -33,16 +33,17 @@ it('lists what is going on by date, the past latest first, and opens each', asyn
   answer([booking('late', { bookingDate: '2099-03-05' }), booking('soon', { status: 'requested' }), booking('old', { status: 'completed', bookingDate: '2020-01-01' }), booking('older', { status: 'declined', bookingDate: '2019-01-01' })], []);
   await render(<MyBookings />);
   await screen.findByText('Current');
-  expect(screen.getAllByText(/ · 10:00.AM$/).map((x) => x.props.children)).toEqual([`Sun, Mar 1 · ${showClock('10:00', 'numeric')}`, `Thu, Mar 5 · ${showClock('10:00', 'numeric')}`, `Wed, Jan 1 · ${showClock('10:00', 'numeric')}`, `Tue, Jan 1 · ${showClock('10:00', 'numeric')}`]);
-  expect(screen.getAllByText('Food · Lisbon · 2h · 1 person')).toHaveLength(4);
-  await fireEvent.press(screen.getByText(`Sun, Mar 1 · ${showClock('10:00', 'numeric')}`));
+  // The day stands in a block of its own, so the whole of a row is what its button is called.
+  expect(screen.getAllByRole('button', { name: / · 10:00.AM, / }).map((x) => x.props.accessibilityLabel.split(', Food')[0])).toEqual([`Sun, Mar 1 · ${showClock('10:00', 'numeric')}`, `Thu, Mar 5 · ${showClock('10:00', 'numeric')}`, `Wed, Jan 1 · ${showClock('10:00', 'numeric')}`, `Tue, Jan 1 · ${showClock('10:00', 'numeric')}`]);
+  expect(screen.getAllByRole('button', { name: /, Food · Lisbon · 2h · 1 person, / })).toHaveLength(4);
+  await fireEvent.press(screen.getByRole('button', { name: new RegExp(`^Sun, Mar 1 · ${showClock('10:00', 'numeric')},`) }));
   expect(mockPush).toHaveBeenCalledWith({ pathname: '/(rent-a-buddy)/booking/[id]', params: { id: 'soon' } });
 });
 
 it('leads from an open request to its offers, and leaves out one that ended', async () => {
   answer([], [request('r1'), request('r2', { status: 'cancelled', city: 'Faro' }), request('r3', { expiresAt: '2020-01-01T00:00:00Z', city: 'Braga' })]);
   await render(<MyBookings />);
-  await fireEvent.press(await screen.findByText('Culture · Porto · 2 people'));
+  await fireEvent.press(await screen.findByRole('button', { name: /Culture · Porto · 2 people/ }));
   expect(mockPush).toHaveBeenCalledWith({ pathname: '/(rent-a-buddy)/offers', params: { requestId: 'r1' } });
   expect(screen.queryByText(/Faro|Braga/)).toBeNull();
 });
@@ -58,12 +59,12 @@ it('says that there is nothing yet, and shows the way to a Buddy', async () => {
 it('does not say "nothing yet" when the lists could not be read, and asks again', async () => {
   answer(failure, []);
   await render(<MyBookings />);
-  await screen.findByText("Couldn't load your bookings");
+  await screen.findByText(/^Couldn't load your bookings/);
   expect(screen.queryByText('No bookings yet')).toBeNull();
   answer([booking('one')], failure);
-  await fireEvent.press(screen.getByText(/try again|retry/i));
+  await fireEvent.press(screen.getByRole('button', { name: /try again|retry/i }));
   await screen.findByText('Your open requests could not be loaded.');
-  expect(screen.getByText(`Sun, Mar 1 · ${showClock('10:00', 'numeric')}`)).toBeTruthy();
+  expect(screen.getByRole('button', { name: new RegExp(`^Sun, Mar 1 · ${showClock('10:00', 'numeric')},`) })).toBeTruthy();
   answer([booking('one')], [request('r1')]);
   await fireEvent.press(screen.getByText('Try again'));
   await waitFor(() => expect(screen.getByText('Open requests')).toBeTruthy());

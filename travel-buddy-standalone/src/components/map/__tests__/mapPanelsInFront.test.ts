@@ -79,8 +79,8 @@ test('the layout knows the real heights of the card and of the zoom buttons', ()
   assert.match(card, /^const DETENT_FULL_H += Math\.round\(SCREEN_HEIGHT \* 0\.72\);/m);
   const buttons = load('src/components/map/MapFloatingControls.tsx');
   const parts = tagsOf(buttons, buttons.tree).filter(n => lastName(n) === 'Pressable').map(n => attribute(n, 'style')!.getText());
-  assert.equal(parts.length, 3); // two joined ones and a single one below them
-  assert.ok(ZOOM_BUTTONS_HEIGHT >= 3 * 44 + 8 + 3, `${ZOOM_BUTTONS_HEIGHT}`);
+  assert.equal(parts.length, 3); // three round ones, with a gap of 8 between them
+  assert.ok(ZOOM_BUTTONS_HEIGHT >= 3 * 44 + 2 * 8, `${ZOOM_BUTTONS_HEIGHT}`);
 });
 
 test('while somebody asks Compass the zoom buttons are gone, and the bar keeps its place in the page', () => {

@@ -18,8 +18,7 @@ import {
   CANONICAL_TAB_ORDER, TAB_LABELS, isCanonicalTabOrder, resolveTabOrder,
   type PassportTabKey,
 } from './passportTabs.ts';
-import { PP, PP_LABEL } from '../../theme/passportTokens.ts';
-import { space, radius, type as t } from '../../theme/tokens.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
 import { PassportReorderRowIndex } from './PassportReorderRowIndex.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 const ROW_HEIGHT = 56;
@@ -138,15 +137,14 @@ export function PassportTabReorderSheet({ visible, initialOrder, onClose, onSave
           contentContainerStyle={rs.previewContent}
         >
           {order.map((key, i) => (
-            <View key={key} style={rs.previewTab}>
-              <Text style={rs.previewTabText}>{TAB_LABELS[key].toUpperCase()}</Text>
-              {i === 0 && <View style={rs.previewIndicator} />}
+            <View key={key} style={[rs.previewTab, i === 0 && rs.previewTabActive]}>
+              <Text style={[rs.previewTabText, i === 0 && rs.previewTabTextActive]}>{TAB_LABELS[key]}</Text>
             </View>
           ))}
         </ScrollView>
 
         {/* ── Drag rows ── */}
-        <View style={{ height: ROW_HEIGHT * order.length, marginTop: space.md }}>
+        <View style={{ height: ROW_HEIGHT * order.length, marginTop: 14 }}>
           {order.map((key, index) => {
             const isDragging = dragKey === key;
             return (
@@ -158,8 +156,8 @@ export function PassportTabReorderSheet({ visible, initialOrder, onClose, onSave
                   isDragging && {
                     transform: [{ translateY: dragY }],
                     zIndex: 10, elevation: 6,
-                    shadowColor: PP.ink, shadowOpacity: 0.18, shadowRadius: 10,
-                    backgroundColor: PP.paper,
+                    shadowColor: brand.ink, shadowOpacity: 0.18, shadowRadius: 10,
+                    backgroundColor: brand.tint,
                   },
                 ]}
               >
@@ -174,7 +172,7 @@ export function PassportTabReorderSheet({ visible, initialOrder, onClose, onSave
                   hitSlop={{ top: 8, right: 0, bottom: 8, left: 20 }}
                   accessibilityLabel={`Move ${TAB_LABELS[key]} left`}
                 >
-                  <ChevronLeft size={16} color={index === 0 ? PP.borderLight : PP.inkMuted} />
+                  <ChevronLeft size={16} strokeWidth={2.4} color={index === 0 ? brand.line : brand.ink} />
                 </Pressable>
                 <Pressable accessibilityRole="button"
                   style={rs.arrowBtn}
@@ -183,7 +181,7 @@ export function PassportTabReorderSheet({ visible, initialOrder, onClose, onSave
                   hitSlop={{ top: 8, right: 8, bottom: 8, left: 6 }}
                   accessibilityLabel={`Move ${TAB_LABELS[key]} right`}
                 >
-                  <ChevronRight size={16} color={index === order.length - 1 ? PP.borderLight : PP.inkMuted} />
+                  <ChevronRight size={16} strokeWidth={2.4} color={index === order.length - 1 ? brand.line : brand.ink} />
                 </Pressable>
 
                 {/* Drag grip */}
@@ -192,7 +190,7 @@ export function PassportTabReorderSheet({ visible, initialOrder, onClose, onSave
                   style={rs.grip}
                   accessibilityLabel={`Drag to reorder ${TAB_LABELS[key]}`}
                 >
-                  <GripVertical size={20} color={PP.inkMuted} />
+                  <GripVertical size={20} color={brand.secondary} />
                 </View>
               </Animated.View>
             );
@@ -201,7 +199,7 @@ export function PassportTabReorderSheet({ visible, initialOrder, onClose, onSave
 
         <View style={rs.footer}>
           <Pressable accessibilityRole="button" style={rs.resetBtn} onPress={handleReset} disabled={saving}>
-            <RotateCcw size={14} color={PP.inkMuted} />
+            <RotateCcw size={17} strokeWidth={2.2} color={brand.ink} />
             <Text style={rs.resetText}>Reset</Text>
           </Pressable>
           <Pressable
@@ -212,7 +210,7 @@ export function PassportTabReorderSheet({ visible, initialOrder, onClose, onSave
             accessibilityLabel="Save tab order" accessibilityState={{ busy: saving }}
           >
             {saving
-              ? <ActivityIndicator size="small" color={PP.paper} />
+              ? <ActivityIndicator size="small" color={brand.ink} />
               : <Text style={rs.saveText}>Save order</Text>}
           </Pressable>
         </View>
@@ -222,72 +220,49 @@ export function PassportTabReorderSheet({ visible, initialOrder, onClose, onSave
 }
 
 const rs = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.32)' },
+  overlay: { flex: 1, backgroundColor: 'rgba(20,20,22,0.55)' },
   sheet: {
-    backgroundColor: PP.paper,
-    borderTopLeftRadius: 28, borderTopRightRadius: 28,
-    paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 36,
+    backgroundColor: brand.paper,
+    borderTopLeftRadius: corner.card, borderTopRightRadius: corner.card,
+    paddingHorizontal: 16, paddingTop: 10, paddingBottom: 36,
   },
-  handle: {
-    width: 40, height: 4, borderRadius: 2,
-    backgroundColor: PP.borderLight, alignSelf: 'center', marginBottom: space.md,
-  },
-  title: { ...t.bodyStrong, color: PP.ink, fontSize: 17, fontWeight: '700', textAlign: 'center' },
-  subtitle: {
-    ...t.small, color: PP.inkMuted, textAlign: 'center',
-    marginTop: 4, lineHeight: 17, paddingHorizontal: space.md,
-  },
+  handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: brand.line, alignSelf: 'center', marginBottom: 18 },
+  title: { ...voice.section, color: brand.ink, marginHorizontal: 6 },
+  subtitle: { fontSize: 15, lineHeight: 21, letterSpacing: -0.2, color: brand.secondary, marginTop: 4, marginHorizontal: 6 },
 
   // Live preview
-  preview: {
-    borderBottomWidth: 1,
-    borderBottomColor: PP.borderLight,
-    marginTop: space.lg,
-    marginHorizontal: -space.lg,
-  },
-  previewContent: {
-    flexDirection: 'row',
-    paddingHorizontal: space.lg,
-  },
-  previewTab: {
-    paddingHorizontal: 10, alignItems: 'center', paddingVertical: 8, position: 'relative',
-  },
-  previewTabText: {
-    ...PP_LABEL, fontSize: 9, color: PP.inkMuted, letterSpacing: 1,
-  },
-  previewIndicator: {
-    position: 'absolute', bottom: -1, left: '15%', right: '15%',
-    height: 2, borderRadius: 1, backgroundColor: PP.ink,
-  },
+  preview: { marginTop: 18, marginHorizontal: -16 },
+  previewContent: { flexDirection: 'row', paddingHorizontal: 16, gap: 6 },
+  previewTab: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 15, borderRadius: 20, backgroundColor: brand.soft },
+  previewTabActive: { backgroundColor: brand.ink },
+  previewTabText: { ...voice.button, fontSize: 15, color: brand.ink },
+  previewTabTextActive: { color: brand.paper },
 
   // Drag rows
   row: {
     position: 'absolute', left: 0, right: 0, height: ROW_HEIGHT,
     flexDirection: 'row', alignItems: 'center', gap: 6,
-    paddingHorizontal: space.md,
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: PP.borderLight,
-    backgroundColor: PP.paper,
+    paddingHorizontal: 6,
+    borderBottomWidth: 1, borderBottomColor: brand.line,
+    backgroundColor: brand.paper,
   },
 
-  rowLabel: { ...t.bodyStrong, color: PP.ink, fontSize: 15, flex: 1 },
+  rowLabel: { ...voice.button, fontSize: 17, lineHeight: 21, color: brand.ink, flex: 1, marginLeft: 4 },
   arrowBtn: {
     paddingVertical: 10, paddingHorizontal: 4,
   },
   grip: { paddingVertical: 14, paddingLeft: 8, paddingRight: 0 },
 
   // Footer
-  footer: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.lg,
-  },
+  footer: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 20 },
   resetBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    paddingHorizontal: space.md, paddingVertical: 12,
-    borderRadius: radius.pill, borderWidth: 1, borderColor: PP.borderLight,
+    flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 54, paddingHorizontal: 20, paddingVertical: 14,
+    borderRadius: 27, backgroundColor: brand.soft,
   },
-  resetText: { ...t.small, color: PP.inkMuted, fontWeight: '600' },
+  resetText: { ...voice.button, color: brand.ink },
   saveBtn: {
-    flex: 1, backgroundColor: PP.ink, borderRadius: radius.pill,
-    paddingVertical: 13, alignItems: 'center',
+    flex: 1, minHeight: 54, backgroundColor: brand.orange, borderRadius: 27,
+    paddingHorizontal: 16, paddingVertical: 14, alignItems: 'center', justifyContent: 'center',
   },
-  saveText: { ...t.bodyStrong, color: PP.paper, fontWeight: '700' },
+  saveText: { ...voice.button, fontSize: 17, lineHeight: 21, color: brand.ink },
 });

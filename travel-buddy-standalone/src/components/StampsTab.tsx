@@ -1,5 +1,5 @@
 /**
- * StampsTab — refactored to compose StampCategoryFilter, StampGrid,
+ * StampsTab — composes the passport's pills, stamp grid and showcase,
  * and StampDetailModal. Fetches live stamp data from the API and
  * falls back to legacy PassportStamp[] prop when the fetch hasn't
  * returned yet (first paint).
@@ -7,7 +7,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { useRouter } from 'expo-router';
-import { ChevronRight } from 'lucide-react-native';
+import { ArrowRight, MapPin } from 'lucide-react-native';
 import type { PassportStamp } from '../types/models.ts';
 import {
   getMyPassportStamps, getUserStampsByUsername, getPassportStats,
@@ -16,17 +16,20 @@ import {
 import { getMyProgress } from '../services/stamps.ts';
 import type { StampProgress } from '../services/stamps.ts';
 import { useBlockedIds } from '../context/BlockedIdsContext.tsx';
-import { StampCategoryFilter } from './stamps/StampCategoryFilter.tsx';
 import type { StampCategory } from './stamps/StampCategoryFilter.tsx';
-import { StampGrid } from './stamps/StampGrid.tsx';
+import { PassportStampGrid } from './passport/PassportStampGrid.tsx';
+import { PassportStampShowcase, PassportStampShowcaseInvite } from './passport/PassportStampShowcase.tsx';
+import { PassportPills } from './passport/PassportPills.tsx';
 import { toLegacy } from './stamps/StampCard.tsx';
-import { UniversalStampArtwork } from './stamps/UniversalStampArtwork.tsx';
+import { PassportStampFace } from './passport/PassportStampFace.tsx';
+import { normalizeRarity, RARITY_LABEL } from '../lib/stampRarity.ts';
 import { StampDetailModal } from './stamps/StampDetailModal.tsx';
-import { StampShowcaseRow, StampShowcaseEmptyCard } from './stamps/StampShowcaseRow.tsx';
 import { StampShowcaseCurationSheet } from './stamps/StampShowcaseCurationSheet.tsx';
 import { getMyShowcase } from '../services/stampShowcase.ts';
 import type { ShowcaseStamp } from '../services/stampShowcase.ts';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { brand, corner, displayText, TILT_DEG, voice } from '../theme/brand.ts';
+import { PassportSecurityPattern } from './passport/PassportSecurityPattern.tsx';
+import { TicketTear } from './ui/Ticket.tsx';
 import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx'; import { errorCopy } from '../lib/errorCopy.ts';
 
 /** Client-side category filter — maps filter pills to actual DB category values.
@@ -37,6 +40,18 @@ import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx'; import { e
  * Filter pill values: 'location', 'trips', 'events', 'social', 'safety',
  * 'rent_buddy'. Note the plural/singular mismatch and 'social' vs 'community'.
  */
+/** The kinds a collection can be narrowed to. The first shows them all. */
+const CATEGORIES: readonly { key: StampCategory; label: string }[] = [
+  { key: '', label: 'All' },
+  { key: 'location', label: 'Location' },
+  { key: 'trips', label: 'Trips' },
+  { key: 'events', label: 'Events' },
+  { key: 'social', label: 'Social' },
+  { key: 'safety', label: 'Safety' },
+  { key: 'rent_buddy', label: 'Rent a Buddy' },
+  { key: 'special', label: 'Special' },
+];
+
 function matchesCategory(stamp: PassportStampNew, cat: StampCategory): boolean {
   if (!cat) return true;
   const definitionCat = stamp.definition?.category ?? '';
@@ -200,7 +215,7 @@ function StampCollection({
       serverTotalRef.current = total;
       setServerTotal(total);
     } else {
-      setError(errorCopy(res.message, 'Your stamps could not be loaded. Please try again.'));
+      setError(errorCopy(res.message, viewingUsername ? 'These stamps could not be loaded. Please try again.' : 'Your stamps could not be loaded. Please try again.'));
     }
   }, [viewingUsername, external]);
 
@@ -336,37 +351,61 @@ function StampCollection({
       : 'Start traveling, joining events, and posting postcards to earn stamps.';
 
   return (
-    <View style={styles.wrap}>
-      {/* Header: stamp count + next-stamp progress (owner only) */}
+    <View>
+      {/* The count on ink, and below the tear the stamp that is nearest */}
       <View style={styles.header}>
         {isOwner && !viewingUsername && !effLoading && (
-          <View style={styles.progressCard}>
-            <View style={styles.earnedRow}>
-              <Text style={styles.progressLabel}>Stamps Earned</Text>
-              <Text testID="stamps-earned-total" style={styles.earnedValue}>{earned?.toLocaleString() ?? '—'}</Text>
+          <View style={styles.earned}>
+            <PassportSecurityPattern color="#3C3C43" size={330} />
+            <View style={styles.earnedInside}>
+              <Text testID="stamps-earned-total" style={[styles.earnedValue, earned === null && styles.earnedUnknown]} maxFontSizeMultiplier={1.3}>
+                {earned?.toLocaleString() ?? (stats === undefined ? '…' : 'Not known')}
+              </Text>
+              <Text style={styles.earnedLabel}>Stamps Earned</Text>
+              <Text style={styles.earnedSub}>
+                {stats === undefined ? 'Loading your lifetime total…' : breakdown
+                  ? `${breakdown.passport.toLocaleString()} in your Passport · ${breakdown.posts.toLocaleString()} received on posts`
+                  : earned === null ? 'Your lifetime total is unavailable.' : 'Includes Passport awards and stamps received on posts.'}
+              </Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Explore stamp collections"
+                style={({ pressed }) => [styles.collectionsLink, pressed && styles.pressed]} onPress={() => router.push('/stamp-collections' as never)}>
+                <Text style={styles.collectionsText}>Explore collections</Text>
+                <ArrowRight size={19} strokeWidth={2.4} color={brand.ink} />
+              </Pressable>
             </View>
-            <Text style={styles.progressSub}>
-              {stats === undefined ? 'Loading your lifetime total…' : breakdown
-                ? `${breakdown.passport.toLocaleString()} in your Passport · ${breakdown.posts.toLocaleString()} received on posts`
-                : earned === null ? 'Your lifetime total is unavailable.' : 'Includes Passport awards and stamps received on posts.'}
-            </Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Explore stamp collections"
-              style={styles.collectionsLink} onPress={() => router.push('/stamp-collections' as never)}>
-              <Text style={styles.progressLabel}>Explore collections</Text>
-              <ChevronRight size={16} color={color.ink} />
-            </Pressable>
+            {milestones.length > 0 ? (
+              <>
+                <TicketTear ground={brand.paper} line="#5A5A62" />
+                <View style={styles.milestones}>
+                  <Text style={styles.milestonesHeading} accessibilityRole="header">Milestones</Text>
+                  {milestones
+                    .slice()
+                    .sort((a, b) => a.level - b.level)
+                    .map((m) => {
+                      const label = m.level >= 10000 ? '10K stamps' : m.level >= 1000 ? '1K stamps' : `${m.level} stamps`;
+                      const date = new Date(m.celebratedAt).toLocaleDateString(undefined, {
+                        month: 'short', day: 'numeric', year: 'numeric',
+                      });
+                      return (
+                        <View key={m.level} style={styles.milestoneRow}>
+                          <Text style={styles.milestoneLabel}>{label}</Text>
+                          <Text style={styles.milestoneDate}>{date}</Text>
+                        </View>
+                      );
+                    })}
+                </View>
+              </>
+            ) : null}
           </View>
         )}
         {effLoading && effStamps.length === 0 ? (
-          <ActivityIndicator size="small" color={color.signal} />
+          <ActivityIndicator size="small" color={brand.ink} />
         ) : null}
 
         {isOwner && progress?.nextStamp && (
-          <View style={styles.progressCard}>
-            <View style={styles.progressHeader}>
-              <Text style={styles.progressLabel}>Next up · {progress.nextStamp.name}</Text>
-              <Text style={styles.progressPct}>{Math.round(progress.nextStamp.progressPct)}%</Text>
-            </View>
+          <View style={styles.next}>
+            <Text style={styles.nextTitle}>Next up: {progress.nextStamp.name}</Text>
+            {progress.nextStamp.description ? <Text style={styles.nextSub}>{progress.nextStamp.description}</Text> : null}
             <View style={styles.progressTrack} accessible accessibilityRole="progressbar"
               accessibilityLabel={progress.nextStamp.name}
               accessibilityValue={{ min: 0, max: progress.nextStamp.target, now: progress.nextStamp.count }}>
@@ -377,70 +416,48 @@ function StampCollection({
                 ]}
               />
             </View>
-            <Text style={styles.progressSub}>
-              {progress.nextStamp.count} of {progress.nextStamp.target} · {progress.nextStamp.target - progress.nextStamp.count} to go
-            </Text>
-            {progress.nextStamp.description ? (
-              <Text style={styles.progressSub}>
-                {progress.nextStamp.description}
+            <View style={styles.progressWords}>
+              <Text style={styles.nextCount}>
+                {progress.nextStamp.count} of {progress.nextStamp.target} · {progress.nextStamp.target - progress.nextStamp.count} to go
               </Text>
-            ) : null}
-          </View>
-        )}
-
-        {isOwner && !viewingUsername && milestones.length > 0 && (
-          <View style={styles.milestonesCard}>
-            <Text style={styles.milestonesHeading}>MILESTONES</Text>
-            {milestones
-              .slice()
-              .sort((a, b) => a.level - b.level)
-              .map((m) => {
-                const label = m.level >= 10000 ? '10K stamps' : m.level >= 1000 ? '1K stamps' : `${m.level} stamps`;
-                const date = new Date(m.celebratedAt).toLocaleDateString(undefined, {
-                  month: 'short', day: 'numeric', year: 'numeric',
-                });
-                return (
-                  <View key={m.level} style={styles.milestoneRow}>
-                    <Text style={styles.milestoneLabel}>{label}</Text>
-                    <Text style={styles.milestoneDate}>{date}</Text>
-                  </View>
-                );
-              })}
+              <Text style={styles.nextCount}>{Math.round(progress.nextStamp.progressPct)}%</Text>
+            </View>
           </View>
         )}
       </View>
 
       {(!effLoading || effStamps.length > 0) && !effError && (
-        <View style={styles.earnedRow}>
-          <Text style={styles.progressLabel}>{viewingUsername ? 'Visible Passport stamps' : 'Passport collection'}</Text>
+        <View style={styles.collectionHead}>
+          <Text style={styles.collectionTitle} accessibilityRole="header">{viewingUsername ? 'Visible Passport stamps' : 'Passport collection'}</Text>
           <Text style={styles.count}>{totalCount} {totalCount === 1 ? 'stamp' : 'stamps'}</Text>
         </View>
       )}
       {!viewingUsername && effStamps.some(s => s.isRevoked) && (
-        <Text style={styles.progressSub}>Revoked stamps stay in your collection and are excluded from Stamps Earned.</Text>
+        <Text style={styles.revokedNote}>Revoked stamps stay in your collection and are excluded from Stamps Earned.</Text>
       )}
 
       {/* Category filter strip (shown for both views so public profiles can browse) */}
-      <StampCategoryFilter selected={category} onCategoryChange={setCategory} />
+      <View style={styles.filter}><PassportPills options={CATEGORIES} selected={category} onSelect={setCategory} /></View>
 
       {/* Showcase: curated stamps — only shown to the owner when:
           (a) stamp_showcase_enabled client flag is on, AND
           (b) server returned data (showcase !== null). */}
       {isFlagEnabled('stamp_showcase_enabled') && isOwner && !viewingUsername && showcase !== null && (
         showcase.length > 0 ? (
-          <StampShowcaseRow
+          <PassportStampShowcase
             items={showcase}
             onPress={(item) => setSelectedId(item.userStampId)}
             onEdit={() => setShowCuration(true)}
           />
         ) : (
-          <StampShowcaseEmptyCard onEdit={() => setShowCuration(true)} />
+          <PassportStampShowcaseInvite onEdit={() => setShowCuration(true)} />
         )
       )}
 
       {/* Featured: most recent stamp (1x on top of the grid) */}
       {featured ? (() => {
         const legacy = toLegacy(featured);
+        const rarity = normalizeRarity(featured.definition?.rarity);
         const location = [featured.city, featured.country].filter(Boolean).join(', ');
         // place_contributor stamps tap through to the Living Destination Page;
         // all other stamps open the detail modal.  The place ID lives on the
@@ -454,7 +471,7 @@ function StampCollection({
           : undefined;
         return (
           <Pressable
-            style={styles.featured}
+            style={({ pressed }) => [styles.featured, pressed && styles.pressed]}
             onPress={() => {
               if (isPlaceContributor && placeContributorId) {
                 router.push(`/place/${placeContributorId}` as any);
@@ -463,36 +480,40 @@ function StampCollection({
               }
             }}
             accessibilityRole="button"
-            accessibilityLabel={`Most recent stamp: ${legacy.label}`} accessibilityValue={{ text: [placeContributorName ?? location, new Date(featured.earnedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })].filter(Boolean).join(', ') }}
+            accessibilityLabel={`Most recent stamp: ${legacy.label}`} accessibilityValue={{ text: [placeContributorName ?? location, new Date(featured.earnedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }), rarity !== 'common' && RARITY_LABEL[rarity]].filter(Boolean).join(', ') }}
           >
-            <UniversalStampArtwork
-              isOwner={isOwner}
-              activeArtworkUrl={featured.activeArtworkUrl}
-              thumbnailUrl={featured.thumbnailUrl}
-              stamp={legacy}
-              size={72}
-              showPendingLabel={false}
-            />
+            <View style={styles.featuredStamp}>
+              <PassportStampFace
+                isOwner={isOwner}
+                activeArtworkUrl={featured.activeArtworkUrl}
+                thumbnailUrl={featured.thumbnailUrl}
+                stamp={legacy}
+                size={128}
+              />
+            </View>
             <View style={styles.featuredInfo}>
-              <Text style={styles.featuredKicker}>MOST RECENT</Text>
-              <Text style={styles.featuredName} numberOfLines={1}>{legacy.label}</Text>
+              <Text style={styles.featuredKicker}>Most recent</Text>
+              <Text style={styles.featuredName} numberOfLines={3}>{legacy.label}</Text>
               {isPlaceContributor && placeContributorName ? (
-                <Text style={styles.featuredMeta} numberOfLines={1}>📍 {placeContributorName}</Text>
+                <View style={styles.featuredPlace}>
+                  <MapPin size={15} strokeWidth={2.3} color={brand.ink} />
+                  <Text style={styles.featuredMeta} numberOfLines={2}>{placeContributorName}</Text>
+                </View>
               ) : location ? (
-                <Text style={styles.featuredMeta} numberOfLines={1}>{location}</Text>
+                <Text style={styles.featuredMeta} numberOfLines={2}>{location}</Text>
               ) : null}
-              <Text style={styles.featuredDate}>
+              <Text style={styles.featuredMeta}>
                 {new Date(featured.earnedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
               </Text>
+              {rarity !== 'common' ? <Text style={[styles.featuredMeta, styles.featuredRarity]}>{RARITY_LABEL[rarity]}</Text> : null}
             </View>
-            <ChevronRight size={18} color={color.mute} />
           </Pressable>
         );
       })() : null}
 
       {/* Stamp grid — place_contributor stamps navigate directly to the place
           page; all other stamps open the detail modal. */}
-      <StampGrid
+      <PassportStampGrid
         stamps={gridStamps}
         endMeasured={loadMoreRef ? endMeasured : undefined}
         loading={effLoading}
@@ -514,15 +535,15 @@ function StampCollection({
       {/* Next-page loading indicator (infinite scroll) */}
       {effLoadingMore && (
         <View style={styles.loadingMore} testID="stamps-loading-more">
-          <ActivityIndicator size="small" color={color.signal} />
+          <ActivityIndicator size="small" color={brand.ink} />
         </View>
       )}
 
       {/* A short filtered collection may have no scroll range. */}
       {external && isOwner && !viewingUsername && onLoadMore && !effLoading && !effLoadingMore &&
         !effError && effStamps.length < effTotal && (
-          <Pressable accessibilityRole="button" onPress={onLoadMore} style={styles.loadingMore}>
-            <Text style={{ ...t.bodyStrong, color: color.signal }}>
+          <Pressable accessibilityRole="button" onPress={onLoadMore} style={({ pressed }) => [styles.more, pressed && styles.pressed]}>
+            <Text style={styles.moreText}>
               {dataError === 'more' ? 'Retry loading more stamps' : 'Load more stamps'}
             </Text>
           </Pressable>
@@ -583,94 +604,54 @@ function StampCollection({
 }
 
 const styles = StyleSheet.create({
-  wrap:   { paddingTop: space.sm },
-  header: {
-    paddingHorizontal: space.lg,
-    paddingBottom: space.xs,
-    gap: space.sm,
-    minHeight: 24,
-    justifyContent: 'center',
-  },
-  count: { ...t.small, color: color.mute, fontWeight: '600' },
-  progressCard: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-    gap: 6,
-  },
-  progressHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  progressLabel: { ...t.small, color: color.ink, fontWeight: '600', flex: 1 },
-  progressPct:   { ...t.small, color: color.signal, fontWeight: '700' },
-  progressTrack: {
-    height: 4,
-    backgroundColor: color.haze,
-    borderRadius: 2,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: 4,
-    backgroundColor: color.signal,
-    borderRadius: 2,
-  },
-  progressSub: { ...t.small, color: color.mute, fontSize: 11 },
-  earnedRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.xs,
-  },
-  collectionsLink: {
-    flexDirection: 'row', alignItems: 'center', minHeight: 44,
-    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.haze, marginTop: space.xs,
-  },
-  earnedValue: { ...t.small, color: color.ink, fontWeight: '700' },
-  milestonesCard: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: space.md,
-    gap: 6,
-  },
-  milestonesHeading: {
-    fontSize: 9, fontWeight: '700', letterSpacing: 1.1,
-    color: color.mute, fontFamily: 'Courier',
-    marginBottom: 2,
-  },
-  milestoneRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  milestoneLabel: { ...t.small, color: color.ink, fontWeight: '600' },
-  milestoneDate:  { ...t.small, color: color.mute },
-  loadingMore: { paddingVertical: space.md, alignItems: 'center' },
+  pressed: { opacity: 0.92, transform: [{ scale: 0.975 }] },
+  header: { paddingHorizontal: 16, gap: 14, minHeight: 24, justifyContent: 'center' },
 
+  earned: { borderRadius: corner.card, overflow: 'hidden', backgroundColor: brand.ink },
+  earnedInside: { padding: 22 },
+  earnedValue: { ...displayText(76), color: brand.orange },
+  earnedUnknown: { ...displayText(40), color: brand.paper },
+  earnedLabel: { ...voice.section, color: brand.paper },
+  earnedSub: { fontSize: 15.5, lineHeight: 21, fontWeight: '500', letterSpacing: -0.25, color: brand.onInk, marginTop: 4 },
+  collectionsLink: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, alignSelf: 'flex-start',
+    minHeight: 50, marginTop: 18, paddingHorizontal: 22, paddingVertical: 12, borderRadius: 25, backgroundColor: brand.paper,
+  },
+  collectionsText: { ...voice.button, color: brand.ink, flexShrink: 1 },
+
+  milestones: { paddingHorizontal: 22, paddingBottom: 20 },
+  milestonesHeading: { ...voice.card, color: brand.paper, marginBottom: 6 },
+  milestoneRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 12, paddingVertical: 6 },
+  milestoneLabel: { ...voice.button, color: brand.accent },
+  milestoneDate: { fontSize: 15, lineHeight: 20, fontWeight: '600', letterSpacing: -0.2, color: brand.onInk },
+
+  next: { borderRadius: corner.tile, backgroundColor: brand.tint, padding: 20 },
+  nextTitle: { ...voice.card, color: brand.ink },
+  nextSub: { fontSize: 15.5, lineHeight: 21, letterSpacing: -0.25, color: brand.ink, marginTop: 3 },
+  progressTrack: { height: 12, borderRadius: 6, overflow: 'hidden', backgroundColor: brand.paper, marginTop: 14 },
+  progressFill: { height: 12, borderRadius: 6, backgroundColor: brand.orange },
+  progressWords: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 12, marginTop: 8 },
+  nextCount: { ...voice.button, fontSize: 15, color: brand.ink, fontVariant: ['tabular-nums'] },
+
+  collectionHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 12, paddingHorizontal: 20, marginTop: 30, marginBottom: 14 },
+  collectionTitle: { ...voice.section, color: brand.ink, flexShrink: 1 },
+  count: { ...voice.button, fontSize: 15, color: brand.secondary },
+  filter: { marginBottom: 14 },
+  revokedNote: { fontSize: 14.5, lineHeight: 20, letterSpacing: -0.2, color: brand.secondary, marginHorizontal: 20, marginTop: -6, marginBottom: 14 },
+  loadingMore: { paddingVertical: 16, alignItems: 'center' },
+  more: { alignItems: 'center', justifyContent: 'center', minHeight: 54, marginHorizontal: 16, marginTop: 8, paddingHorizontal: 22, paddingVertical: 12, borderRadius: 27, backgroundColor: brand.ink },
+  moreText: { ...voice.button, fontSize: 17, lineHeight: 21, color: brand.paper },
+
+  // The newest stamp is still wet: large, and struck at the angle of the hand
   featured: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    marginHorizontal: space.lg,
-    marginTop: space.sm,
-    marginBottom: space.xs,
-    padding: space.md,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
+    flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 18, rowGap: 14,
+    marginHorizontal: 16, marginTop: 12, marginBottom: 8, padding: 20, borderRadius: corner.card, backgroundColor: brand.soft,
   },
-  featuredInfo: { flex: 1, minWidth: 0, gap: 1 },
-  featuredKicker: {
-    fontSize: 9, fontWeight: '700', letterSpacing: 1.1,
-    color: color.mute, fontFamily: 'Courier',
-  },
-  featuredName: { ...t.bodyStrong, color: color.ink, fontSize: 15 },
-  featuredMeta: { ...t.small, color: color.mute, fontSize: 12 },
-  featuredDate: { ...t.small, color: color.mute, fontSize: 11 },
+  featuredStamp: { transform: [{ rotate: TILT_DEG }] },
+  featuredInfo: { flexGrow: 1, flexShrink: 1, flexBasis: 128, gap: 3 },
+  featuredKicker: { ...voice.button, fontSize: 15, color: brand.secondary },
+  featuredName: { ...voice.section, color: brand.ink },
+  featuredPlace: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  featuredMeta: { fontSize: 15, lineHeight: 20, fontWeight: '500', letterSpacing: -0.25, color: brand.ink, flexShrink: 1 },
+  featuredRarity: { fontWeight: '800' },
 });

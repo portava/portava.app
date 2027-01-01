@@ -564,7 +564,7 @@ it('keeps both occurrences of 01:30 distinguishable on a linked booking in the d
   }]}));
   await render(<ReservationLinks trip={trip} zone="America/New_York"/>);
   await fireEvent.press(await screen.findByText('Show bookings linked from other trips'));
-  expect(await screen.findByText('2026-11-01 01:30 America/New_York (GMT-4) – 2026-11-01 01:30 America/New_York (GMT-5)')).toBeTruthy();
+  expect(await screen.findByText('2026-11-01 01:30 America/New_York (GMT-4) to 2026-11-01 01:30 America/New_York (GMT-5)')).toBeTruthy();
   expect(screen.getByText('Gate B')).toBeTruthy();
 });
 
@@ -575,7 +575,7 @@ it('shows a linked booking with the hours as they were booked, and says that boo
     .mockResolvedValueOnce(ok({links:[],notShown:null}));
   await render(<ReservationLinks trip={trip} zone="America/New_York"/>);
   await fireEvent.press(await screen.findByText('Show bookings linked from other trips'));
-  expect(await screen.findByText('May 10, 03:00 PM – May 12')).toBeTruthy();
+  expect(await screen.findByText('May 10, 3:00 PM to May 12')).toBeTruthy();
   expect(screen.getByText('There are more linked bookings that are not shown to you.')).toBeTruthy();
   await fireEvent.press(screen.getByText('Show bookings linked from other trips'));
   expect(await screen.findByText('We could not check whether others have linked bookings here. Try again in a moment.')).toBeTruthy();

@@ -92,7 +92,7 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   label: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontWeight: '700',
     letterSpacing: 0.3,
   },

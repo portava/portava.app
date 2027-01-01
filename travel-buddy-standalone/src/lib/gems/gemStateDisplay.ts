@@ -136,7 +136,7 @@ const TREATMENTS: Record<GemState, GemStateTreatment> = {
     // Awareness, framed protectively: the gem is becoming known, so it is worth
     // treating gently — not "it's blowing up, go now".
     protective: true,
-    note: 'More people are finding this — visit gently.',
+    note: 'More people are finding this. Visit gently.',
   },
   seasonal: {
     state: 'seasonal',
@@ -144,7 +144,7 @@ const TREATMENTS: Record<GemState, GemStateTreatment> = {
     tone: 'caution',
     icon: 'partly-sunny-outline',
     protective: false,
-    note: 'Best at certain times of year — check before you go.',
+    note: 'Best at certain times of year. Check before you go.',
   },
   hard_to_find: {
     state: 'hard_to_find',
@@ -152,7 +152,7 @@ const TREATMENTS: Record<GemState, GemStateTreatment> = {
     tone: 'caution',
     icon: 'trail-sign-outline',
     protective: false,
-    note: 'Takes some effort to reach — plan your route.',
+    note: 'Takes some effort to reach. Plan your route.',
   },
   access_changed: {
     state: 'access_changed',
@@ -160,7 +160,7 @@ const TREATMENTS: Record<GemState, GemStateTreatment> = {
     tone: 'caution',
     icon: 'information-circle-outline',
     protective: false,
-    note: 'How you get here has changed recently — double-check access.',
+    note: 'How you get here has changed recently. Double-check access.',
   },
   temporarily_unavailable: {
     state: 'temporarily_unavailable',
@@ -168,7 +168,7 @@ const TREATMENTS: Record<GemState, GemStateTreatment> = {
     tone: 'caution',
     icon: 'time-outline',
     protective: false,
-    note: 'Reported closed for now — check before making the trip.',
+    note: 'Reported closed for now. Check before making the trip.',
   },
   overcrowding_risk: {
     state: 'overcrowding_risk',
@@ -178,7 +178,7 @@ const TREATMENTS: Record<GemState, GemStateTreatment> = {
     tone: 'protective',
     icon: 'people-outline',
     protective: true,
-    note: 'This small spot is getting busy — consider another time.',
+    note: 'This small spot is getting busy. Consider another time.',
   },
   no_longer_hidden: {
     state: 'no_longer_hidden',
@@ -186,7 +186,7 @@ const TREATMENTS: Record<GemState, GemStateTreatment> = {
     tone: 'aware',
     icon: 'earth-outline',
     protective: true,
-    note: 'Widely known now — enjoy it with care.',
+    note: 'Widely known now. Enjoy it with care.',
   },
 };
 
@@ -284,7 +284,7 @@ const CONTRIBUTION_ACTIONS: Record<GemContributionType, GemContributionAction> =
   still_worth_it: {
     type: 'still_worth_it',
     label: 'Still worth it',
-    description: 'It was worth the detour — glad I came.',
+    description: 'It was worth the detour. Glad I came.',
     icon: 'heart-outline',
     tone: 'positive',
   },

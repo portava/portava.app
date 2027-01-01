@@ -27,7 +27,7 @@ import {
   MESSAGE_REPORT_REASONS,
   type MessageReportReasonCode,
 } from '../../../services/messaging.ts';
-import { useMessageActionSheet, ON_DANGER } from './sheetStyles.ts'; import { KeyboardSafeScrollView } from '../../../components/ui/KeyboardSafeView.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts'; import { useReportOpening } from '../../../hooks/useReportOpening.ts';
+import { useMessageActionSheet, onDanger } from './sheetStyles.ts'; import { Check } from 'lucide-react-native'; import { KeyboardSafeScrollView } from '../../../components/ui/KeyboardSafeView.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts'; import { useReportOpening } from '../../../hooks/useReportOpening.ts';
 
 export interface MessageReportSheetProps {
   visible: boolean;
@@ -109,6 +109,7 @@ export function MessageReportSheet({ visible, messageId, onClose: hide, blockLab
                   testID={`telegraph-message-report-reason-${r.code}`}
                 >
                   <Text style={[sheet.optionText, selected && sheet.optionTextSelected]}>{r.label}</Text>
+                  {selected ? <Check size={20} strokeWidth={2.6} color={palette.attentionText} /> : null}
                 </Pressable>
               );
             })}</ScrollView>
@@ -135,7 +136,7 @@ export function MessageReportSheet({ visible, messageId, onClose: hide, blockLab
               accessibilityRole="button"
               testID="telegraph-message-report-submit"
             >
-              {sending ? <ActivityIndicator color={ON_DANGER} /> : <Text style={sheet.dangerLabel}>Send report</Text>}
+              {sending ? <ActivityIndicator color={onDanger(palette)} /> : <Text style={sheet.dangerLabel}>Send report</Text>}
             </Pressable>
             <DraftDismiss style={sheet.secondaryBtn} onPress={onClose} disabled={sending} accessibilityRole="button">
               <Text style={sheet.secondaryLabel}>Cancel</Text>

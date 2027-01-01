@@ -94,9 +94,10 @@ const mockLine = (text: string) => { const { Text } = jest.requireActual('react-
 jest.mock('../PlaceCard', () => ({ __esModule: true, default: ({ place }: { place: { name: string } }) => mockLine(place.name) }));
 // NOTE: a card that shows its one line.
 jest.mock('../DiscoveryEventPostCard', () => ({ DiscoveryEventPostCard: ({ post }: { post: { name: string } }) => mockLine(post.name) }));
+// NOTE: the gems of the city, one line for each.
+jest.mock('../city/CityGems', () => ({ CityGems: ({ gems }: { gems: { name: string }[] }) => gems.map((gem) => mockLine(gem.name)) }));
 // NOTE: the two community sections, one line for each card.
 jest.mock('../../DiscoveryWall', () => ({
-  HiddenGemsSection: ({ gems }: { gems: { name: string }[] }) => gems.map((gem) => mockLine(gem.name)),
   TravelerPicksSection: ({ picks }: { picks: { place: string }[] }) => picks.map((pick) => mockLine(pick.place)),
   prefillSavedPlaceIds: jest.fn(),
 }));

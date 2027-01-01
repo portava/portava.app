@@ -6,7 +6,8 @@
  * encrypted thread because it would put plaintext on the server, and the menu
  * must not offer what the server will refuse.
  */
-import { canEditMessage, canViewEditHistory, editErrorCopy, leaveFailedCopy } from '../messageActions/messageActionRules.ts';
+import { canEditMessage, canViewEditHistory, editErrorCopy, isOnItsWay, leaveFailedCopy, pictureWord, quotedPicture } from '../messageActions/messageActionRules.ts';
+import type { Message } from '../../../services/messaging.ts';
 
 const base = { body: 'meet at 7', deleted: false, msgType: 'text', subtype: null } as const;
 
@@ -63,5 +64,50 @@ describe('leaveFailedCopy', () => {
     ['the login has ended', { errorKind: 'unauthenticated' }, ['Could not leave', 'You are still in this conversation. Please try again.']],
   ] as const)('claims that the person is still in the conversation only when that is known: %s', (_why, left, expected) => {
     expect(told(left)).toEqual(expected);
+  });
+});
+
+describe('a picture or a video somebody sent has a menu too, so it can be reported', () => {
+  it('is named where it has no words of its own', () => {
+    expect(pictureWord({ msgType: 'media', mediaType: 'image', body: null })).toBe('Photo');
+    expect(pictureWord({ msgType: 'media', mediaType: 'video', body: '' })).toBe('Video');
+    expect(pictureWord({ msgType: 'media', mediaType: 'image', body: 'The lane at night' })).toBeNull();
+    expect(pictureWord({ msgType: 'media', mediaType: 'image', body: null, deleted: true })).toBeNull();
+    expect(pictureWord({ msgType: 'text', body: '' })).toBeNull();
+  });
+
+  it('and keeps that name in the quote of an answer to it, for which the server has no words to give', () => {
+    const picture = { id: 'p1', msgType: 'media', mediaType: 'image', body: null } as Message;
+    expect(quotedPicture({ replyToId: 'p1', replyToBody: '' }, [picture])).toBe('Photo');
+    expect(quotedPicture({ replyToId: 'p1', replyToBody: null }, [picture])).toBe('Photo');
+    expect(quotedPicture({ replyToId: 'p1', replyToBody: 'The lane at night' }, [picture])).toBeNull(); // its own words come first
+    expect(quotedPicture({ replyToId: 'p1', replyToBody: null }, [{ ...picture, deleted: true }])).toBeNull(); // nothing is said of what was removed
+    expect(quotedPicture({ replyToId: 'far', replyToBody: null }, [picture])).toBeNull(); // not read here: nothing is guessed
+    expect(quotedPicture({ replyToId: null, replyToBody: null }, [picture])).toBeNull();
+  });
+
+  it('one of your own has it too, so that a wrong picture can be taken back, but not before the server has it', () => {
+    expect(isOnItsWay({})).toBe(false);
+    expect(isOnItsWay({ uploadState: null, deliveryStatus: 'sent' })).toBe(false);
+    expect(isOnItsWay({ uploadState: 'uploading' })).toBe(true);
+    expect(isOnItsWay({ uploadState: 'failed' })).toBe(true);
+    expect(isOnItsWay({ deliveryStatus: 'sending' })).toBe(true);
+    expect(isOnItsWay({ deliveryStatus: 'failed' })).toBe(true);
+  });
+
+  it('both conversations open the menu for a picture, and a group for a card, whoever sent it', () => {
+    // Source-level: neither screen can be mounted under jest-expo (§41.7).
+    const { readFileSync } = require('node:fs');
+    const { join } = require('node:path');
+    const read = (path: string): string => readFileSync(join(__dirname, path), 'utf8');
+    const opens = "<ReceivedActions createdAt={m.createdAt} onPress={(opener) => { actionTrigger.current = opener; setActionMsg(m); setActionMsgMine(mine); }} />";
+    const direct = read('../../../../app/messages/[id].tsx'), group = read('../../../components/GroupChatScreen.tsx');
+    const media = (source: string) => { const from = source.slice(source.indexOf("if (m.msgType === 'media' && m.mediaUrl) {")); return from.slice(0, from.indexOf('</MessageEntrance>')); };
+    expect(media(direct)).toContain(`{isOnItsWay(m) ? null : ${opens}}`);
+    expect(group).toContain(`const menu = isOnItsWay(m) ? null : ${opens};`);
+    expect(media(group)).toContain('{menu}</View>');
+    // the circle card is itself a button, so its menu stands beside it and not in it
+    expect(direct).toMatch(/<CircleStatusCardMessage[\s\S]{0,420}<\/Pressable>[^\n]*\{metadata\}<\/View>/);
+    expect(group.split('{menu}</View>')).toHaveLength(4); // an object of the app, a card, a picture
   });
 });

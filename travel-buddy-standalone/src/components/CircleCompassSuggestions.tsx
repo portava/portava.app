@@ -17,27 +17,25 @@ import {
   Text,
   Pressable,
   StyleSheet,
-  Image,
 } from 'react-native';
 import { router } from 'expo-router';
 import { Users, Radio, MapPin } from 'lucide-react-native';
 import { getCompassSuggestions, type CompassCircleCard } from '../services/circle.ts';
 import { useSession } from '../context/SessionContext.tsx';
-import { color, space, radius, type as t, avatar } from '../theme/tokens.ts'; import { spokenValue } from '../lib/spokenValue.ts';
+import { brand, corner, voice } from '../theme/brand.ts';
+import { TicketShape } from './ui/Ticket.tsx'; import { spokenValue } from '../lib/spokenValue.ts';
 
 const MAX_CARDS = 3;
 
-function AvatarIcon({ cardType }: { cardType: CompassCircleCard['cardType'] }) {
-  const bg =
-    cardType === 'circle_active' ? color.signal + '18'
-    : cardType === 'turn_on_circle' ? '#8B5CF618'
-    : '#F59E0B18';
+const CARD_ICONS = { circle_active: Radio, turn_on_circle: Users, set_meeting_point: MapPin } as const;
 
+/** The ticket of the logo behind what the card is about. */
+function CardIcon({ cardType }: { cardType: CompassCircleCard['cardType'] }) {
+  const Icon = CARD_ICONS[cardType] ?? Users;
   return (
-    <View style={[styles.avatarWrap, { backgroundColor: bg }]}>
-      {cardType === 'circle_active' && <Radio size={18} color={color.signal} />}
-      {cardType === 'turn_on_circle' && <Users size={18} color="#8B5CF6" />}
-      {cardType === 'set_meeting_point' && <MapPin size={18} color="#F59E0B" />}
+    <View style={styles.icon}>
+      <View style={StyleSheet.absoluteFill}><TicketShape width={50} height={36} tilted /></View>
+      <View><Icon size={20} strokeWidth={2.2} color={brand.ink} /></View>
     </View>
   );
 }
@@ -94,15 +92,15 @@ function CardRow({ card }: CardRowProps) {
   }
 
   return (
-    <Pressable style={styles.row} onPress={handleOpen} accessibilityRole="button"
+    <Pressable style={({ pressed }) => [styles.row, pressed && styles.pressed]} onPress={handleOpen} accessibilityRole="button"
       accessibilityLabel={`${action.label}: ${card.contextTitle}`} accessibilityValue={spokenValue(subLabel(card))}>
-      <AvatarIcon cardType={card.cardType} />
+      <CardIcon cardType={card.cardType} />
       <View style={styles.rowBody}>
-        <Text style={styles.rowTitle} numberOfLines={1}>{card.contextTitle}</Text>
-        <Text style={styles.rowSub} numberOfLines={1}>{subLabel(card)}</Text>
-      </View>
-      <View style={styles.inviteBtn}>
-        <Text style={styles.inviteBtnText}>{action.label}</Text>
+        <Text style={styles.rowTitle} numberOfLines={2}>{card.contextTitle}</Text>
+        <Text style={styles.rowSub} numberOfLines={2}>{subLabel(card)}</Text>
+        <View style={styles.inviteBtn}>
+          <Text style={styles.inviteBtnText}>{action.label}</Text>
+        </View>
       </View>
     </Pressable>
   );
@@ -132,96 +130,34 @@ export function CircleCompassSuggestions({ refreshKey = 0 }: { refreshKey?: numb
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <Users size={16} color={color.ink} />
-        <Text style={styles.title}>Suggested for your Circle</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Manage Circle" onPress={() => router.push('/circle' as any)} hitSlop={8}>
+        <Text accessibilityRole="header" style={styles.title}>Suggested for your Circle</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Manage Circle" style={styles.manage} onPress={() => router.push('/circle' as any)} hitSlop={8}>
           <Text style={styles.seeAll}>Manage →</Text>
         </Pressable>
       </View>
-      <View style={styles.card}>
-        {cards.map((c, i) => (
-          <View key={`${c.contextType}-${c.contextId}-${c.cardType}`}>
-            {i > 0 && <View style={styles.divider} />}
-            <CardRow card={c} />
-          </View>
-        ))}
-      </View>
+      {cards.map((c, i) => (
+        <View key={`${c.contextType}-${c.contextId}-${c.cardType}`}>
+          {i > 0 && <View style={styles.divider} />}
+          <CardRow card={c} />
+        </View>
+      ))}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    marginTop: space.xl,
-    marginHorizontal: space.lg,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    marginBottom: space.md,
-  },
-  title: {
-    ...t.title,
-    color: color.ink,
-    fontSize: 17,
-    flex: 1,
-  },
-  seeAll: {
-    ...t.small,
-    color: color.signal,
-    fontWeight: '700',
-  },
-  card: {
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    overflow: 'hidden',
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: space.md,
-    paddingVertical: 12,
-    gap: space.md,
-  },
-  avatarWrap: {
-    width: avatar.s40, height: avatar.s40,
-    borderRadius: avatar.s40 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  rowBody: {
-    flex: 1,
-    gap: 2,
-  },
-  rowTitle: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 14,
-  },
-  rowSub: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 11,
-  },
-  inviteBtn: {
-    backgroundColor: color.deep,
-    borderRadius: radius.pill,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    maxWidth: '48%',
-  },
-  inviteBtnText: {
-    ...t.bodyStrong,
-    color: '#fff',
-    fontSize: 13,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: color.haze,
-    marginHorizontal: space.md,
-  },
+  container: { marginTop: 36, marginHorizontal: 16, paddingTop: 24, paddingBottom: 10, borderRadius: corner.card, backgroundColor: brand.ink },
+  header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: 12, paddingHorizontal: 22, paddingBottom: 6 },
+  title: { ...voice.section, color: brand.paper, flexGrow: 1, flexShrink: 1, flexBasis: 190 },
+  manage: { minHeight: 44, justifyContent: 'center' },
+  seeAll: { ...voice.button, fontSize: 15, color: brand.accent },
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: 18, paddingHorizontal: 22, paddingVertical: 18 },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  icon: { width: 50, height: 36, alignItems: 'center', justifyContent: 'center' },
+  rowBody: { flex: 1, alignItems: 'flex-start', gap: 2 },
+  rowTitle: { ...voice.card, fontSize: 18, lineHeight: 23, color: brand.paper },
+  rowSub: { fontSize: 14, lineHeight: 19, letterSpacing: -0.15, color: brand.onInk },
+  inviteBtn: { minHeight: 44, marginTop: 12, justifyContent: 'center', borderRadius: 22, paddingHorizontal: 18, paddingVertical: 10, backgroundColor: brand.paper },
+  inviteBtnText: { ...voice.button, fontSize: 15, color: brand.ink },
+  divider: { height: 1, backgroundColor: brand.inkLine, marginHorizontal: 22 },
 });

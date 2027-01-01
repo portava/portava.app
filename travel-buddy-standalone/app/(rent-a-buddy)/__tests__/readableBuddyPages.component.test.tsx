@@ -93,17 +93,21 @@ it('the application, step 1: its hints, and a button below that says its word', 
   on('getMyBuddyProfile').mockResolvedValue({ ok: true, data: { profile: null } });
   on('getTrainingChecklist').mockResolvedValue({ ok: true, data: { items: [], allCompleted: true, allComplete: true } });
   await show(Apply);
-  expect(screen.getByText('Fill in your name, city, and at least one language to continue.')).toBeTruthy();
+  expect(screen.getByText('Fill in your name to continue.')).toBeTruthy();
   // `flex: 1` would leave a phone no height for the word; Node lays nothing out, so its absence is what is checked.
   const button = boxAround('Continue', (s) => s.width === '100%');
   expect(button.flex).toBeUndefined();
   expect(tooPale()).toEqual([]);
 });
-it('the application, step 1: the button that removes a language names that language', async () => {
+it('the application, step 3: the button that removes a language names that language', async () => {
   on('getMyApplication').mockResolvedValue({ ok: true, data: { application: null } });
   on('getMyBuddyProfile').mockResolvedValue({ ok: true, data: { profile: null } });
   on('getTrainingChecklist').mockResolvedValue({ ok: true, data: { items: [], allCompleted: true, allComplete: true } });
   await show(Apply);
+  for (const [field, value] of [['Display name', 'Ana'], ['City you guide in', 'Lisbon']]) {
+    await fireEvent.changeText(screen.getByLabelText(field!), value!);
+    await fireEvent.press(screen.getByText('Continue'));
+  }
   await fireEvent.press(screen.getByText('Add another language'));
   await fireEvent.changeText(screen.getByLabelText('Language 1'), 'Thai');
   expect(screen.getAllByLabelText(/^Remove /).map((button) => button.props.accessibilityLabel)).toEqual(['Remove Thai', 'Remove this language']);
@@ -113,11 +117,15 @@ it('the strip for a fixed appointment keeps the margin of the page', async () =>
   await show(Search);
   expect(boxAround('Match a fixed appointment', (s) => s.borderRadius !== undefined).marginHorizontal).toBe(space.lg);
 });
-it('the four numbers of the dashboard stand two in a row, so that an amount stays in one piece', async () => {
+it('the earnings of the dashboard have a line of their own, so that an amount stays in one piece', async () => {
   on('getBuddyDashboard').mockResolvedValue({ ok: true, data: { profile: { id: 'b', status: 'active', displayName: 'Ana', categories: [] }, upcomingBookings: 0, pendingRequests: 0, averageRating: 4.5, reviewCount: 3, totalEarningsUsd: 21.6, recentBookings: [] } });
   await show(Dashboard);
-  // Four equal parts of a 358-point row leave 44 points for "$21.60"; Node lays nothing out, so the share itself is checked.
-  const tile = boxAround('$21.60', (s) => s.borderWidth === 1);
-  expect(tile).toMatchObject({ flexBasis: '45%', flexGrow: 1 });
-  expect(tile.flex).toBeUndefined();
+  // A share of a row would leave too little room for "$21.60"; Node lays nothing out, so what is checked is that
+  // nothing between the amount and its panel is a row, or a part of one.
+  const panel = boxAround('$21.60', (s) => {
+    expect(s.flexDirection).not.toBe('row');
+    expect(s.flexBasis ?? s.flex).toBeUndefined();
+    return s.borderRadius !== undefined;
+  });
+  expect(panel.padding).toBeLessThanOrEqual(space.xl);
 });

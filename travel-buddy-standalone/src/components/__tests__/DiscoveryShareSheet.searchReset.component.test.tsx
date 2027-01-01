@@ -148,8 +148,8 @@ describe('DiscoveryShareSheet — search resets on reopen', () => {
     // Neither the previous query text nor the user result should appear.
     await waitFor(() => {
       expect(screen.queryByText('Alice Travel')).toBeNull();
-      // The "PEOPLE" divider only renders in search-active mode.
-      expect(screen.queryByText('PEOPLE')).toBeNull();
+      // The "People" divider only renders in search-active mode.
+      expect(screen.queryByText('People')).toBeNull();
     });
     expect(screen.getByPlaceholderText(SEARCH_PLACEHOLDER).props.value).toBe('');
   });

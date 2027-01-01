@@ -4,6 +4,9 @@ import { TrailContributionForm } from '../TrailContributionForm.tsx';
 import { TrailSuggestionsView } from '../TrailSuggestionsView.tsx';
 import { canonicalUrl } from '../../../../constants/canonicalUrl.ts';
 
+// The library's own stand-in, with every other export kept.
+jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
+
 const id = '11111111-1111-4111-8111-111111111111';
 const suggestion = { id: 's1', trailId: 't1', sourceId: id, sourceType: 'post', relationship: 'supporting', signal: null, createdAt: '' };
 function pending<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>((r) => { resolve = r; }); return { promise, resolve }; }

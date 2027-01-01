@@ -30,7 +30,7 @@ jest.mock('expo-sharing', () => ({ isAvailableAsync: async () => false, shareAsy
 // NOTE: intentionally exhaustive — pictures and signed addresses come over the network.
 jest.mock('../../services/mediaUrl.ts', () => ({ useHydratedMedia: () => ({ resolved: {}, sources: {}, loading: false }), hydrateMediaUrl: async (u: string) => u }));
 // NOTE: intentionally exhaustive — as above.
-jest.mock('../ui/DisplayMediaImage.tsx', () => ({ DisplayMediaImage: () => null, AvatarImage: () => null }));
+jest.mock('../ui/DisplayMediaImage.tsx', () => ({ DisplayMediaImage: ({ onLoad }: { onLoad?: () => void }) => { require('react').useEffect(() => { onLoad?.(); }, []); return null; }, AvatarImage: () => null }));
 // NOTE: intentionally exhaustive — has its own suite.
 jest.mock('../SaveButton.tsx', () => ({ SaveButton: () => null }));
 // NOTE: intentionally exhaustive — has its own suite.
@@ -139,7 +139,7 @@ it('sends the highlight that was on the screen, however long the words took, and
   expect(now()).toEqual(WITH_THE_SHEET);
   await press('Submit report');
   expect(mockReport.mock.calls).toEqual([[{ subjectType: 'highlight', subjectId: 'one', category: 'spam', details: 'the same text every day', threadId: undefined, imageUrl: undefined }]]);
-  expect([sees('Thanks — our team will review this.'), jest.mocked(Alert.alert).mock.calls]).toEqual([true, []]);
+  expect([sees('Thanks. Our team will review this.'), jest.mocked(Alert.alert).mock.calls]).toEqual([true, []]);
   await press('Done');
   await wait(MOVE_MS + 40);
   expect([sees('Caption of one'), ...now()]).toEqual([true, ...ONLY_THE_VIEWER]);
@@ -153,8 +153,8 @@ it('a refused report is not thanked for, and its words stay', async () => {
   await report();
   await write('the same text every day');
   await press('Submit report');
-  expect(jest.mocked(Alert.alert).mock.calls.map((call) => call.slice(0, 2))).toEqual([['Error', 'This content could not be found.']]);
-  expect([sees('Thanks — our team will review this.'), details().props.value]).toEqual([false, 'the same text every day']);
+  expect(jest.mocked(Alert.alert).mock.calls.map((call) => call.slice(0, 2))).toEqual([['There was a problem', 'This content could not be found.']]);
+  expect([sees('Thanks. Our team will review this.'), details().props.value]).toEqual([false, 'the same text every day']);
 });
 
 it('the way back closes the sheet first', async () => {

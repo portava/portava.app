@@ -121,6 +121,12 @@ function countsServe(clusters: Array<{ placeId: string; label: string; perspecti
   });
 }
 
+/**
+ * A dashboard with places reads GET /media/map once by itself, for the pictures of those places (hooks/useNowCovers.ts).
+ * The flow's own count read comes on top of that, and only for a flow that can be shown.
+ */
+const COVERS_READ = 1;
+
 const COUNTS = [
   { placeId: A[0], label: 'Sea Bar', perspectiveCount: 4, freshness: 'fresh' },
   { placeId: A[2], label: 'Pier', perspectiveCount: 1, freshness: 'recent' },
@@ -164,7 +170,7 @@ describe('NOW lens — where the night is moving (census-media MD162)', () => {
     await waitFor(() => expect(screen.getByText(NIGHT_FLOW_HEADING)).toBeTruthy());
     expect(screen.getByText('Beachfront')).toBeTruthy();
     expect(screen.getByText('5 perspectives')).toBeTruthy();
-    expect(screen.queryByText('No recent posts here')).toBeNull();
+    expect(screen.queryByLabelText('No recent posts here')).toBeNull();
     expect(mockFetchMapProjection).toHaveBeenCalledWith(expect.objectContaining({ kinds: ['crowd_flow'] }));
     expect(mockFetchMediaMap).toHaveBeenCalledWith(expect.objectContaining({ city: 'Da Nang' }));
   });
@@ -175,7 +181,7 @@ describe('NOW lens — where the night is moving (census-media MD162)', () => {
     await render(<Shell cityName="Da Nang" lat={16.06} lng={108.24} />);
     await waitFor(() => expect(mockFetchMapProjection).toHaveBeenCalled());
     await settle();
-    expect(screen.getByText('No recent posts here')).toBeTruthy();
+    expect(screen.getByLabelText('No recent posts here')).toBeTruthy();
     expect(screen.queryByText(NIGHT_FLOW_HEADING)).toBeNull();
     expect(mockFetchMediaMap).not.toHaveBeenCalled();
   });
@@ -193,6 +199,7 @@ describe('NOW lens — where the night is moving (census-media MD162)', () => {
     // The canonical gateway, asked for crowd_flow only, around the coarse center; counts for the city.
     expect(mockFetchMapProjection).toHaveBeenCalledWith(expect.objectContaining({ kinds: ['crowd_flow'] }));
     expect(mockFetchMediaMap).toHaveBeenCalledWith(expect.objectContaining({ city: 'Da Nang' }));
+    expect(mockFetchMediaMap).toHaveBeenCalledTimes(COVERS_READ + 1); // one more than without a flow: its counts
   });
 
   it('renders no line, no coordinate, no cohort and no zone id — only names, counts and the sentence', async () => {
@@ -221,9 +228,10 @@ describe('NOW lens — where the night is moving (census-media MD162)', () => {
       await waitFor(() => expect(mockFetchMapProjection).toHaveBeenCalled());
       await settle();
       expect(screen.queryByText(NIGHT_FLOW_HEADING)).toBeNull();
-      expect(mockFetchMediaMap).not.toHaveBeenCalled();
+      expect(mockFetchMediaMap).toHaveBeenCalledTimes(COVERS_READ); // no count is read for a flow that cannot be shown
       await view.unmount();
       mockFetchMapProjection.mockClear();
+      mockFetchMediaMap.mockClear();
     }
   });
 
@@ -240,9 +248,10 @@ describe('NOW lens — where the night is moving (census-media MD162)', () => {
       await settle();
       expect(screen.queryByText(NIGHT_FLOW_HEADING)).toBeNull();
       expect(screen.queryByText(/nothing is moving|quiet/i)).toBeNull();
-      expect(mockFetchMediaMap).not.toHaveBeenCalled();
+      expect(mockFetchMediaMap).toHaveBeenCalledTimes(COVERS_READ); // no count is read either
       await view.unmount();
       mockFetchMapProjection.mockReset();
+      mockFetchMediaMap.mockClear();
     }
   });
 

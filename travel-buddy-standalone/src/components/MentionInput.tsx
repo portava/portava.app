@@ -40,7 +40,8 @@ import {
   type MentionSurface,
 } from '../services/tagging.ts';
 import { shouldApplyMentionResponse } from './mentionRace.ts';
-import { color, space, type as t } from '../theme/tokens.ts';
+import { space } from '../theme/tokens.ts';
+import { field } from './ui/formKit.tsx';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -67,7 +68,7 @@ export interface MentionInputHandle {
   focus(): void;
 }
 
-export interface MentionInputProps extends Omit<TextInputProps, 'value' | 'onChangeText'> {
+export interface MentionInputProps extends Omit<TextInputProps, 'value' | 'onChangeText'> { /** The colour of the warning on a dark ground. */ warningColor?: string;
   value: string;
   onChangeText: (text: string) => void;
   /** Fired whenever the suggestions or loading state changes.
@@ -118,7 +119,7 @@ export const MentionInput = forwardRef<MentionInputHandle, MentionInputProps>(
       initialTags,
       onTagsChange,
       surface = 'post', mayAskServer = true,
-      hashtagCap,
+      hashtagCap, warningColor,
       onBlur,
       ...rest
     },
@@ -281,7 +282,7 @@ export const MentionInput = forwardRef<MentionInputHandle, MentionInputProps>(
     return (
       <View style={styles.wrapper}>
         {capWarning && (
-          <Text style={styles.capWarning} numberOfLines={1}>
+          <Text style={[styles.capWarning, !!warningColor && { color: warningColor }]} numberOfLines={1}>
             Max {cap} hashtag{cap === 1 ? '' : 's'} reached
           </Text>
         )}
@@ -307,9 +308,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   capWarning: {
-    ...t.small,
-    color: color.signalStrong,
+    ...field.error,
     paddingHorizontal: space.sm,
-    paddingBottom: 2,
+    paddingBottom: space.xs,
   },
 });

@@ -208,9 +208,10 @@ describe('toast and activity center entry', () => {
   it('recovers from a failed lookup with Try again, and Close leaves the entry', async () => {
     reply = url => url.includes('unread') ? wire({ unreadCount: 0 }) : wire({}, 500);
     await render(<ActivityCenter />);
-    await screen.findByText('Try again');
+    // The inbox itself failed too and has a button of its own under this one.
+    await panel().findByText('Try again');
     reply = url => url.includes('unread') ? wire({ unreadCount: 1 }) : list([featured('noteA')]);
-    await act(async () => { pressHandler('Try again')(); });
+    await fireEvent.press(panel().getByText('Try again'));
     expect(await panel().findAllByLabelText('Accept Featured permission')).toHaveLength(1);
     await act(async () => { screen.getByLabelText('Close Featured request').props.onPress(); });
     expect(router.setParams).toHaveBeenCalledWith({ featuredRequest: undefined, featuredPost: undefined });
@@ -242,9 +243,9 @@ describe('explicit Accept and Decline', () => {
     await act(async () => { accept(); accept(); });
     expect(panel().getByText('Sending…')).toBeTruthy();
     expect(posts()).toHaveLength(1);
-    expect(screen.queryByText('✓ Accepted')).toBeNull();
+    expect(screen.queryByText('Accepted')).toBeNull();
     await act(async () => { answer.resolve(wire({ ok: true, featured: { id: F1, post_id: 'post1', status: 'live' } })); });
-    expect(await screen.findByText('✓ Accepted')).toBeTruthy();
+    expect(await screen.findByText('Accepted')).toBeTruthy();
     expect(posts()).toHaveLength(1);
   });
 
@@ -262,7 +263,7 @@ describe('explicit Accept and Decline', () => {
     await open();
     await act(async () => { press('Accept Featured permission')(); });
     expect(await screen.findByText(/Change not confirmed/)).toBeTruthy();
-    expect(screen.queryByText('✓ Accepted')).toBeNull();
+    expect(screen.queryByText('Accepted')).toBeNull();
     expect(posts()).toHaveLength(1); // a refresh re-reads; it never replays
   });
 
@@ -292,7 +293,7 @@ describe('explicit Accept and Decline', () => {
     await open();
     await act(async () => { press('Accept Featured permission')(); });
     expect(await screen.findByText(/no longer pending/)).toBeTruthy();
-    expect(screen.queryByText('✓ Accepted')).toBeNull();
+    expect(screen.queryByText('Accepted')).toBeNull();
   });
 
   it.each(['switch', 'session'] as const)('a %s change during submission retires the result and the retained handler', async kind => {
@@ -305,7 +306,7 @@ describe('explicit Accept and Decline', () => {
     reply = () => list([]);
     await change(kind);
     await act(async () => { answer.resolve(wire({ ok: true, featured: { id: F1, post_id: 'post1', status: 'live' } })); });
-    expect(screen.queryByText('✓ Accepted')).toBeNull();
+    expect(screen.queryByText('Accepted')).toBeNull();
     await act(async () => { decline(); });
     expect(posts()).toHaveLength(1);
   });

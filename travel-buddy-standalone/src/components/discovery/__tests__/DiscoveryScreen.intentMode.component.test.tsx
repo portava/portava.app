@@ -137,7 +137,7 @@ jest.mock('../ForYouTab', () => {
   return {
     ForYouTab: (props: Record<string, unknown>) => {
       mockTabProps.forYou = props;
-      return <RN.Text testID="stub-for-you">ForYouTab</RN.Text>;
+      return <><RN.Text testID="stub-for-you">ForYouTab</RN.Text>{props.strips || null}</>;
     },
   };
 });
@@ -147,7 +147,7 @@ jest.mock('../DiscoveryCategoryTab', () => {
   const RN = jest.requireActual('react-native');
   const Stub = (props: Record<string, unknown>) => {
     mockTabProps.category = props;
-    return <RN.Text testID="stub-category-tab">DiscoveryCategoryTab</RN.Text>;
+    return <><RN.Text testID="stub-category-tab">DiscoveryCategoryTab</RN.Text>{props.strips || null}</>;
   };
   return {
     ...jest.requireActual('../DiscoveryCategoryTab'),

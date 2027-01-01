@@ -239,7 +239,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   wordmark: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 12,
     lineHeight: 16,
     fontWeight: '700',

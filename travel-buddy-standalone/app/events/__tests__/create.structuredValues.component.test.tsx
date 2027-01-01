@@ -151,7 +151,7 @@ describe('Create Event — an undated overnight chip uses the existing form date
     await act(async () => { fireEvent.press(ui.getByTestId('structured-value-event_time')); });
     await act(async () => { fireEvent.press(ui.getByText('Next')); });
     const dateLabel = (day: number) => new Date(2030, 5, day, 12).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-    const timeLabel = (hour: number) => new Date(2000, 0, 1, hour).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const timeLabel = (hour: number) => new Date(2000, 0, 1, hour).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     await waitFor(() => expect(ui.getByLabelText(`Start date: ${dateLabel(7)}`)).toBeTruthy());
     await act(async () => { fireEvent.press(ui.getByLabelText('Clear end date and time')); });
     await act(async () => { fireEvent.press(ui.getByText('Back')); });
@@ -188,7 +188,7 @@ describe('Create Event — the hours are shown as they were chosen', () => {
       await act(async () => { fireEvent.press(ui.getByTestId('structured-value-event_time')); });
       await act(async () => { fireEvent.press(ui.getByText('Next')); });
       await waitFor(() => expect(ui.getByLabelText('Start date: Fri, Jun 7')).toBeTruthy());
-      expect(ui.getByLabelText('Start time: 08:00 PM')).toBeTruthy();
+      expect(ui.getByLabelText('Start time: 8:00 PM')).toBeTruthy();
       expect(ui.getByLabelText('End time: 11:00 PM')).toBeTruthy();
     } finally { globalThis.Date = RealDate; }
   });

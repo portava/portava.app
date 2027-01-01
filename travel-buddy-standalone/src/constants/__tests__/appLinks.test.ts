@@ -11,7 +11,7 @@ import { legacySharedPostId } from '../postReference.ts';
 import { makeWebFallback } from '../../services/passportShareUtils.ts';
 import { makeStampShareLinks } from '../../services/stampShareUtils.ts';
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { createRequire } from 'node:module'; import { fileURLToPath } from 'node:url';
 import { redirectSystemPath } from '../../../app/+native-intent.ts';
 
 const ID = '7f3c1a52-9d0e-4b6f-8a21-0c5d9e7b1f43';
@@ -57,7 +57,7 @@ it('ships verified profile and stamp URLs even when the API uses its Render host
 
 it('routes shared links on cold and warm starts, with the original query intact', async () => {
   const { extractExpoPathFromURL } = createRequire(import.meta.url)('expo-router/build/fork/extractPathFromURL.js');
-  const { expo } = JSON.parse(readFileSync(new URL('../../../app.json', import.meta.url), 'utf8'));
+  const { expo } = JSON.parse(readFileSync(fileURLToPath(new URL('../../../app.json', import.meta.url).href), 'utf8'));
   const verified = expo.android.intentFilters.filter((f: {autoVerify: boolean}) => f.autoVerify);
   assert.equal(verified.length, 1);
   const data: {path?: string, pathPrefix?: string, host?: string}[] = verified[0].data;

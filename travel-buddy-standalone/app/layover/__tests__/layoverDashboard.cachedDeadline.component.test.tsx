@@ -260,6 +260,7 @@ describe('§16 L150 — the certified deadline is persisted, and it is what the 
     await waitFor(() => expect(screen.getByTestId('layover-load-error')).toBeTruthy());
     // The one number that must survive everything else going dark.
     await waitFor(() => expect(screen.getByTestId('layover-cached-deadline')).toBeTruthy());
+    expect(screen.queryByTestId('layover-cached-deadline-passed')).toBeNull(); // two hours are left
     // The server's refusal sentence is still there — the cache adds to it, it
     // does not replace it or pretend the load worked.
     expect(screen.getByText(UNREACHABLE.message)).toBeTruthy();
@@ -273,13 +274,13 @@ describe('§16 L150 — the certified deadline is persisted, and it is what the 
     // The fixture is 90 minutes past `certifiedAt` and 75 past `staleAfter`, so
     // the staleness caption MUST have fired. A build that relaxed the bound to
     // make this card look better fails here.
-    // The AGE, not just the label — "Last certified return time" would be on
+    // The AGE, not just the label — "Last confirmed return time" would be on
     // screen even for a live bundle if the label alone were asserted.
-    expect(screen.getByText(/Last certified \d+ min ago/i)).toBeTruthy();
+    expect(screen.getByText(/Last confirmed \d+ min ago/i)).toBeTruthy();
     expect(screen.getByTestId('layover-cached-deadline-staleness')).toBeTruthy();
     // And it must not be captioned as current.
     expect(screen.queryByText('Be back by')).toBeNull();
-    expect(screen.getByText('Last certified return time')).toBeTruthy();
+    expect(screen.getByText('Last confirmed return time')).toBeTruthy();
   });
 
   it('4. for a layover the server says is GONE, no cached deadline is shown', async () => {
@@ -289,6 +290,24 @@ describe('§16 L150 — the certified deadline is persisted, and it is what the 
     // The session does not exist. Its return time is not a fact any more, and
     // a cache is not a reason to send someone to an airport.
     expect(screen.queryByTestId('layover-cached-deadline')).toBeNull();
+  });
+
+  it('4b. a kept return time that has passed says so beside the hour, and says to head back', async () => {
+    const bundle = overviewBody().offlineBundle;
+    const passed = { ...bundle, returnDeadline: { ...bundle.returnDeadline, hardReturnTime: new Date(NOW - 10 * MIN).toISOString() } };
+    expect(await cacheCertifiedDeadline('sess-1', passed as never)).toBe(true);
+    await mount(UNREACHABLE);
+    await waitFor(() => expect(screen.getByTestId('layover-cached-deadline-passed')).toBeTruthy());
+    expect(screen.getByText('This time has passed. Head back to the airport now.')).toBeTruthy();
+  });
+
+  it('4c. the hour of a layover that is long over does not go on sending anybody back', async () => {
+    const bundle = overviewBody().offlineBundle;
+    const over = { ...bundle, returnDeadline: { ...bundle.returnDeadline, hardReturnTime: new Date(NOW - 13 * HOUR).toISOString() } };
+    expect(await cacheCertifiedDeadline('sess-1', over as never)).toBe(true);
+    await mount(UNREACHABLE);
+    await waitFor(() => expect(screen.getByTestId('layover-cached-deadline')).toBeTruthy());
+    expect(screen.queryByTestId('layover-cached-deadline-passed')).toBeNull();
   });
 
   it('5. with nothing cached, the failure screen is exactly what it was — no placeholder time', async () => {

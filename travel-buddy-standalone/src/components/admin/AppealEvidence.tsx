@@ -5,7 +5,8 @@
  */
 import React, { useState } from 'react';
 import { Linking, StyleSheet, Text, View } from 'react-native';
-import { AdminButton, adminStyles as a } from './AdminConsoleParts.tsx';
+import { ArrowUpRight } from 'lucide-react-native';
+import { AdminButton, adminLook as a } from './AdminKit.tsx';
 import { PrivatePhotos } from './PrivatePhotos.tsx';
 import { fetchAppealPhotos, type QueuedAppeal } from '../../services/appealsAdmin.ts';
 
@@ -17,9 +18,9 @@ export function AppealEvidence({ appeal }: { appeal: Pick<QueuedAppeal, 'id' | '
   return (
     <View style={s.box}>
       <Text style={[a.meta, s.link]} selectable testID={`appeal-link-${id}`}>{evidence.url}</Text>
-      <AdminButton label={`Open the link on ${evidence.host}`} role="link" testID={`appeal-open-link-${id}`}
+      <AdminButton label={`Open the link on ${evidence.host}`} icon={ArrowUpRight} role="link" testID={`appeal-open-link-${id}`}
         onPress={() => { setFailed(false); Promise.resolve(Linking.openURL(evidence.url)).catch(() => setFailed(true)); }} />
-      {failed ? <Text style={a.formError} accessibilityRole="alert">The link could not be opened.</Text> : null}
+      {failed ? <Text style={a.error} accessibilityRole="alert">The link could not be opened.</Text> : null}
     </View>
   );
 }

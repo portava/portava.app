@@ -111,6 +111,51 @@ describe('Edit trip — join requests and discovery', () => {
     mockUpdateTrip.mockResolvedValue({ ...TRIP });
   });
 
+  // Chosen under Passport, Plans, and stored: none of the three choices was on, and nobody could see who sees the trip.
+  it('a trip that is open by invitation only says so, and stays so until somebody chooses another', async () => {
+    const rows = () => ['Invite only', 'Private', 'Buddies only', 'Public'].map((name) => screen.getByRole('button', { name }).props.accessibilityState.selected);
+    const words = 'Only people who are on this trip can open it. Somebody with an invitation sees its name, place, dates and cover first, and can open it after accepting.';
+    mockGetTrip.mockResolvedValue({ ...TRIP, visibility: 'invite', showHeaderPublicly: false });
+    await renderLoaded();
+    expect(rows()).toEqual([true, false, false, false]);
+    expect(screen.getByText(words)).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText('Trip notes (optional)'), 'Bring a coat');
+    await act(async () => { await fireEvent.press(screen.getByText('Save changes')); });
+    expect(mockUpdateTrip.mock.calls[0]![1]).toMatchObject({ tripNotes: 'Bring a coat' });
+    expect('visibility' in mockUpdateTrip.mock.calls[0]![1]).toBe(false); // nobody picked one, so none is written
+    await fireEvent.press(screen.getByRole('button', { name: 'Buddies only' }));
+    expect(screen.queryByText(words)).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Private' }));
+    expect(rows()).toEqual([false, true, false, false]);
+    expect(screen.getByText(words)).toBeTruthy(); // the server opens a private trip for the same people, so changing to it shuts nobody out
+    await act(async () => { await fireEvent.press(screen.getByText('Save changes')); });
+    expect(mockUpdateTrip.mock.calls.at(-1)![1]).toMatchObject({ visibility: 'private' });
+    await fireEvent.press(screen.getByRole('button', { name: 'Invite only' })); // the way back
+    expect(rows()).toEqual([true, false, false, false]);
+  });
+
+  // The first save may have landed without an answer. Then the trip is public, and a new name alone would leave it so.
+  it('somebody who made a trip public, heard nothing and takes it back, sends that it is private, also with a new name', async () => {
+    mockGetTrip.mockResolvedValue({ ...TRIP, visibility: 'private', showHeaderPublicly: false });
+    mockUpdateTrip.mockRejectedValueOnce(new Error('Network request failed'));
+    await renderLoaded();
+    await fireEvent.press(screen.getByRole('button', { name: 'Public' }));
+    await act(async () => { await fireEvent.press(screen.getByText('Save changes')); });
+    expect(mockUpdateTrip.mock.calls[0]![1]).toMatchObject({ visibility: 'public' });
+    expect(screen.getByText(UNCONFIRMED_CHANGE)).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Private' }));
+    await fireEvent.changeText(screen.getByDisplayValue('Lisbon'), 'Lisbon in spring');
+    await act(async () => { await fireEvent.press(screen.getByText('Save changes')); });
+    expect(mockUpdateTrip.mock.calls[1]![1]).toMatchObject({ title: 'Lisbon in spring', visibility: 'private', showHeaderPublicly: false });
+  });
+
+  it('CONTROL: a trip that is not open by invitation has the three choices', async () => {
+    mockGetTrip.mockResolvedValue(TRIP);
+    await renderLoaded();
+    expect(screen.queryByRole('button', { name: 'Invite only' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Public' }).props.accessibilityState.selected).toBe(true);
+  });
+
   it('can leave a direct editor link without a previous screen', async () => {
     mockGetTrip.mockResolvedValue(TRIP);
     await renderLoaded();

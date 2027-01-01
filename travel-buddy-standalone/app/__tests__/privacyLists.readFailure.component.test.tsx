@@ -128,7 +128,7 @@ describe('privacy lists — a failed read is not an empty list', () => {
         expect(screen.queryByText('Accept')).toBeNull();
         expect(screen.getByText('No pending requests')).toBeTruthy();
       } else {
-        expect(alertSpy).toHaveBeenCalledWith('Error', 'Could not accept request. Please try again.');
+        expect(alertSpy).toHaveBeenCalledWith('There was a problem', 'Could not accept request. Please try again.');
         expect(screen.getByText('Accept')).toBeTruthy();
       }
       alertSpy.mockRestore();

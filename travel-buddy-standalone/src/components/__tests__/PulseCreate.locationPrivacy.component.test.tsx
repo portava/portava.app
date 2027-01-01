@@ -112,7 +112,7 @@ describe('the location choices say what the server does', () => {
   it('attaching a place defaults to after-exit, and says the whole post waits', async () => {
     const view = await openWithPlace();
     await waitFor(() =>
-      expect(view.getByText("Your post waits until you've left this spot. Others may then see the place for up to 24 hours — after that, only your city and country.")).toBeTruthy(), // census-media MD79 (lead ruling D-26f)
+      expect(view.getByText("Your post waits until you've left this spot. Others may then see the place for up to 24 hours. After that, only your city and country.")).toBeTruthy(), // census-media MD79 (lead ruling D-26f)
     );
   });
 
@@ -151,7 +151,7 @@ describe('the location choices say what the server does', () => {
   it.each([
     ['near_stay', 'published', 'Posted', 'The exact place is not shown to others because it is near your stay.'],
     ['near_stay_unknown', 'published', 'Posted', 'We could not check if this place is near your stay, so others do not see the exact place.'],
-    ['near_stay', 'pending_location_exit', 'Posted — not live yet', "To keep your live location private, it goes live once you've left this spot.\n\nThe exact place is not shown to others because it is near your stay."],
+    ['near_stay', 'pending_location_exit', 'Posted, not live yet', "To keep your live location private, it goes live once you've left this spot.\n\nThe exact place is not shown to others because it is near your stay."],
   ])('says it when others will not see the exact place (%s, %s)', async (exactPlaceHidden, postStatus, title, words) => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     mockCreate.mockResolvedValueOnce({ ok: true, data: { id: 'post-1', postStatus, exactPlaceHidden } });
@@ -177,7 +177,7 @@ describe('the location choices say what the server does', () => {
     await act(async () => { fireEvent.press(view.getByText('Trusted circle')); });
     await waitFor(() =>
       expect(
-        view.getByText('Nobody sees the place you tagged — your Trusted Circle included. Your city and country stay on the post.'),
+        view.getByText('Nobody sees the place you tagged, your Trusted Circle included. Your city and country stay on the post.'),
       ).toBeTruthy(),
     );
     expect(view.queryByText(/Only people in your Trusted Circle/)).toBeNull();
@@ -189,7 +189,7 @@ describe('the location choices say what the server does', () => {
     await waitFor(() =>
       expect(
         view.getByText(
-          "A post with a place is held until you've left it. Others may then see the place for up to 24 hours — after that, only your city and country. Sharing a place instantly isn't available yet.", // census-media MD79 (lead ruling D-26f)
+          "A post with a place is held until you've left it. Others may then see the place for up to 24 hours. After that, only your city and country. Sharing a place instantly isn't available yet.", // census-media MD79 (lead ruling D-26f)
         ),
       ).toBeTruthy(),
     );

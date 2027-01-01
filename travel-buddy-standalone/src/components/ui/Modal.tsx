@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
-import { Alert, Pressable, type PressableProps, type TextInputProps, Modal as NativeModal, TextInput, View, type ViewProps, type ModalProps, type NativeSyntheticEvent } from 'react-native';
+import { Alert, Platform, Pressable, type PressableProps, type TextInputProps, Modal as NativeModal, TextInput, View, type ViewProps, type ModalProps, type NativeSyntheticEvent } from 'react-native';
 import { coverOpened } from '../../lib/covers.ts';
 import { captureObservedOwnerSnapshot } from '../../services/observedOwnerSnapshot.ts';
 
@@ -125,11 +125,32 @@ type DraftProps = {
   draftFor?: string;
 };
 
+/**
+ * In a browser: what had the keyboard before a sheet opened gets it back when the sheet is gone. react-native-web looks
+ * for it only after the content is drawn, so a sheet whose field takes the focus by itself lost the place on the page.
+ * `opener` is what opened the first of several sheets: a menu that opens a form is gone when the form closes.
+ */
+let opener: Element | null = null;
+const holder = (): (Element | null)[] => {
+  if (Platform.OS !== 'web' || typeof document === 'undefined') return [];
+  const at = document.activeElement;
+  if (at && at !== document.body && !at.closest('[aria-modal="true"]')) opener = at;
+  return [at, opener];
+};
+function GivesFocusBack({ to }: { to: (Element | null)[] }) {
+  useEffect(() => () => {
+    if (!to.length || (document.activeElement && document.activeElement !== document.body)) return;
+    (to.find(each => each && each !== document.body && document.contains(each)) as HTMLElement | undefined)?.focus?.({ preventScroll: true });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the content is gone
+  return null;
+}
+
 /** A second press within this time belongs to a double tap: the question is still coming up. */
 const LOST_AFTER_MS = 1000;
 
 export function Modal({ keepsText = false, dirty, draftFor, ...props }: ModalProps & DraftProps) {
   const shown = props.visible !== false;
+  const before = React.useMemo(() => (shown ? holder() : []), [shown]); // before the content is drawn
   const now = useRef({ back: props.onRequestClose, keepsText, dirty });
   now.current = { back: props.onRequestClose, keepsText, dirty };
   const editing = React.useMemo(() => {
@@ -175,6 +196,6 @@ export function Modal({ keepsText = false, dirty, draftFor, ...props }: ModalPro
     event?.persist?.();
     editing.dismiss(() => now.current.back?.(event));
   })}>
-    <EditingContext.Provider value={editing}>{props.children}</EditingContext.Provider>
+    <EditingContext.Provider value={editing}>{Platform.OS === 'web' ? <GivesFocusBack to={before} /> : null}{props.children}</EditingContext.Provider>
   </NativeModal>;
 }

@@ -2,19 +2,20 @@ import { z } from "zod";
 import { readRoamDraft, saveRoamDraft } from "../../services/roamRecovery.ts";
 import { router } from "expo-router";
 import { InterruptedRoamActions } from "../roam/InterruptedRoamActions.tsx";
-import { HoldNotice, partyState } from "../roam/HoldNotice.tsx";
-import { receiptMessage } from "../roam/receiptWords.ts";
+import { HoldNotice, partySign, queueWords } from "../roam/HoldNotice.tsx";
+import { receiptMessage } from "../roam/receiptWords.ts"; import { datedOutingName } from "../roam/outingNames.ts";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   AppState,
-  Pressable,
   StyleSheet,
   Text,
-  TextInput,
   View,
+  type StyleProp,
+  type TextStyle,
 } from "react-native";
-import { useSession } from "../../context/SessionContext.tsx"; import { errorCopy } from "../../lib/errorCopy.ts"; import { primaryIdentityText } from "../../lib/displayIdentity.ts";
+import { AtSign, CalendarPlus, Clock, DoorOpen, Users } from "lucide-react-native";
+import { useSession } from "../../context/SessionContext.tsx"; import { errorCopy } from "../../lib/errorCopy.ts"; import { answerPlace, type Pressed } from "../roam/answerPlace.ts"; import { primaryIdentityText } from "../../lib/displayIdentity.ts";
 import { uuid } from "expo-modules-core";
 import { MinutesInput, WhenInput } from "../trips/shared/PlainInputs.tsx";
 import {
@@ -26,49 +27,30 @@ import {
   type RoamOuting,
   type SeatCommand,
 } from "../../services/roamOutings.ts";
-import {
-  color,
-  radius,
-  space,
-  typography,
-  type as typeStyle,
-} from "../../theme/tokens.ts";
+import { brand, corner } from "../../theme/brand.ts";
+import { OutingTicket, RoamButton, RoamField, RoamNotice, RoamSwitch, hourBeside, places, readable, roam, type TicketFact, type Tone } from "../roam/roamLook.tsx";
 import { dayTime } from "../../lib/dateTime/dayTime.ts";
 
-export function Button({
-  label,
-  run,
-  disabled = false,
-}: {
-  label: string;
-  run: () => void;
-  disabled?: boolean;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      disabled={disabled}
-      onPress={run}
-      style={s.button}
-    >
-      <Text style={s.link}>{label}</Text>
-    </Pressable>
-  );
-}
+export const Button = RoamButton;
 /** The owner still decides admission. Recheck at tap time as a suspended
  * JavaScript timer may resume after the action's exclusive deadline. */
 export function DeadlineButton({
-  label,
+  label, spoken,
   closedLabel,
   until,
   busy,
   run,
+  tone = "ink",
+  closedStyle,
 }: {
-  label: string;
+  label: string; /** Which outing, where several stand on the page. */ spoken?: string;
   closedLabel: string;
   until: number;
   busy: boolean;
   run: () => void;
+  /** Against the ground it stands on. */
+  tone?: Tone;
+  closedStyle?: StyleProp<TextStyle>;
 }) {
   "use no memo"; const [, setNow] = useState(Date.now);
   useEffect(() => {
@@ -93,10 +75,11 @@ export function DeadlineButton({
     };
   }, [until]);
   if (!(Date.now() < until))
-    return <Text accessibilityLiveRegion="polite">{closedLabel}</Text>;
+    return <Text accessibilityLiveRegion="polite" style={[s.closed, closedStyle]}>{closedLabel}</Text>;
   return (
     <Button
-      label={label}
+      tone={tone}
+      label={label} spoken={spoken}
       disabled={busy}
       run={() => {
         const now = Date.now();
@@ -106,31 +89,7 @@ export function DeadlineButton({
     />
   );
 }
-export function Input({
-  label,
-  value,
-  set,
-  number = false,
-}: {
-  label: string;
-  value: string;
-  set: (v: string) => void;
-  number?: boolean;
-}) {
-  return (
-    <View>
-      <Text style={s.body}>{label}</Text>
-      <TextInput
-        accessibilityLabel={label}
-        value={value}
-        onChangeText={set}
-        autoCapitalize="none"
-        keyboardType={number ? "number-pad" : "default"}
-        style={s.input}
-      />
-    </View>
-  );
-}
+export const Input = RoamField;
 const initial = {
   meeting: "",
   capacity: "",
@@ -150,6 +109,9 @@ const dateLabels = {
   meetUntil: "Meeting deadline",
 };
 const display = (time: string | number) => dayTime(time);
+/** An hour of this outing, with its day where that is another one than that of the start. */
+const beside = (time: string, row: RoamOuting) =>
+  readable(time) && readable(row.startsAt) ? hourBeside(time, row.startsAt) : display(time);
 
 const scheduleDraft = z.object({
   form: z.object({
@@ -281,7 +243,7 @@ export function Schedule({
     });
   }
   return (
-    <View style={s.group}>
+    <View style={roam.fields}>
       <Input
         label="Meeting point"
         value={form.meeting}
@@ -303,28 +265,24 @@ export function Schedule({
         value={form.reconfirmSeconds}
         set={(reconfirmSeconds) => setForm({ ...form, reconfirmSeconds })}
       />
-      <Button
-        label={
-          allowLate
-            ? "Late admission allowed · Turn off"
-            : "Late admission closed · Turn on"
-        }
+      <RoamSwitch
+        label="Allow late admission"
+        on={allowLate}
         run={() => setAllowLate(!allowLate)}
       />
-      <Button
-        label={
-          waitlistEnabled
-            ? "Waitlist enabled · Turn off"
-            : "Waitlist closed · Turn on"
-        }
+      <RoamSwitch
+        label="Keep a waitlist"
+        on={waitlistEnabled}
         run={() => setWaitlistEnabled(!waitlistEnabled)}
       />
       {!!members.length && (
-        <Text style={s.body}>Choose any cohosts who may approve parties.</Text>
+        <Text style={roam.strong}>Choose any cohosts who may approve parties.</Text>
       )}
       {members.map(({ id, handle }) => (
         <Button
           key={id}
+          tone={cohosts.includes(id) ? "ink" : "soft"}
+          wide={false}
           label={`${cohosts.includes(id) ? "Remove" : "Add"} cohost ${handle ? "@" + handle : id}`}
           run={() =>
             setCohosts((prior) =>
@@ -344,9 +302,10 @@ export function Schedule({
           testID={`outing-${k}`}
         />
       ))}
-      {!!error && <Text accessibilityLiveRegion="polite">{error}</Text>}
+      {!!error && <RoamNotice><Text style={roam.strong} accessibilityLiveRegion="polite">{error}</Text></RoamNotice>}
+      <Button tone="main" icon={CalendarPlus} label="Schedule outing" run={submit} disabled={busy} />
       {!!draftScope && (
-        <>
+        <View style={roam.acts}>
           <Button
             label="Save draft on this device"
             run={() => void draft("save")}
@@ -355,22 +314,21 @@ export function Schedule({
             label="Restore saved draft"
             run={() => void draft("restore")}
           />
-        </>
+        </View>
       )}
       {!!draftMessage && (
-        <Text accessibilityLiveRegion="polite">{draftMessage}</Text>
+        <Text style={roam.strong} accessibilityLiveRegion="polite">{draftMessage}</Text>
       )}
-      <Button label="Schedule outing" run={submit} disabled={busy} />
     </View>
   );
 }
 
 function HostMeetingControls({
-  row,
+  row, name,
   busy,
   submit,
 }: {
-  row: RoamOuting;
+  row: RoamOuting; name: string;
   busy: boolean;
   submit: (row: RoamOuting, command: SeatCommand) => void;
 }) {
@@ -389,8 +347,9 @@ function HostMeetingControls({
     (point !== row.meeting || time !== Date.parse(row.meetUntil));
   if (mode === null)
     return (
-      <View>
+      <View style={roam.acts}>
         <Button
+          tone="paper" spoken={name}
           label="Move meeting"
           disabled={busy}
           run={() => {
@@ -399,25 +358,26 @@ function HostMeetingControls({
             setMode("move");
           }}
         />
-        <Button label="End outing" disabled={busy} run={() => setMode("end")} />
+        <Button tone="paper" label="End outing" spoken={name} disabled={busy} run={() => setMode("end")} />
       </View>
     );
   return (
-    <View style={s.group}>
+    <View style={roam.inset}>
       {mode === "move" ? (
         <>
-          <Input label="New meeting point" value={meeting} set={setMeeting} />
+          <Input label="New meeting point" spoken={name} value={meeting} set={setMeeting} />
           <WhenInput
             label="Meet by"
             value={until}
             set={setUntil}
             testID="outing-move-until"
           />
-          <Text style={s.body}>
+          <Text style={roam.text}>
             Approved guests will need to reconfirm. Checked-in guests keep their
             attendance.
           </Text>
           <Button
+            tone="ink" spoken={name}
             label="Confirm meeting change"
             disabled={busy || !valid}
             run={() => {
@@ -432,11 +392,12 @@ function HostMeetingControls({
         </>
       ) : (
         <>
-          <Text style={s.body}>
+          <Text style={roam.strong}>
             End the outing at {row.meeting}? This closes admissions and releases
             active reservations.
           </Text>
           <Button
+            tone="ink" spoken={name}
             label="Confirm end outing"
             disabled={busy}
             run={() => {
@@ -446,7 +407,7 @@ function HostMeetingControls({
           />
         </>
       )}
-      <Button label="Cancel" disabled={busy} run={() => setMode(null)} />
+      <Button label="Cancel" spoken={name} disabled={busy} run={() => setMode(null)} />
     </View>
   );
 }
@@ -464,13 +425,13 @@ const partyDeadline = ({ mine, ...row }: RoamOuting) =>
 
 /** What a guest can do at an outing: ask for places, answer a changed meeting or an offer, check in, withdraw. */
 export function GuestSteps({
-  row,
+  row, name,
   submit,
   busy,
   allowNewRequest = true,
   withdraw = true,
 }: {
-  row: RoamOuting;
+  row: RoamOuting; /** Which outing, where several stand on the page. */ name?: string;
   submit: (row: RoamOuting, cmd: SeatCommand) => void;
   busy: boolean;
   allowNewRequest?: boolean;
@@ -484,10 +445,12 @@ export function GuestSteps({
   const current =
     mine && !["expired", "withdrawn", "ended", "closed"].includes(mine.state);
   const responseDeadline = partyDeadline(row);
-  const apply = (label: string, cmd: SeatCommand, disabled = false) => (
+  const apply = (label: string, cmd: SeatCommand, disabled = false, tone: Tone = "paper") => (
     <Button
+      tone={tone} spoken={name}
       label={label}
-      disabled={busy || disabled}
+      disabled={busy}
+      missing={disabled}
       run={() => submit(row, cmd)}
     />
   );
@@ -501,12 +464,12 @@ export function GuestSteps({
         apply("Check in party", {
           action: "checkin",
           requestId: mine.requestId,
-        })}
+        }, false, "main")}
       {row.active && !row.host && (
         <>
           {row.canRequest &&
             ((allowNewRequest && !current) || mine?.state === "pending") && (
-              <Input label="Party size" number value={size} set={setSize} />
+              <Input label="Party size" spoken={name} number value={size} set={setSize} />
             )}
           {row.canRequest &&
             allowNewRequest &&
@@ -522,11 +485,13 @@ export function GuestSteps({
                 party: qty,
               },
               !valid || (qty > row.remaining && !row.waitlistEnabled),
+              "main",
             )}
           {current &&
             mine.state !== "checked_in" &&
             mine.checkpoint !== row.checkpoint && (
               <DeadlineButton
+                tone="main" spoken={name}
                 label="Accept changed meeting"
                 closedLabel="Meeting confirmation expired"
                 until={responseDeadline}
@@ -552,11 +517,13 @@ export function GuestSteps({
                 requestId: mine.requestId,
               },
               !valid || qty === mine.party,
+              "ink",
             )}
           {current &&
             mine.checkpoint === row.checkpoint &&
             mine.state === "held" && (
               <DeadlineButton
+                tone="main" spoken={name}
                 label={`Take offer for ${mine.party}`}
                 closedLabel="Seat hold expired"
                 until={responseDeadline}
@@ -585,156 +552,166 @@ export function Outing({
   allowNewRequest = true,
   row,
   submit,
-  busy,
+  busy, said = "", place = null,
 }: {
   allowNewRequest?: boolean;
   row: RoamOuting;
   submit: (row: RoamOuting, cmd: SeatCommand) => void;
-  busy: boolean;
+  busy: boolean; /** The answer to the last press on this card. */ said?: string; place?: ReturnType<typeof answerPlace>;
 }) {
-  "use no memo"; const mine = row.mine;
+  "use no memo"; const mine = row.mine, name = datedOutingName(row);
   const responseDeadline = partyDeadline(row);
-  const apply = (label: string, cmd: SeatCommand, disabled = false) => (
+  const apply = (label: string, cmd: SeatCommand, disabled = false, tone: Tone = "paper", spoken = name) => (
     <Button
+      tone={tone} spoken={spoken}
       label={label}
-      disabled={busy || disabled}
+      disabled={busy}
+      missing={disabled}
       run={() => submit(row, cmd)}
     />
   );
+  const running = row.active && row.started;
+  const facts: TicketFact[] = [
+    {
+      icon: Users,
+      strong: true,
+      text: row.active
+        ? `${row.remaining} of ${row.capacity} guest places available`
+        : "Outing ended",
+    },
+    ...(row.active
+      ? [
+          { icon: Clock, strong: true, text: `Meet by ${beside(row.meetUntil, row)}` },
+          { icon: DoorOpen, text: `Requests close ${beside(row.requestUntil, row)}. Host decisions close ${beside(row.decisionUntil, row)}.` },
+        ]
+      : []),
+    ...(row.approvers?.length
+      ? [{ icon: AtSign, text: row.approvers.map((a) => `${a.role === "host" ? "Host" : "Cohost"} · ${a.handle ? "@" + a.handle : a.id}`).join("\n") }]
+      : []),
+  ];
   return (
     <View style={s.card}>
-      <Text style={s.title}>{row.meeting}</Text>
-      <Button
-        label="Outing recap"
-        run={() => router.push(("/roam/recap/" + row.id) as any)}
+      <OutingTicket
+        paper={!row.active ? "past" : running ? "now" : "ahead"}
+        sign={mine ? partySign(mine) : undefined}
+        title={row.meeting}
+        startsAt={row.startsAt}
+        endsAt={row.endsAt}
+        facts={facts}
       />
-      <Text style={s.body}>
-        {display(row.startsAt)} – {display(row.endsAt)}
-      </Text>
-      <Text style={s.body}>
-        {row.active
-          ? `${row.remaining} of ${row.capacity} guest places available`
-          : "Outing ended"}
-      </Text>
-      {row.active && (
-        <Text style={s.body}>
-          Requests close {display(row.requestUntil)}. Host decisions close{" "}
-          {display(row.decisionUntil)}. Meet by {display(row.meetUntil)}.
-        </Text>
-      )}
-      {mine && ["held", "reconfirm"].includes(mine.state) && (
-        <Text style={s.body}>
-          {Number.isFinite(responseDeadline)
-            ? `Party response deadline ${display(responseDeadline)}.`
-            : "Refresh to check the party deadline."}
-        </Text>
-      )}
-      {mine && ["approved", "expired"].includes(mine.state) && (
-        <HoldNotice
-          state={mine.state}
-          heldUntil={mine.heldUntil}
-          style={s.body}
-        />
-      )}
-      {row.approvers?.map((a) => (
-        <Text key={a.id} style={s.body}>
-          {a.role === "host" ? "Host" : "Cohost"} ·{" "}
-          {a.handle ? "@" + a.handle : a.id}
-        </Text>
-      ))}
-      {row.host && (
-        <Text style={s.body}>
-          {row.myRole === "host"
-            ? "You host this outing."
-            : "You cohost this outing."}
-        </Text>
-      )}
-      {row.myRole === "host" &&
-        row.published &&
-        row.active &&
-        apply("Remove from public Live Plans", { action: "unpublish" })}
-      {row.host && row.active && (
-        <HostMeetingControls
-          key={row.checkpoint}
-          row={row}
-          busy={busy}
-          submit={submit}
-        />
-      )}
-      {row.host && row.active && (
-        <View>
-          {!row.started &&
-            apply(
-              "Start outing",
-              { action: "start" },
-              Date.now() < Date.parse(row.startsAt),
-            )}
-          {apply(row.open ? "Pause admissions" : "Reopen admissions", {
-            action: row.open ? "pause" : "open",
-          })}
-          {apply(
-            row.waitlistEnabled
-              ? "Close new waitlisting"
-              : "Allow new waitlisting",
-            {
-              action: row.waitlistEnabled
-                ? "disable_waitlist"
-                : "enable_waitlist",
-            },
-          )}
-        </View>
-      )}
-      {row.active &&
-        row.cohosts?.map((id) => (
-          <View key={id}>
+      <View style={s.rest}>
+        {mine && ["held", "reconfirm"].includes(mine.state) && (
+          <RoamNotice icon={Clock}>
+            <Text style={roam.strong}>
+              {Number.isFinite(responseDeadline)
+                ? `Party response deadline ${display(responseDeadline)}.`
+                : "Refresh to check the party deadline."}
+            </Text>
+          </RoamNotice>
+        )}
+        {mine && ["approved", "expired"].includes(mine.state) && (
+          <HoldNotice
+            state={mine.state}
+            heldUntil={mine.heldUntil}
+            boxed
+          />
+        )}
+        <GuestSteps row={row} name={name} submit={submit} busy={busy} allowNewRequest={allowNewRequest} />
+        {row.host && (
+          <Text style={roam.strong}>
+            {row.myRole === "host"
+              ? "You host this outing."
+              : "You cohost this outing."}
+          </Text>
+        )}
+        {place === "parties" && <Told>{said}</Told>}
+        {row.queue?.map((q) => (
+          <View key={q.requestId} style={roam.inset}>
+            <Text style={roam.strong}>
+              {q.bookerHandle
+                ? "@" + q.bookerHandle
+                : "A traveler"}{" "}
+              · {q.party} {q.party === 1 ? "guest" : "guests"} · {queueWords(q, row.checkpoint)}
+            </Text>
             {apply(
-              `Remove cohost ${primaryIdentityText(row.approvers?.find((p) => p.id === id), id)}`,
+              q.state === "waitlisted"
+                ? `Offer ${places(q.party)}`
+                : `Approve party of ${q.party}`,
               {
-                action: "revoke_cohost",
-                cohostId: id,
+                action: q.state === "waitlisted" ? "offer" : "approve",
+                requestId: q.requestId,
+                bookerId: q.bookerId,
+                party: q.party,
               },
+              !row.open ||
+                (row.started && !row.allowLate) ||
+                q.checkpoint !== row.checkpoint ||
+                q.party > row.remaining,
+              "ink", `${q.bookerHandle ? "@" + q.bookerHandle : "a traveler"}, ${name}`,
             )}
           </View>
         ))}
-      {mine && (
-        <Text style={s.title}>
-          {mine.state === "held"
-            ? "Last reported seat hold"
-            : mine.state === "checked_in"
-              ? "Checked in"
-              : partyState(mine).charAt(0).toUpperCase() +
-                partyState(mine).slice(1)}{" "}
-          for {mine.party}
-        </Text>
-      )}
-      <GuestSteps row={row} submit={submit} busy={busy} allowNewRequest={allowNewRequest} />
-      {row.queue?.map((q) => (
-        <View key={q.requestId}>
-          <Text style={s.body}>
-            {q.bookerHandle
-              ? "@" + q.bookerHandle
-              : "A traveler"}{" "}
-            · {q.party} {q.party === 1 ? "guest" : "guests"} · {partyState(q)}
-          </Text>
-          {apply(
-            q.state === "waitlisted"
-              ? `Offer ${q.party} places`
-              : `Approve party of ${q.party}`,
-            {
-              action: q.state === "waitlisted" ? "offer" : "approve",
-              requestId: q.requestId,
-              bookerId: q.bookerId,
-              party: q.party,
-            },
-            !row.open ||
-              (row.started && !row.allowLate) ||
-              q.checkpoint !== row.checkpoint ||
-              q.party > row.remaining,
+        {row.host && row.active && !row.started &&
+          apply(
+            "Start outing",
+            { action: "start" },
+            Date.now() < Date.parse(row.startsAt),
+            "main",
           )}
+        {row.host && row.active && (
+          <HostMeetingControls
+            key={row.checkpoint}
+            row={row} name={name}
+            busy={busy}
+            submit={submit}
+          />
+        )}
+        <View style={roam.acts}>
+          {/* Nothing can be added to a recap before the server says that the outing has begun. */}
+          {row.started && <Button tone="paper" label="Outing recap" spoken={name}
+            run={() => router.push(("/roam/recap/" + row.id) as any)}
+          />}
+          {row.host && row.active && (
+            <>
+              {apply(row.open ? "Pause admissions" : "Reopen admissions", {
+                action: row.open ? "pause" : "open",
+              })}
+              {apply(
+                row.waitlistEnabled
+                  ? "Close new waitlisting"
+                  : "Allow new waitlisting",
+                {
+                  action: row.waitlistEnabled
+                    ? "disable_waitlist"
+                    : "enable_waitlist",
+                },
+              )}
+            </>
+          )}
+          {row.myRole === "host" &&
+            row.published &&
+            row.active &&
+            apply("Remove from public Live Plans", { action: "unpublish" })}
+          {row.active &&
+            row.cohosts?.map((id) => (
+              <React.Fragment key={id}>
+                {apply(
+                  `Remove cohost ${primaryIdentityText(row.approvers?.find((p) => p.id === id), id)}`,
+                  {
+                    action: "revoke_cohost",
+                    cohostId: id,
+                  },
+                )}
+              </React.Fragment>
+            ))}
         </View>
-      ))}
+        {place === "foot" && <Told>{said}</Told>}
+      </View>
     </View>
   );
+}
+function Told({ children }: { children: string }) {
+  return children ? <RoamNotice><Text accessibilityLiveRegion="polite" style={roam.strong}>{children}</Text></RoamNotice> : null;
 }
 
 type PanelProps = { momentId: string; canSchedule: boolean };
@@ -748,7 +725,7 @@ function OutingsForMember({ momentId, canSchedule }: PanelProps) {
   const [open, setOpen] = useState(false),
     [schedule, setSchedule] = useState(false),
     [rows, setRows] = useState<RoamOuting[]>([]);
-  const [message, setMessage] = useState(""),
+  const [message, setMessage] = useState(""), [pressed, setPressed] = useState<Pressed | null>(null),
     [busy, setBusy] = useState(false);
   const pending = useRef(false),
     alive = useRef(true);
@@ -759,14 +736,17 @@ function OutingsForMember({ momentId, canSchedule }: PanelProps) {
       alive.current = false;
     };
   }, []);
-  async function run(task?: () => Promise<string>) {
+  async function run(task?: () => Promise<string>, at: Pressed | null = null) {
     if (pending.current) return;
     pending.current = true;
-    setBusy(true);
-    setMessage("");
+    setBusy(true); setPressed(at);
+    setMessage(""); let result = "", went = true;
     try {
-      const result = task ? await task() : "";
-      if (task) intent.current = null;
+      if (task) await task().then((words) => { result = words; intent.current = null; }, (err: unknown) => {
+        // The outings stay. They are read again below, so that they show how it stands now.
+        went = false; result = errorCopy(err, "We could not confirm this. Refresh to see how it stands.");
+        if (alive.current) setMessage(result);
+      });
       const reply = await listOutings(momentId);
       if (alive.current) {
         setRows(reply.outings);
@@ -778,7 +758,9 @@ function OutingsForMember({ momentId, canSchedule }: PanelProps) {
         setRows([]);
         setMembers([]);
         setMessage(
-          errorCopy(err, "Refresh to check this outing."),
+          // That the list then cannot be read does not make an answer unknown.
+          result ? went ? `${result} The outings could not be loaded. Refresh to see them.` : result
+            : errorCopy(err, "The outings could not be loaded. Please try again."),
         );
       }
     } finally {
@@ -796,9 +778,9 @@ function OutingsForMember({ momentId, canSchedule }: PanelProps) {
       const r = await actOnOuting(row, cmd);
       return (
         receiptMessage[r.outcome] ??
-        "Refresh the outing to review its current status."
+        "Refresh to see how this outing stands."
       );
-    });
+    }, { outing: row.id, action: cmd.action });
   }
   function save(terms: DatedOuting) {
     const id = keyFor(JSON.stringify([momentId, terms]));
@@ -806,11 +788,12 @@ function OutingsForMember({ momentId, canSchedule }: PanelProps) {
       await createOuting(momentId, id, terms);
       if (alive.current) setSchedule(false);
       return "Outing scheduled.";
-    });
+    }, { outing: null, action: "schedule" });
   }
   if (!open)
     return (
       <Button
+        tone="ink"
         label="View dated outings"
         run={() => {
           setOpen(true);
@@ -818,30 +801,29 @@ function OutingsForMember({ momentId, canSchedule }: PanelProps) {
         }}
       />
     );
+  const onCard = rows.some((row) => answerPlace(pressed, row.id)), below = pressed?.action === "schedule" && rows.length > 0;
   return (
     <View style={s.group}>
       <InterruptedRoamActions />
-      <Text style={s.title}>Dated outings</Text>
-      {busy && <ActivityIndicator />}
-      {!!message && (
-        <Text accessibilityLiveRegion="polite" style={s.body}>
-          {message}
-        </Text>
-      )}
+      <Text accessibilityRole="header" style={[roam.chapter, s.chapter]}>Dated outings</Text>
+      {busy && <ActivityIndicator color={brand.ink} />}
+      {!onCard && !below && <Told>{message}</Told>}
       {!busy && !message && !rows.length && (
-        <Text style={s.body}>No outings scheduled.</Text>
+        <Text style={roam.text}>No outings scheduled.</Text>
       )}
       {rows.map((row) => (
-        <Outing key={row.id} row={row} submit={act} busy={busy} />
+        <Outing key={row.id} row={row} submit={act} busy={busy} said={message} place={answerPlace(pressed, row.id)} />
       ))}
-      <Button label="Refresh outings" run={() => void run()} disabled={busy} />
-      {canSchedule && (
-        <Button
-          label={schedule ? "Close scheduling" : "Schedule a dated outing"}
-          run={() => setSchedule(!schedule)}
-          disabled={busy}
-        />
-      )}
+      <View style={roam.acts}>
+        <Button label="Refresh outings" run={() => void run()} disabled={busy} />
+        {canSchedule && (
+          <Button
+            label={schedule ? "Close scheduling" : "Schedule a dated outing"}
+            run={() => setSchedule(!schedule)}
+            disabled={busy}
+          />
+        )}
+      </View>
       {canSchedule && schedule && (
         <Schedule
           draftScope={"schedule/" + momentId}
@@ -850,27 +832,15 @@ function OutingsForMember({ momentId, canSchedule }: PanelProps) {
           members={members}
         />
       )}
+      {below && <Told>{message}</Told>}
     </View>
   );
 }
 const s = StyleSheet.create({
-  group: { gap: space.sm },
-  card: {
-    gap: space.xs,
-    padding: space.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-  },
-  title: { ...typeStyle.bodyStrong, color: color.ink },
-  body: { ...typography.body, color: color.ink },
-  link: { ...typeStyle.bodyStrong, color: color.deep },
-  button: { alignSelf: "flex-start", paddingVertical: space.sm },
-  input: {
-    color: color.ink,
-    borderWidth: 1,
-    borderColor: color.haze,
-    borderRadius: radius.md,
-    padding: space.sm,
-  },
+  group: { gap: 14 },
+  /** The page around it has its own margin. */
+  chapter: { paddingHorizontal: 0, marginTop: 6 },
+  card: { borderRadius: corner.card, overflow: "hidden", backgroundColor: brand.soft },
+  rest: { padding: 16, gap: 12 },
+  closed: { ...StyleSheet.flatten(roam.strong), minHeight: 46, paddingVertical: 12 },
 });

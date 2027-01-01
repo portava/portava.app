@@ -183,7 +183,7 @@ jest.mock('../../../src/lib/eventRoleActions', () => {
 // ── Visual helpers ────────────────────────────────────────────────────────────
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/lib/visuals/resolveHeaderImage', () => ({
-  resolveHeaderImage: jest.fn().mockReturnValue(null),
+  resolveHeaderImage: jest.fn().mockReturnValue(null), fallbackSlug: () => 'generic-event',
 }));
 jest.mock('../../../src/lib/visuals/fallbackAssets', () => ({
   fallbackUriFor: jest.fn().mockReturnValue(null),

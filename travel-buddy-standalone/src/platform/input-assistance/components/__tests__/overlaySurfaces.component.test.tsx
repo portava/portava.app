@@ -256,7 +256,7 @@ test('§27/G172: an empty field renders the zero-state PANEL, framed as pre-typi
     ),
   );
   expect(r.getByTestId('ia-zero-state-panel')).toBeTruthy();
-  expect(r.getByText('RECENT')).toBeTruthy();
+  expect(r.getByText('Recent')).toBeTruthy();
   // the rows still render, and still through the virtualized container
   expect(r.queryAllByTestId(/^ia-entity-row-/).length).toBe(2);
 });

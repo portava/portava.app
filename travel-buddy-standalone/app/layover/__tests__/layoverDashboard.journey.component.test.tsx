@@ -115,8 +115,8 @@ const order = () => {
 };
 
 it.each([
-  ['with time left', false, ['hero', 'can-i-leave', 'return-card', 'layover-journey-card', 'plan']],
-  ['when it is time to go back', true, ['return-card', 'hero', 'can-i-leave', 'layover-journey-card', 'plan']],
+  ['with time left', false, ['hero', 'can-i-leave', 'plan', 'return-card', 'layover-journey-card']],
+  ['when it is time to go back', true, ['return-card', 'hero', 'can-i-leave', 'plan', 'layover-journey-card']],
 ])('the trip is below the return card %s', async (_, returnFirst, expected) => {
   (global as any).__overview = overview({ returnFirst: returnFirst as boolean });
   await open();
@@ -128,7 +128,7 @@ it.each([
 it('the dashboard does not wait for the trip', async () => {
   mockJourney.mockReturnValue(new Promise(() => {}));
   await open();
-  expect(order()).toEqual(['hero', 'can-i-leave', 'return-card', 'plan']);
+  expect(order()).toEqual(['hero', 'can-i-leave', 'plan', 'return-card']);
 });
 
 it.each([
@@ -139,7 +139,7 @@ it.each([
   mockJourney.mockImplementation(answer);
   await open();
   await act(async () => {});
-  expect(order().filter((id) => id !== 'layover-journey-card')).toEqual(['hero', 'can-i-leave', 'return-card', 'plan']);
+  expect(order().filter((id) => id !== 'layover-journey-card')).toEqual(['hero', 'can-i-leave', 'plan', 'return-card']);
   expect(screen.queryByText(/Part of your trip/)).toBeNull();
 });
 

@@ -6,8 +6,9 @@
  */
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { MapPin } from 'lucide-react-native';
-import { color, space, radius, type as t, icon } from '../theme/tokens.ts';
+import { CityPhoto } from './ui/CityPhoto.tsx';
+import { brand, corner } from '../theme/brand.ts';
+import { RouteStopMark } from './RouteStopMark.tsx';
 import type { FullRoutePlan } from '../services/routePlan.ts';
 
 interface Props {
@@ -21,58 +22,19 @@ interface Props {
 export function RouteMinimapView({ routePlan, height = 220 }: Props) {
   const { stops } = routePlan;
 
+  const next = stops.findIndex((stop) => stop.checkpointStatus === 'pending');
   return (
-    <View style={[s.container, { height }]}>
-      <View style={s.banner}>
-        <MapPin size={13} color={color.mute} />
-        <Text style={s.bannerText}>Map view is available in the mobile app.</Text>
+    <CityPhoto scene="road" shade="foot" width={900} height={700} style={[s.container, { minHeight: height }]}>
+      <View style={s.list} aria-hidden>
+        {stops.map((stop, idx) => <RouteStopMark key={stop.id} number={idx + 1} status={stop.checkpointStatus} next={idx === next} size="map" onMap />)}
       </View>
-      <View style={s.list}>
-        {stops.map((stop, idx) => (
-          <View key={stop.id} style={s.row}>
-            <View style={[
-              s.dot,
-              stop.checkpointStatus === 'arrived' && s.dotDone,
-              stop.checkpointStatus === 'pending' && idx === stops.findIndex((s) => s.checkpointStatus === 'pending') && s.dotNext,
-            ]}>
-              <Text style={s.dotLabel}>{idx + 1}</Text>
-            </View>
-            <Text style={s.stopTitle} numberOfLines={1}>{stop.title}</Text>
-          </View>
-        ))}
-      </View>
-    </View>
+      <Text style={s.bannerText}>Map view is available in the mobile app.</Text>
+    </CityPhoto>
   );
 }
 
 const s = StyleSheet.create({
-  container: {
-    borderRadius: radius.md,
-    backgroundColor: color.haze,
-    overflow: 'hidden',
-    padding: space.md,
-    gap: space.sm,
-  },
-  banner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  bannerText: {
-    ...t.small,
-    color: color.mute,
-  },
-  list: { gap: 6 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  dot: {
-    width: icon.s22, height: icon.s22,
-    borderRadius: icon.s22 / 2,
-    backgroundColor: '#E76F51',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dotDone: { backgroundColor: '#999' },
-  dotNext: { backgroundColor: color.deep },
-  dotLabel: { color: '#fff', fontSize: 10, fontWeight: '700' },
-  stopTitle: { ...t.small, color: color.ink, flex: 1 },
+  container: { borderRadius: corner.card, justifyContent: 'flex-end', padding: 20, gap: 14 },
+  bannerText: { fontSize: 17, lineHeight: 23, fontWeight: '700', letterSpacing: -0.35, color: brand.paper },
+  list: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
 });

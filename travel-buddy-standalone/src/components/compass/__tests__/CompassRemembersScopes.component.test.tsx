@@ -49,8 +49,8 @@ describe('CompassRemembers — scopes & circle names', () => {
         onTeach={noop} onEdit={noop} onForget={noop}
       />,
     );
-    expect(view.getByText('CIRCLE · LISBON CREW')).toBeTruthy();
-    expect(view.queryByText(/OWNER-1/)).toBeNull();
+    expect(view.getByText('Circle · Lisbon Crew')).toBeTruthy();
+    expect(view.queryByText(/OWNER-1/i)).toBeNull();
   });
 
   it('falls back to the generic circle label when the circle is unknown', async () => {
@@ -61,7 +61,7 @@ describe('CompassRemembers — scopes & circle names', () => {
         onTeach={noop} onEdit={noop} onForget={noop}
       />,
     );
-    expect(view.getByText('CIRCLE MEMORY')).toBeTruthy();
+    expect(view.getByText('Circle memory')).toBeTruthy();
   });
 
   it('shows teach target chips when circles are provided', async () => {

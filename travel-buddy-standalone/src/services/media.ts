@@ -213,20 +213,20 @@ export async function uploadMedia(media: PickedMedia, validateOpts?: ValidateMed
     // 401 means the session is invalid (expired, revoked, or user deleted).
     // Surface it as 'unauthenticated' so the composer can redirect to sign-in.
     if (apiRes.status === 401) {
-      return { ok: false, url: null, mediaType: null, errorKind: 'unauthenticated', message: 'Session expired — please sign in again.' };
+      return { ok: false, url: null, mediaType: null, errorKind: 'unauthenticated', message: 'Session expired. Please sign in again.' };
     }
     // 429 or explicit rate_limited code from the server.
     if (apiRes.status === 429 || (body as any)?.error === 'rate_limited') {
       return {
         ok: false, url: null, mediaType: null, errorKind: 'rate_limited',
-        message: (body as any)?.message ?? 'Too many uploads — please wait a moment and try again.',
+        message: (body as any)?.message ?? 'Too many uploads. Please wait a moment and try again.',
       };
     }
     // invalid_payload: the file was unreadable or malformed on the server side.
     if ((body as any)?.error === 'invalid_payload') {
       return {
         ok: false, url: null, mediaType: null, errorKind: 'invalid_payload',
-        message: (body as any)?.message ?? "This file couldn't be read — try a different photo.",
+        message: (body as any)?.message ?? "This file couldn't be read. Try a different photo.",
       };
     }
     return {

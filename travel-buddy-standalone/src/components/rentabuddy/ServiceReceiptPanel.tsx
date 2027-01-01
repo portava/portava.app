@@ -1,7 +1,8 @@
 import { changeNotice, noReply, REPEAT_IS_SAFE } from '../../services/rentABuddyBookingErrors.ts';
 import { isTemporaryFailure } from '../../lib/refreshFailure.ts';
 import React, { useCallback, useRef, useState } from 'react';
-import { Alert, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, StyleSheet, View } from 'react-native';
+import { Star } from 'lucide-react-native';
 import { router, useFocusEffect } from 'expo-router';
 import {
   appealServiceReview,
@@ -14,10 +15,11 @@ import {
   type ServiceReviewReceipt,
 } from '../../services/rentABuddy.ts';
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
-import { color, radius, space } from '../../theme/tokens.ts';
+import { brand, corner } from '../../theme/brand.ts';
 import { dayTime } from '../../lib/dateTime/dayTime.ts';
-import { SmallButton } from '../ui/SmallButton.tsx';
-import { TextBox } from '../ui/TextBox.tsx';
+import { SettingsButton } from '../settings/SettingsUI.tsx';
+import { Choices, FieldBox } from './BookingForm.tsx';
+import { Heading, Line, PriceLine, Words } from './BookingKit.tsx';
 import { TryAgain } from '../ui/TryAgain.tsx';
 import { formatMinorUnits, minorToTyped, typedToMinor } from '../../lib/currencyDigits.ts';
 
@@ -47,16 +49,14 @@ function ReviewReceipt({ receipt, refresh }: { receipt: ServiceReviewReceipt; re
   }
   return (
     <View style={s.card}>
-      <Text>
-        {receipt.authored ? 'Your review' : 'Review of your service'} · {receipt.rating}/5
-      </Text>
-      {receipt.body && <Text>{receipt.body}</Text>}
+      <Line icon={Star}>{receipt.authored ? 'Your review' : 'Review of your service'} · {receipt.rating}/5</Line>
+      {receipt.body && <Words>{receipt.body}</Words>}
       {receipt.appeal_state ? (
-        <Text>Appeal · {receipt.appeal_state.replace(/_/g, ' ')}</Text>
+        <Words as="strong">Appeal · {receipt.appeal_state.replace(/_/g, ' ')}</Words>
       ) : editing ? (
         <>
-          <TextInput
-            style={s.input}
+          <FieldBox
+            style={s.many}
             accessibilityLabel="Reason for appeal"
             placeholder="Reason for appeal"
             maxLength={2000}
@@ -64,10 +64,10 @@ function ReviewReceipt({ receipt, refresh }: { receipt: ServiceReviewReceipt; re
             value={reason}
             onChangeText={setReason}
           />
-          <SmallButton label="Submit appeal" disabled={busy || !reason.trim()} onPress={send} />
+          <SettingsButton tone="ink" label="Submit appeal" disabled={busy || !reason.trim()} onPress={send} />
         </>
       ) : (
-        <SmallButton label="Appeal this review" onPress={() => setEditing(true)} />
+        <SettingsButton tone="paper" label="Appeal this review" onPress={() => setEditing(true)} />
       )}
     </View>
   );
@@ -111,14 +111,13 @@ function CashEntry({
   }
   return (
     <View style={s.card}>
-      <Text>{transfer.mine ? 'Update your cash report' : 'Record the cash you exchanged'}</Text>
-      <TextBox label="Amount" placeholder="0.00" keyboardType="decimal-pad" value={amount} onChangeText={setAmount} />
-      <TextBox label="Currency" placeholder="USD" value={code} autoCapitalize="characters" autoCorrect={false} maxLength={3} onChangeText={setCode} />
-      <View style={s.choices}>
-        <SmallButton label="Paid to the Buddy" selected={direction === 'to_buddy'} onPress={() => setDirection('to_buddy')} />
-        <SmallButton label="Paid back to the traveler" selected={direction === 'to_traveler'} onPress={() => setDirection('to_traveler')} />
-      </View>
-      <SmallButton
+      <Words as="strong">{transfer.mine ? 'Update your cash report' : 'Record the cash you exchanged'}</Words>
+      <FieldBox label="Amount" placeholder="0.00" keyboardType="decimal-pad" value={amount} onChangeText={setAmount} />
+      <FieldBox label="Currency" placeholder="USD" value={code} autoCapitalize="characters" autoCorrect={false} maxLength={3} onChangeText={setCode} />
+      <Choices paper options={[{ key: 'to_buddy' as const, label: 'Paid to the Buddy' }, { key: 'to_traveler' as const, label: 'Paid back to the traveler' }]} chosen={direction} onPick={setDirection} />
+      <SettingsButton
+        tone="ink"
+        busy={busy}
         label="Save my cash report"
         onPress={save}
         disabled={busy || amountMinor === null || amountMinor > MOST}
@@ -174,7 +173,8 @@ function Receipts({ bookingId }: { bookingId: string }) {
   return (
     <View style={s.section}>
       {review?.eligible && (
-        <SmallButton
+        <SettingsButton
+          tone="ink"
           label="Leave a review"
           onPress={() => router.push({ pathname: '/(rent-a-buddy)/review', params: { bookingId } })}
         />
@@ -183,22 +183,24 @@ function Receipts({ bookingId }: { bookingId: string }) {
         <ReviewReceipt key={r.id} receipt={r} refresh={refresh} />
       ))}
       {statement && (
-        <View style={s.card}>
-          <Text style={s.title}>Service settlement</Text>
-          <Text>{words(statement.state)}</Text>
+        <View style={s.settlement}>
+          <Heading>Service settlement</Heading>
+          <Words as="lead">{words(statement.state)}</Words>
           {statement.currentPaymentState && statement.currentPaymentState !== 'current' && (
-            <Text>Current payment status · {statement.currentPaymentState.replace(/_/g, ' ')}</Text>
+            <Words as="strong">Current payment status · {statement.currentPaymentState.replace(/_/g, ' ')}</Words>
           )}
-          {statement.dueMinor != null && (
-            <Text>Service amount · {money(statement.dueMinor, statement.currency)}</Text>
-          )}
-          <Text>Current card balance · {money(statement.currentCardNetMinor ?? statement.cardNetMinor, statement.currency)}</Text>
-          <Text>Agreed cash balance · {money(statement.cashNetMinor, statement.currency)}</Text>
+          <View style={s.lines}>
+            {statement.dueMinor != null && (
+              <PriceLine label="Service amount" value={money(statement.dueMinor, statement.currency)} />
+            )}
+            <PriceLine label="Current card balance" value={money(statement.currentCardNetMinor ?? statement.cardNetMinor, statement.currency)} />
+            <PriceLine label="Agreed cash balance" value={money(statement.cashNetMinor, statement.currency)} />
+            {!!statement.confirmedCorrectionCount && (
+              <PriceLine label="Linked payment corrections" value={String(statement.confirmedCorrectionCount)} />
+            )}
+          </View>
           {statement.nextUpdate && (
-            <Text>Next Finance update · {dayTime(statement.nextUpdate)}</Text>
-          )}
-          {!!statement.confirmedCorrectionCount && (
-            <Text>Linked payment corrections · {statement.confirmedCorrectionCount}</Text>
+            <Words as="quiet">Next Finance update · {dayTime(statement.nextUpdate)}</Words>
           )}
           {statement.state !== 'reconciled' && (
             <>
@@ -221,7 +223,7 @@ function Receipts({ bookingId }: { bookingId: string }) {
                 />
               )}
               {transfers.length > 0 && (!extra || transfers.some((t) => t.transferId === extra)) && (
-                <SmallButton
+                <SettingsButton
                   label="Report another completed cash exchange"
                   onPress={async () => {
                     const { uuid } = await import('expo-modules-core');
@@ -231,21 +233,21 @@ function Receipts({ bookingId }: { bookingId: string }) {
               )}
             </>
           )}
-          <SmallButton label="Refresh settlement" onPress={refresh} />
+          <SettingsButton label="Refresh settlement" onPress={refresh} />
         </View>
       )}
-      {error && <Text accessibilityRole="alert" style={s.failed}>
+      {error && <Words as="strong" accessibilityRole="alert">
         {review || settlement ? 'Some of this could not be refreshed and may be out of date.' : 'Reviews and receipts of this booking could not be loaded.'}
-      </Text>}
-      {error && <TryAgain onPress={refresh} />}
+      </Words>}
+      {error && <View style={s.again}><TryAgain onPress={refresh} /></View>}
     </View>
   );
 }
 const s = StyleSheet.create({
-  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  section: { gap: space.md },
-  card: { padding: space.md, gap: space.sm, backgroundColor: color.paper, borderRadius: radius.md },
-  input: { borderWidth: 1, borderColor: color.mute, borderRadius: radius.md, padding: space.sm },
-  title: { fontWeight: '600' },
-  failed: { textAlign: 'center' },
+  section: { gap: 14 },
+  card: { padding: 20, gap: 12, backgroundColor: brand.soft, borderRadius: corner.card },
+  settlement: { gap: 14, marginTop: 26 },
+  lines: { gap: 6 },
+  many: { minHeight: 104 },
+  again: { alignItems: 'flex-start' },
 });

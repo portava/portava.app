@@ -1,19 +1,23 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View, Text, TextInput, FlatList, ActivityIndicator,
-  Pressable, StyleSheet, LayoutAnimation,
+  Platform, Pressable, StyleSheet, LayoutAnimation, useWindowDimensions,
+  type NativeScrollEvent, type NativeSyntheticEvent, type TextStyle,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { notDone } from '../src/lib/notDone';
 import { KeyboardSafeScrollView } from '../src/components/ui/KeyboardSafeView';
 import { router } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
-import { Search, X, RefreshCw, Sparkles, Users } from 'lucide-react-native';
-import { AppHeader } from '../src/components/ui/AppHeader';
+import { ChevronLeft, Search, X, RefreshCw, Users } from 'lucide-react-native';
+import { FrontStatusBar } from '../src/components/ui/FrontStatusBar.tsx';
+import { PageHero } from '../src/components/trips/PageHero.tsx';
 import { ProfileCard } from '../src/components/cards/ProfileCard';
 import { ProfileSkeleton } from '../src/components/loading/ProfileSkeleton';
 import { EmptyState } from '../src/components/ui/EmptyState';
 import { ErrorState } from '../src/components/ui/ErrorState';
 import { searchUsers, getSuggestedTravelers, clearSuggestionsSeen, followUser, unfollowUser, type TravelerSearchResult } from '../src/services/follows';
-import { color, space, radius, type as t } from '../src/theme/tokens'; import { primaryIdentityText } from '../src/lib/displayIdentity.ts';
+import { brand, voice } from '../src/theme/brand.ts';
+import { avatar } from '../src/theme/tokens.ts'; import { primaryIdentityText } from '../src/lib/displayIdentity.ts';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
 import { PlainBottomFiller } from '../src/hooks/useBottomInset'; import { useInputAccountEpoch } from '../src/platform/input-assistance/hooks/useInputAccountEpoch'; import { currentDiscoveryScope } from '../src/services/discoveryViewerScope';
 
@@ -46,6 +50,7 @@ function FindTravelers({ epoch }: { epoch: number }) {
   const searchSeqRef = useRef(0);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = useRef<TextInput>(null);
+  const [focused, setFocused] = useState(false);
 
   const suggestionSeqRef = useRef(0); const loadSuggestions = useCallback(async () => {
     const seq = ++suggestionSeqRef.current; setLoadingSuggestions(true);
@@ -210,178 +215,180 @@ function FindTravelers({ epoch }: { epoch: number }) {
   const showEmpty = searched && !loading && !searchFailed && results.length === 0;
   const showIdle = !searched && !loading && !query.trim();
 
+  const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  const barHeight = insets.top + BAR;
+  // Whether the headline has reached the bar with the field, which is white from there on: no words run behind it or the clock.
+  const [past, setPast] = useState(false);
+  const wordsTop = useRef(0);
+  const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    navBarScrollHandler(event);
+    setPast(wordsTop.current > 0 && event.nativeEvent.contentOffset.y > wordsTop.current - barHeight);
+  }, [navBarScrollHandler, barHeight]);
+  // The two lists are mounted one after the other (their keys), so each begins at its top.
+  useEffect(() => { setPast(false); wordsTop.current = 0; }, [showIdle]);
+  const overPhoto = showIdle && !past;
+
+  const renderPerson = (item: TravelerSearchResult, large: boolean) => {
+    const isFollowing = followOverrides.has(item.id) ? followOverrides.get(item.id)! : item.isFollowing;
+    const requestPending = requestPendingOverrides.has(item.id) ? requestPendingOverrides.get(item.id)! : (item.friendRequestPending ?? false);
+    return (
+      <ProfileCard
+        id={item.id}
+        displayName={primaryIdentityText(item)}
+        handle={item.username}
+        avatarUrl={item.avatarUrl}
+        isVerified={item.verified}
+        isFollowing={isFollowing}
+        isPrivate={item.isPrivate}
+        requestPending={requestPending}
+        onPress={() => router.push(`/u/${item.username ?? item.id}` as any)}
+        onFollow={item.isPrivate ? undefined : () => handleFollow(item.id, isFollowing)}
+        onRequest={item.isPrivate ? () => handleRequest(item.id, requestPending) : undefined}
+        large={large}
+      />
+    );
+  };
+
+  const shownSuggestions = suggestionsFailed && !loadingSuggestions ? NOBODY : suggestions;
+
   return (
     <View style={styles.root}>
-      <AppHeader variant="detail" title="Find Travelers" onBack={() => returnToPreviousScreen('/')} />
-
+      <FrontStatusBar style={overPhoto ? 'light' : 'dark'} />
       <KeyboardSafeScrollView>
-        <View style={styles.searchRow}>
-          <Search size={16} color={color.mute} style={styles.searchIcon} />
-          <TextInput
-            ref={inputRef}
-            style={styles.input}
-            placeholder="Search by name or @username" accessibilityLabel="Search by name or @username"
-            placeholderTextColor={color.mute}
-            value={query}
-            onChangeText={setQuery}
-            autoCapitalize="none"
-            autoCorrect={false}
-            returnKeyType="search"
-            clearButtonMode="never"
-          />
-          {query.length > 0 && (
-            <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={handleClear} style={styles.clearBtn} hitSlop={{ top: 11, right: 13, bottom: 11, left: 8 }}>
-              <X size={15} color={color.mute} />
-            </Pressable>
-          )}
+        {/* Over the photograph, and white after it. It stays where it is, so that the field never loses the keyboard. Before the people: the way back and the field are reached first. */}
+        <View style={[styles.bar, !overPhoto && styles.barWhite, { paddingTop: insets.top + 6 }]} pointerEvents="box-none">
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/')}
+            style={({ pressed }) => [styles.round, !overPhoto && styles.roundSoft, pressed && styles.pressed]}>
+            <ChevronLeft size={26} strokeWidth={2.3} color={brand.ink} />
+          </Pressable>
+          <View style={[styles.field, !overPhoto && styles.roundSoft, focused && Platform.OS === 'web' && styles.fieldFocused]}>
+            <Search size={20} strokeWidth={2.4} color={brand.ink} />
+            <TextInput
+              ref={inputRef}
+              style={styles.input}
+              placeholder="Search by name or @username" accessibilityLabel="Search by name or @username"
+              placeholderTextColor={brand.secondary}
+              value={query}
+              onChangeText={setQuery}
+              onFocus={() => setFocused(true)}
+              onBlur={() => setFocused(false)}
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="search"
+              clearButtonMode="never"
+            />
+            {query.length > 0 && (
+              <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={handleClear} style={({ pressed }) => [styles.clear, pressed && styles.pressed]}>
+                <X size={20} strokeWidth={2.4} color={brand.ink} />
+              </Pressable>
+            )}
+          </View>
         </View>
 
-        {loading && (
-          <View style={styles.list}>
-            <ProfileSkeleton />
-            <ProfileSkeleton />
-            <ProfileSkeleton />
-          </View>
-        )}
-
-        {/* Idle state: show suggestions if available, otherwise placeholder */}
-        {!loading && showIdle && (
-          suggestionsFailed && !loadingSuggestions ? (
-            <View style={styles.center}>
-              <ErrorState
-                message="We couldn't load suggestions just now."
-                onRetry={() => { void loadSuggestions(); }}
-              />
-            </View>
-          ) : suggestions.length > 0 ? (
-            <FlatList
-              data={suggestions}
-              keyExtractor={(item) => item.id}
-              contentContainerStyle={styles.list}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-              onScroll={navBarScrollHandler}
-              scrollEventThrottle={16}
-              ListHeaderComponent={
-                <View style={styles.sectionHeaderRow}>
-                  <Text style={styles.sectionHeader}>People you may know</Text>
-                  <Pressable accessibilityRole="button" accessibilityLabel="Refresh suggestions" accessibilityState={{ busy: refreshingSuggestions }}
-                    onPress={handleRefreshSuggestions}
-                    hitSlop={10}
-                    disabled={refreshingSuggestions || loadingSuggestions}
-                    style={styles.sectionRefreshBtn}
-                  >
-                    {refreshingSuggestions ? (
-                      <ActivityIndicator size="small" color={color.signal} />
-                    ) : (
-                      <RefreshCw size={14} color={color.signal} />
-                    )}
-                  </Pressable>
-                </View>
-              }
-              ListFooterComponent={
-                <>
-                  {loadingSuggestions ? (
-                    <View style={{ gap: space.sm, marginTop: space.sm }}>
-                      <ProfileSkeleton />
-                      <ProfileSkeleton />
-                    </View>
-                  ) : null}
-                  <PlainBottomFiller />
-                </>
-              }
-              renderItem={({ item }) => {
-                const isFollowing = followOverrides.has(item.id) ? followOverrides.get(item.id)! : item.isFollowing;
-                const requestPending = requestPendingOverrides.has(item.id) ? requestPendingOverrides.get(item.id)! : (item.friendRequestPending ?? false);
-                return (
-                  <ProfileCard
-                    id={item.id}
-                    displayName={primaryIdentityText(item)}
-                    handle={item.username}
-                    avatarUrl={item.avatarUrl}
-                    isVerified={item.verified}
-                    isFollowing={isFollowing}
-                    isPrivate={item.isPrivate}
-                    requestPending={requestPending}
-                    onPress={() => router.push(`/u/${item.username ?? item.id}` as any)}
-                    onFollow={item.isPrivate ? undefined : () => handleFollow(item.id, isFollowing)}
-                    onRequest={item.isPrivate ? () => handleRequest(item.id, requestPending) : undefined}
-                  />
-                );
-              }}
-            />
-          ) : loadingSuggestions ? (
-            <View style={styles.list}>
-              <Text style={styles.sectionHeader}>People you may know</Text>
-              <View style={{ gap: space.sm }}>
-                <ProfileSkeleton />
-                <ProfileSkeleton />
-                <ProfileSkeleton />
-              </View>
-            </View>
-          ) : hasHadSuggestions ? (
-            <View style={styles.center}>
-              <EmptyState
-                icon={Users}
-                title="You've seen everyone for now"
-                description="Refresh to discover new travelers"
-                primaryAction={{
-                  label: refreshingSuggestions ? '…' : 'See new faces',
-                  onPress: handleRefreshSuggestions,
-                }}
-              />
-            </View>
-          ) : (
-            <EmptyState
-              icon={Users}
-              title="Find your next travel buddy"
-              description="Search by name or @username to discover travelers"
-            />
-          )
-        )}
-
-        {!loading && searchFailed && !!query.trim() && (
-          <ErrorState
-            message="We couldn't search travelers just now. Nothing was searched, so this doesn't mean no one matched."
-            onRetry={() => { void runSearch(query); }}
-          />
-        )}
-
-        {!loading && showEmpty && (
-          <EmptyState
-            icon={Users}
-            title="No travelers found"
-            description="Try a different name or @username"
-          />
-        )}
-
-        {!loading && results.length > 0 && (
+        {showIdle ? (
+          /* Idle state: show suggestions if available, otherwise placeholder */
           <FlatList
-            data={results}
+            key="suggestions"
+            data={shownSuggestions}
             keyExtractor={(item) => item.id}
             contentContainerStyle={styles.list}
             keyboardShouldPersistTaps="handled"
-            onScroll={navBarScrollHandler}
+            showsVerticalScrollIndicator={false}
+            onScroll={onScroll}
             scrollEventThrottle={16}
-            renderItem={({ item }) => {
-              const isFollowing = followOverrides.has(item.id) ? followOverrides.get(item.id)! : item.isFollowing;
-              const requestPending = requestPendingOverrides.has(item.id) ? requestPendingOverrides.get(item.id)! : (item.friendRequestPending ?? false);
-              return (
-                <ProfileCard
-                  id={item.id}
-                  displayName={primaryIdentityText(item)}
-                  handle={item.username}
-                  avatarUrl={item.avatarUrl}
-                  isVerified={item.verified}
-                  isFollowing={isFollowing}
-                  isPrivate={item.isPrivate}
-                  requestPending={requestPending}
-                  onPress={() => router.push(`/u/${item.username ?? item.id}` as any)}
-                  onFollow={item.isPrivate ? undefined : () => handleFollow(item.id, isFollowing)}
-                  onRequest={item.isPrivate ? () => handleRequest(item.id, requestPending) : undefined}
+            ListHeaderComponent={
+              <>
+                <PageHero scene="friends" lead="Find" accent="Travelers" share={height < 640 ? 0.4 : 0.48}
+                  onWordsLayout={event => { wordsTop.current = event.nativeEvent.layout.y + WORDS_BEGIN; }} top={<View style={{ height: barHeight }} />} />
+                {shownSuggestions.length > 0 || loadingSuggestions ? (
+                  <View style={styles.headingRow}>
+                    <Text style={styles.heading} accessibilityRole="header">People you may know</Text>
+                    {shownSuggestions.length > 0 ? (
+                      <Pressable accessibilityRole="button" accessibilityLabel="Refresh suggestions" accessibilityState={{ busy: refreshingSuggestions }}
+                        onPress={handleRefreshSuggestions}
+                        disabled={refreshingSuggestions || loadingSuggestions}
+                        style={({ pressed }) => [styles.round, styles.roundSoft, pressed && styles.pressed]}
+                      >
+                        {refreshingSuggestions ? (
+                          <ActivityIndicator size="small" color={brand.ink} />
+                        ) : (
+                          <RefreshCw size={20} strokeWidth={2.3} color={brand.ink} />
+                        )}
+                      </Pressable>
+                    ) : null}
+                  </View>
+                ) : null}
+              </>
+            }
+            renderItem={({ item, index }) => renderPerson(item, index === 0)}
+            ListEmptyComponent={
+              suggestionsFailed && !loadingSuggestions ? (
+                <ErrorState
+                  message="We couldn't load suggestions just now."
+                  onRetry={() => { void loadSuggestions(); }}
                 />
-              );
-            }}
+              ) : loadingSuggestions ? null : hasHadSuggestions ? (
+                <EmptyState
+                  icon={Users}
+                  title="You've seen everyone for now"
+                  description="Refresh to discover new travelers"
+                  primaryAction={{
+                    label: refreshingSuggestions ? 'Looking for new faces' : 'See new faces',
+                    onPress: handleRefreshSuggestions,
+                  }}
+                />
+              ) : (
+                <EmptyState
+                  icon={Users}
+                  title="Find your next travel buddy"
+                  description="Search by name or @username to discover travelers"
+                />
+              )
+            }
+            ListFooterComponent={
+              <>
+                {loadingSuggestions ? (
+                  <View accessible accessibilityLabel="Loading suggestions">
+                    <ProfileSkeleton />
+                    <ProfileSkeleton />
+                    {shownSuggestions.length === 0 ? <ProfileSkeleton /> : null}
+                  </View>
+                ) : null}
+                <PlainBottomFiller />
+              </>
+            }
+          />
+        ) : (
+          <FlatList
+            key="results"
+            data={loading ? NOBODY : results}
+            keyExtractor={(item) => item.id}
+            contentContainerStyle={[styles.list, { paddingTop: barHeight + 6 }]}
+            keyboardShouldPersistTaps="handled"
+            onScroll={onScroll}
+            scrollEventThrottle={16}
+            renderItem={({ item }) => renderPerson(item, false)}
+            ListEmptyComponent={
+              loading ? (
+                <View accessible accessibilityLabel="Searching">
+                  <ProfileSkeleton />
+                  <ProfileSkeleton />
+                  <ProfileSkeleton />
+                </View>
+              ) : searchFailed && !!query.trim() ? (
+                <ErrorState
+                  message="We couldn't search travelers just now. Nothing was searched, so this doesn't mean no one matched."
+                  onRetry={() => { void runSearch(query); }}
+                />
+              ) : showEmpty ? (
+                <EmptyState
+                  icon={Users}
+                  title="No travelers found"
+                  description="Try a different name or @username"
+                />
+              ) : null
+            }
             ListFooterComponent={<PlainBottomFiller />}
           />
         )}
@@ -390,101 +397,28 @@ function FindTravelers({ epoch }: { epoch: number }) {
   );
 }
 
+/** The row with the field, under the clock. */
+const BAR = 66; const WORDS_BEGIN = 26; // the room above the headline inside its box, less a little
+const NOBODY: TravelerSearchResult[] = [];
+/** A browser draws a square around the words inside the round field. The field has an edge of its own while it is typed in. */
+const NO_SQUARE = (Platform.OS === 'web' ? { outlineStyle: 'none' } : null) as TextStyle | null;
+
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: color.paper,
-  },
-  searchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginHorizontal: space.lg,
-    marginVertical: space.md,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    paddingHorizontal: space.md,
-    height: 44,
-  },
-  searchIcon: {
-    marginRight: space.sm,
-  },
-  input: {
-    flex: 1,
-    fontSize: 15,
-    color: color.ink,
-    height: '100%',
-  },
-  clearBtn: {
-    padding: 4,
-    marginLeft: space.sm,
-  },
-  list: {
-    padding: space.lg,
-    gap: space.sm,
-  },
-  sectionHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: space.sm,
-  },
-  sectionHeader: {
-    ...t.small,
-    color: color.mute,
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-  },
-  sectionRefreshBtn: {
-    width: 24,
-    height: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: space.xl,
-    gap: space.sm,
-    paddingBottom: 60,
-  },
-  idleIcon: {
-    fontSize: 48,
-    marginBottom: space.sm,
-  },
-  idleTitle: {
-    ...t.bodyStrong,
-    color: color.ink,
-    textAlign: 'center',
-  },
-  idleSub: {
-    fontSize: 13,
-    color: color.mute,
-    textAlign: 'center',
-    lineHeight: 18,
-  },
-  newFacesBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: color.signal,
-    paddingHorizontal: space.lg,
-    paddingVertical: 10,
-    borderRadius: radius.pill,
-    marginTop: space.sm,
-    minWidth: 44,
-    justifyContent: 'center',
-  },
-  newFacesBtnDisabled: {
-    opacity: 0.5,
-  },
-  newFacesBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: color.onInk,
-  },
+  root: { flex: 1, width: '100%', maxWidth: 720, alignSelf: 'center', backgroundColor: brand.paper },
+  pressed: { opacity: 0.88, transform: [{ scale: 0.975 }] },
+
+  bar: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 5, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingBottom: 8 },
+  barWhite: { backgroundColor: brand.paper },
+  round: { width: avatar.s48, height: avatar.s48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.paper },
+  roundSoft: { backgroundColor: brand.soft },
+  field: { flex: 1, minWidth: 0, minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 26, paddingLeft: 17, paddingRight: 4, borderWidth: 2, borderColor: 'transparent', backgroundColor: brand.paper },
+  fieldFocused: { borderColor: brand.ink },
+  input: { flex: 1, minWidth: 0, minHeight: 44, padding: 0, fontSize: 16, fontWeight: '600', letterSpacing: -0.4, color: brand.ink, ...NO_SQUARE },
+  clear: { width: avatar.s44, height: avatar.s44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+
+  list: { flexGrow: 1 },
+  headingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 48, paddingLeft: 20, paddingRight: 16, marginTop: 22, marginBottom: 4 },
+  heading: { ...voice.section, color: brand.ink, flexShrink: 1 },
 });
 
 /** Each account starts empty: a query or list typed by one is never shown to the next. */

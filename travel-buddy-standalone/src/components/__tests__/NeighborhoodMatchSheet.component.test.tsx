@@ -124,10 +124,10 @@ describe('NeighborhoodMatchSheet — full two-step flow', () => {
     nb.setTripAreaPreferences.mockResolvedValueOnce(false);
     const { NeighborhoodMatchSheet } = require('../trip/NeighborhoodMatchSheet.tsx');
     const view = await render(React.createElement(NeighborhoodMatchSheet, { visible: true, tripId: TRIP_ID, onClose: jest.fn() }));
-    await act(async () => { fireEvent.press(view.getByText('Find neighborhoods →')); });
+    await act(async () => { fireEvent.press(view.getByText('Find neighborhoods')); });
     expect(alert).toHaveBeenCalledWith('Could not save what matters to you', expect.any(String));
     expect(nb.fetchNeighborhoodMatch).not.toHaveBeenCalled();
-    expect(view.getByText('Find neighborhoods →')).toBeTruthy();
+    expect(view.getByText('Find neighborhoods')).toBeTruthy();
     alert.mockRestore();
   });
 
@@ -161,7 +161,7 @@ describe('NeighborhoodMatchSheet — full two-step flow', () => {
     fireEvent.press(view.getByText('Inside the Action'));
 
     await act(async () => {
-      fireEvent.press(view.getByText('Find neighborhoods →'));
+      fireEvent.press(view.getByText('Find neighborhoods'));
     });
 
     // ── Step 2: area names ───────────────────────────────────────────────────
@@ -189,7 +189,7 @@ describe('NeighborhoodMatchSheet — full two-step flow', () => {
     expect(view.getByText('Neighborhood data © OpenStreetMap contributors.')).toBeTruthy();
 
     // ── Step 2: "Check this location" CTA present ─────────────────────────────
-    for (const name of ['Check this location', '← Adjust preferences', 'Close']) expect(view.getByRole('button', { name })).toBeTruthy();
+    for (const name of ['Check this location', 'Adjust preferences', 'Close']) expect(view.getByRole('button', { name })).toBeTruthy();
   });
 });
 

@@ -245,6 +245,9 @@ const session = ({ status, tripId = 'trip-abc' }: Timer) => ({
 const PROMPT = "We couldn't confirm you're safe";
 const CARD = 'Check-in missed';
 const press = async (text: string) => { await act(async () => { await fireEvent.press(screen.getByText(text)); }); };
+/** A button of the question. The card below it can carry the same words, so the question's is the last one. */
+const inQuestion = (text: string) => { expect(screen.getByText(PROMPT)).toBeTruthy(); return screen.getAllByText(text).at(-1)!; };
+const answer = async (text: string) => { await act(async () => { await fireEvent.press(inQuestion(text)); }); };
 /** Open the page and let the trip, preview and timer answers arrive. */
 async function open(read: typeof mockTripRead, preview: () => Promise<unknown> = async () => null) {
   mockTripRead = read; mockPreview.mockImplementation(preview);
@@ -297,15 +300,15 @@ describe('Trip Detail — Safe Return without the trip', () => {
 
   it.each(PAGES)('%s: the missed check-in is asked, and "I\'m Safe" ends it', async (_name, show, says) => {
     await show();
-    if (says) expect(screen.getByText(says)).toBeTruthy();
+    if (says) expect(screen.getByLabelText(says)).toBeTruthy();
     expect(screen.getByText(PROMPT)).toBeTruthy();
     expect(screen.getByText(CARD)).toBeTruthy();
     expect(screen.queryByText(/Lisbon/)).toBeNull();
-    await press("✓  I'm Safe");
+    await answer("I'm Safe");
     expect(requests).toEqual(['GET /active', 'POST /timer/confirm']);
     expect(screen.queryByText(PROMPT)).toBeNull();
     expect(screen.queryByText(CARD)).toBeNull();
-    if (says) expect(screen.getByText(says)).toBeTruthy();
+    if (says) expect(screen.getByLabelText(says)).toBeTruthy();
     expect(mockCheckStamps).toHaveBeenCalledTimes(1);
   });
 
@@ -331,7 +334,7 @@ describe('Trip Detail — Safe Return without the trip', () => {
     expect(screen.getByText(PROMPT)).toBeTruthy();
     expect(screen.getByText(CARD)).toBeTruthy();
     global.fetch = played;
-    await press("✓  I'm Safe");
+    await answer("I'm Safe");
     expect(requests).toEqual(['GET /active', 'POST /timer/confirm']);
     expect(screen.queryByText(CARD)).toBeNull();
   });
@@ -344,7 +347,7 @@ describe('Trip Detail — Safe Return without the trip', () => {
       expect(screen.queryByText(/I'm Safe/)).toBeNull();
       expect(screen.queryByText(/\+15 min|Extend 15 minutes/)).toBeNull();
       expect(screen.getAllByText('Open your layover')).toHaveLength(where === 'question' ? 2 : 1);
-      await press(where === 'question' ? "✓  I'm back at the airport" : "I'm back at the airport");
+      await (where === 'question' ? answer : press)("I'm back at the airport");
       expect(requests).toEqual(['GET /active', 'arrival']);
       expect(screen.queryByText(PROMPT)).toBeNull();
       expect(screen.queryByText(CARD)).toBeNull();
@@ -366,7 +369,7 @@ describe('Trip Detail — Safe Return without the trip', () => {
     timer = { status: 'missed', tripId: null, layover: { id: 'layover-1', live: false } };
     await open('gone');
     expect(screen.queryByText(/\+15 min|Extend 15 minutes/)).toBeNull();
-    await press("✓  I'm Safe");
+    await answer("I'm Safe");
     expect(requests).toEqual(['GET /active', 'POST /timer/confirm']);
     expect(screen.queryByText(CARD)).toBeNull();
   });
@@ -379,10 +382,10 @@ describe('Trip Detail — Safe Return without the trip', () => {
   ] as const)('a refusal (%s %s) is told with its reason, in the question and on the card, and the timer stays', async (status, reason, title, body) => {
     refusal = [status, reason];
     await open('gone');
-    for (const button of ["✓  I'm Safe", "I'm Safe"]) {
-      if (button === "I'm Safe") await press('Dismiss for now');
+    for (const where of ['question', 'card']) {
+      if (where === 'card') await press('Dismiss for now');
       jest.mocked(Alert.alert).mockClear();
-      await press(button);
+      await (where === 'question' ? answer : press)("I'm Safe");
       expect(Alert.alert).toHaveBeenCalledTimes(1);
       expect(Alert.alert).toHaveBeenCalledWith(title, expect.stringMatching(body));
       expect(screen.getByText(CARD)).toBeTruthy();
@@ -394,9 +397,9 @@ describe('Trip Detail — Safe Return without the trip', () => {
     refusal = [403, 'record_airport_arrival_on_layover'];
     await open('gone');
     timer = { ...timer, layover: { id: 'layover-1', live: true } };
-    await press("✓  I'm Safe");
+    await answer("I'm Safe");
     expect(screen.queryByText(/I'm Safe/)).toBeNull();
-    expect(screen.getByText("✓  I'm back at the airport")).toBeTruthy();
+    expect(screen.getAllByText("I'm back at the airport")).toHaveLength(2); // in the question and on the card
   });
 
   /** Another page of the app with the same timer, as /safety-history over this one. */
@@ -422,7 +425,7 @@ describe('Trip Detail — Safe Return without the trip', () => {
     await render(<><TripDetail /><OtherPage /></>);
     await act(async () => {});
     expect(screen.getAllByText(CARD)).toHaveLength(2);
-    await press("✓  I'm Safe");
+    await answer("I'm Safe");
     expect(screen.queryAllByText(CARD)).toHaveLength(0);
     expect(screen.queryByText('Your own Safe Return timer')).toBeNull();
   });
@@ -442,7 +445,7 @@ describe('Trip Detail — Safe Return without the trip', () => {
     await open('gone');
     if (where === 'card') await press('Dismiss for now');
     timer = null; refusal = [404, 'x'];
-    await press(where === 'question' ? "✓  I'm Safe" : "I'm Safe");
+    await (where === 'question' ? answer : press)("I'm Safe");
     expect(jest.mocked(Alert.alert).mock.calls).toEqual([['Timer closed', expect.not.stringMatching(/contacts/)]]);
     expect(screen.queryByText(PROMPT)).toBeNull();
     expect(screen.queryByText(CARD)).toBeNull();
@@ -451,13 +454,13 @@ describe('Trip Detail — Safe Return without the trip', () => {
   it('"I\'m Safe" that is confirmed after the question was put away still ends the timer on the page', async () => {
     await open('gone');
     const played = global.fetch as unknown as (url: string, init?: RequestInit) => Promise<Response>;
-    let answer!: () => void;
-    const held = new Promise<void>(resolve => { answer = resolve; });
+    let confirmed!: () => void;
+    const held = new Promise<void>(resolve => { confirmed = resolve; });
     global.fetch = jest.fn(async (url: string, init?: RequestInit) => { if (String(url).endsWith('/confirm')) await held; return played(url, init); }) as unknown as typeof fetch;
-    await act(async () => { void fireEvent.press(screen.getByText("✓  I'm Safe")); }); // not awaited: it ends with the answer
+    await act(async () => { void fireEvent.press(inQuestion("I'm Safe")); }); // not awaited: it ends with the answer
     await press('Dismiss for now');
     expect(screen.getByText(CARD)).toBeTruthy();
-    await act(async () => { answer(); await new Promise(resolve => setTimeout(resolve, 50)); });
+    await act(async () => { confirmed(); await new Promise(resolve => setTimeout(resolve, 50)); });
     expect(screen.queryByText(CARD)).toBeNull();
     expect(requests).toEqual(['GET /active', 'POST /timer/confirm']);
     expect(mockCheckStamps).toHaveBeenCalledTimes(1);
@@ -495,7 +498,7 @@ describe('Trip Detail — Safe Return without the trip', () => {
   it('an answer that did not arrive leaves the question and the card', async () => {
     refuse = true;
     await open('gone');
-    await press("✓  I'm Safe");
+    await answer("I'm Safe");
     expect(screen.getByText(PROMPT)).toBeTruthy();
     expect(screen.getByText(CARD)).toBeTruthy();
   });
@@ -504,7 +507,7 @@ describe('Trip Detail — Safe Return without the trip', () => {
     for (const other of [{ status: 'missed', tripId: 'another-trip' }, null]) {
       timer = other;
       const view = await open('gone');
-      expect(screen.getByText('Trip not found')).toBeTruthy();
+      expect(screen.getByLabelText('Trip not found')).toBeTruthy();
       expect(screen.queryByText(PROMPT)).toBeNull();
       expect(screen.queryByText(CARD)).toBeNull();
       await view.unmount();

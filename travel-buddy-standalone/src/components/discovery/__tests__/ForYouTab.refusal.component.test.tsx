@@ -108,6 +108,12 @@ jest.mock('../../icons/TelegraphSendIcon', () => ({ TelegraphSendIcon: Null }));
 // bookmarks surviving is an assertion about whether, and with what, it was
 // called.
 const mockPrefillSavedPlaceIds = jest.fn();
+// NOTE: the gems of the city, drawn as one block for the same positive controls.
+jest.mock('../city/CityGems', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return { CityGems: () => React.createElement(View, { testID: 'hidden-gems-section' }) };
+});
 // NOTE: intentional stub — not under test; pulls Supabase + community data.
 jest.mock('../../DiscoveryWall', () => {
   const React = require('react');
@@ -115,7 +121,6 @@ jest.mock('../../DiscoveryWall', () => {
   return {
     // Rendered rather than nulled so the POSITIVE CONTROLS in property (3) can
     // show that a lane which DID answer still puts its sections on screen.
-    HiddenGemsSection:    () => React.createElement(View, { testID: 'hidden-gems-section' }),
     TravelerPicksSection: () => React.createElement(View, { testID: 'traveler-picks-section' }),
     prefillSavedPlaceIds: (...args: unknown[]) => mockPrefillSavedPlaceIds(...args),
   };
@@ -142,7 +147,7 @@ async function renderTab() {
   return render(<ForYouTab destination="Lisbon" onAddToPlan={jest.fn()} />);
 }
 
-/** A community place in the shape HiddenGemsSection/TravelerPicksSection take. */
+/** A community place in the shape CityGems/TravelerPicksSection take. */
 const COMMUNITY_GEM = { id: 'gem-1', name: 'Rooftop in Alfama', category: 'bar' };
 
 beforeEach(() => {

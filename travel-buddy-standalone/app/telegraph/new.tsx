@@ -28,7 +28,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
-import { Search, X, Users, Zap } from 'lucide-react-native';
+import { MessageCircle, Search, SearchX, X, Users } from 'lucide-react-native';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import { EmptyState } from '../../src/components/ui/EmptyState';
@@ -39,14 +39,14 @@ import type { RecipientRow } from '../../src/platform/input-assistance/social/te
 import { openDirectThread } from '../../src/services/messaging';
 import { holdRecipientPick, recipientServed } from '../../src/features/telegraph/composer/composerTaskOutcome.ts';
 import { fallbackInitials } from '../../src/utils/identity';
-import { color, space, radius, type as t, avatar } from '../../src/theme/tokens'; import { spokenValue } from '../../src/lib/spokenValue.ts';
+import { avatar } from '../../src/theme/tokens'; import { brand } from '../../src/theme/brand.ts'; import { field } from '../../src/components/ui/formKit.tsx'; import { circle, EDGE } from '../../src/components/circle/circleLook.ts'; import { spokenValue } from '../../src/lib/spokenValue.ts';
 
 export default function NewTelegraphScreen() {
   const { recipientId, recipientHandle } = useLocalSearchParams<{ recipientId?: string; recipientHandle?: string }>();
   const initialHandle = typeof recipientHandle === 'string' && typeof recipientId === 'string' && recipientId
     ? recipientHandle.trim().replace(/^@/, '') : '';
   const [query, setQuery] = useState(initialHandle);
-  const [openingId, setOpeningId] = useState<string | null>(null);
+  const [typing, setTyping] = useState(false); const [openingId, setOpeningId] = useState<string | null>(null);
 
   const { recipients: suggestions, loading, unavailable, recordPick } = useTelegraphRecipients(query, {
     surface: 'telegraph_new',
@@ -102,15 +102,16 @@ export default function NewTelegraphScreen() {
 
   return (
     <View style={styles.root}>
-      <AppHeader variant="detail" title="New Telegraph" onBack={() => returnToPreviousScreen('/(tabs)/messages')} />
+      <View style={circle.column}><AppHeader variant="detail" title="New Telegraph" onBack={() => returnToPreviousScreen('/(tabs)/messages')} /></View>
 
       <KeyboardSafeScrollView>
-        <View style={styles.searchRow}>
-          <Search size={16} color={color.mute} style={styles.searchIcon} />
+        <View style={circle.column}><View style={[field.box, field.row, styles.searchRow, typing && field.on]}>
+          <Search size={20} strokeWidth={2.2} color={brand.ink} />
           <TextInput
-            style={styles.input}
+            style={[field.typed, styles.input]}
+            onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
             placeholder="Search people to message" accessibilityLabel="Search people to message"
-            placeholderTextColor={color.mute}
+            placeholderTextColor={brand.secondary}
             value={query}
             onChangeText={setQuery}
             autoCapitalize="none"
@@ -120,21 +121,21 @@ export default function NewTelegraphScreen() {
             testID="new-telegraph-search"
           />
           {query.length > 0 && (
-            <Pressable accessibilityRole="button" accessibilityLabel="Clear recipient search" onPress={() => setQuery('')} style={styles.clearBtn} hitSlop={{ top: 11, right: 13, bottom: 11, left: 8 }}>
-              <X size={15} color={color.mute} />
+            <Pressable accessibilityRole="button" accessibilityLabel="Clear recipient search" onPress={() => setQuery('')} style={field.clear} hitSlop={{ top: 11, right: 13, bottom: 11, left: 8 }}>
+              <X size={16} strokeWidth={2.6} color={brand.ink} />
             </Pressable>
           )}
-        </View>
+        </View></View>
 
         {loading && recipients.length === 0 && (
           <View style={styles.loadingRow}>
-            <ActivityIndicator size="small" color={color.deep} />
+            <ActivityIndicator size="small" color={brand.ink} />
           </View>
         )}
 
         {recipients.length > 0 && (
           <View style={styles.list}>
-            <Text style={styles.sectionHeader}>
+            <Text style={styles.sectionHeader} accessibilityRole="header">
               {trimmed.length > 0 ? 'People' : 'Recent & suggested'}
             </Text>
             {recipients.map((r) => (
@@ -149,6 +150,8 @@ export default function NewTelegraphScreen() {
           </View>
         )}
 
+        {/* On a wide window these begin where the field above them begins. */}
+        <View style={circle.column}><View style={styles.atTheEdge}>
         {/* Graceful degrade: recipient search unavailable → route into Discover. */}
         {showFallback && (
           <EmptyState
@@ -161,7 +164,7 @@ export default function NewTelegraphScreen() {
 
         {showEmpty && (
           <EmptyState
-            icon={Zap}
+            icon={SearchX}
             title="No matches"
             description="Try a different name or @username."
           />
@@ -169,11 +172,12 @@ export default function NewTelegraphScreen() {
 
         {showIdle && (
           <EmptyState
-            icon={Zap}
+            icon={MessageCircle}
             title="Start a new Telegraph"
             description="Search for someone by name or @username to begin a conversation."
           />
         )}
+        </View></View>
 
         <PlainBottomFiller />
       </KeyboardSafeScrollView>
@@ -194,13 +198,13 @@ function RecipientRowView({
 }) {
   return (
     <Pressable
-      style={({ pressed }) => [styles.row, pressed && styles.rowPressed, disabled && !opening && styles.rowDisabled]}
+      style={({ pressed }) => [circle.person, pressed && circle.pressed, disabled && !opening && circle.off]}
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={`Message ${recipient.name}`} accessibilityValue={spokenValue(recipient.reason ?? recipient.subtitle)} accessibilityState={{ busy: opening }}
     >
-      <View style={styles.avatarWrap}>
+      <View>
         {avatarImageUri(recipient.avatarUrl) ? (
           <CachedImage source={{ uri: avatarImageUri(recipient.avatarUrl) ?? undefined }} style={styles.avatar} />
         ) : (
@@ -212,94 +216,28 @@ function RecipientRowView({
         )}
       </View>
       <View style={styles.rowText}>
-        <Text style={styles.rowName} numberOfLines={1}>{recipient.name}</Text>
+        <Text style={circle.name} numberOfLines={1}>{recipient.name}</Text>
         {(recipient.reason ?? recipient.subtitle) && (
-          <Text style={styles.rowSubtitle} numberOfLines={1}>
+          <Text style={circle.small} numberOfLines={1}>
             {recipient.reason ?? recipient.subtitle}
           </Text>
         )}
       </View>
-      {opening && <ActivityIndicator size="small" color={color.deep} />}
+      {opening && <ActivityIndicator size="small" color={brand.ink} />}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: color.paper,
-  },
-  searchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginHorizontal: space.lg,
-    marginVertical: space.md,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: color.haze,
-    paddingHorizontal: space.md,
-    height: 44,
-  },
-  searchIcon: { marginRight: space.sm },
-  input: {
-    flex: 1,
-    fontSize: 15,
-    color: color.ink,
-    height: '100%',
-  },
-  clearBtn: { padding: 4, marginLeft: space.sm },
-  loadingRow: {
-    paddingVertical: space.xl,
-    alignItems: 'center',
-  },
-  list: {
-    paddingHorizontal: space.lg,
-    paddingTop: space.sm,
-    gap: space.xs,
-  },
-  sectionHeader: {
-    ...t.small,
-    color: color.mute,
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-    marginBottom: space.xs,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.sm,
-    borderRadius: radius.md,
-  },
-  rowPressed: { backgroundColor: color.paperRaised },
-  rowDisabled: { opacity: 0.5 },
-  avatarWrap: {},
-  avatar: {
-    width: avatar.s36,
-    height: avatar.s36,
-    borderRadius: avatar.s36 / 2,
-    backgroundColor: color.haze,
-  },
-  avatarFallback: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarInitials: {
-    ...t.small,
-    color: color.mute,
-    fontWeight: '700',
-  },
-  rowText: { flex: 1 },
-  rowName: {
-    ...t.body,
-    color: color.ink,
-    fontWeight: '600',
-  },
-  rowSubtitle: {
-    ...t.small,
-    color: color.mute,
-    marginTop: 1,
-  },
+  root: { flex: 1, backgroundColor: brand.paper },
+  searchRow: { marginHorizontal: EDGE, marginTop: 10, marginBottom: 14, paddingVertical: 4 },
+  input: { flex: 1, minWidth: 0, minHeight: 42, paddingVertical: 0 },
+  atTheEdge: { width: '100%', maxWidth: 480 },
+  loadingRow: { paddingVertical: 40, alignItems: 'center' },
+  list: { ...circle.column, paddingHorizontal: EDGE, paddingTop: 8 },
+  sectionHeader: { ...circle.title, marginBottom: 4 },
+  avatar: { width: avatar.s52, height: avatar.s52, borderRadius: avatar.s52 / 2, backgroundColor: '#E7E8EC' },
+  avatarFallback: { alignItems: 'center', justifyContent: 'center' },
+  avatarInitials: { fontSize: 18, lineHeight: 23, fontWeight: '800', letterSpacing: -0.3, color: brand.ink },
+  rowText: { flex: 1, minWidth: 0 },
 });

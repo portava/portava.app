@@ -1,32 +1,11 @@
 import React from 'react';
-import Svg, { Circle, Ellipse, G, Path, Rect } from 'react-native-svg';
+import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
 import { brand } from '../../theme/brand.ts';
 
-/** Rumazi's locator. All coordinates share one viewBox so the orbit stays
- * registered to the meridians as the destination prompt changes size. */
-export function DestinationGlobe({ size = 128 }: { size?: number }) {
+export function PlanGlyph({ type }: { type: 'trips' | 'events' | 'layover' | 'people' }) {
   return (
-    <Svg width={size} height={size} viewBox="0 0 144 144" aria-hidden>
-      <G transform="rotate(18 72 72)" stroke={brand.orange} fill="none" strokeWidth={1.45}>
-        <Circle cx={72} cy={72} r={49} />
-        <Ellipse cx={72} cy={72} rx={35} ry={49} />
-        <Ellipse cx={72} cy={72} rx={14} ry={49} />
-        <Path d="M23 72C35 86 109 86 121 72M27 52C43 63 101 63 117 52M37 38C54 44 90 44 107 38M28 94C48 107 96 107 116 94M39 108Q72 120 105 108" />
-      </G>
-      <G strokeLinecap="round" fill="none">
-        <Path d="M24 82C-22 141 60 117 116 56" stroke={brand.paper} strokeWidth={6} />
-        <Path d="M24 82C-22 141 60 117 116 56" stroke={brand.ink} strokeWidth={1.6} strokeDasharray="3 5" />
-      </G>
-      <Path d="M119 39L100 34L104 30L126 31L135 21C140 16 144 20 140 26L130 37L132 58L128 63L122 44L113 52L113 59L110 62L106 54L98 51L101 48L108 48Z"
-        stroke={brand.paper} strokeWidth={2} fill={brand.ink} strokeLinejoin="round" />
-    </Svg>
-  );
-}
-
-export function PlanGlyph({ type }: { type: 'trips' | 'events' | 'layover' }) {
-  return (
-    <Svg width={34} height={34} viewBox="0 0 36 36" aria-hidden>
-      <G stroke={brand.ink} strokeWidth={1.9} strokeLinejoin="round" strokeLinecap="round" fill="none">
+    <Svg width={30} height={30} viewBox="0 0 36 36" aria-hidden>
+      <G stroke={brand.ink} strokeWidth={2.15} strokeLinejoin="round" strokeLinecap="round" fill="none">
         {type === 'trips' ? (
           <>
             <Rect x={7} y={9} width={22} height={22} rx={5} />
@@ -38,6 +17,12 @@ export function PlanGlyph({ type }: { type: 'trips' | 'events' | 'layover' }) {
             <Rect x={5} y={7} width={26} height={24} rx={5} />
             <Path d="M5 14H31M12 4V10M24 4V10" />
             <Path d="M18 16L20 20L25 21L21 24L22 29L18 26L14 29L15 24L11 21L16 20Z" fill={brand.orange} stroke="none" />
+          </>
+        ) : type === 'people' ? (
+          <>
+            <Circle cx={15} cy={12} r={6} />
+            <Path d="M4 30C4 19 26 19 26 30Z" />
+            <Path d="M24 6Q34 12 24 18M28 22Q33 24 33 29" stroke={brand.orange} strokeWidth={2.7} />
           </>
         ) : (
           <>

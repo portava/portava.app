@@ -32,11 +32,11 @@ describe('plan times', () => {
   afterEach(restore);
 
   it('shows a written hour as its digits on every phone, and a moment on the clock of its zone', () => everywhere((phone) => {
-    assert.equal(planTimeText(dinner), '07:00 PM');
-    assert.equal(planDateTimeText(dinner), 'Sat, May 10, 2031, 07:00 PM');
+    assert.equal(planTimeText(dinner), '7:00 PM');
+    assert.equal(planDateTimeText(dinner), 'Sat, May 10, 2031, 7:00 PM');
     const note = phone === HANOI ? '' : ' · Ho Chi Minh time';
-    assert.equal(planTimeText(event), `01:30 AM${note}`);
-    assert.equal(planDateTimeText(event), `Sun, May 11, 2031, 01:30 AM${note}`);
+    assert.equal(planTimeText(event), `1:30 AM${note}`);
+    assert.equal(planDateTimeText(event), `Sun, May 11, 2031, 1:30 AM${note}`);
     assert.equal(planDay(event), '2031-05-11');
   }));
 
@@ -45,7 +45,7 @@ describe('plan times', () => {
     process.env.TZ = 'America/Los_Angeles';
     assert.equal(planTimeText(e), "11:30 AM · your phone's time");
     process.env.TZ = HANOI;
-    assert.equal(planTimeText(e), "Sun, May 11, 01:30 AM · your phone's time", 'the day differs from the one it is planned on');
+    assert.equal(planTimeText(e), "Sun, May 11, 1:30 AM · your phone's time", 'the day differs from the one it is planned on');
     assert.equal(planEndInstant(e), null);
   });
 
@@ -57,7 +57,7 @@ describe('plan times', () => {
   }));
 
   it('shows an unsettled hour as it is stored, names no zone and decides nothing from it', () => everywhere(() => {
-    assert.equal(planTimeText(lost), '07:00 PM');
+    assert.equal(planTimeText(lost), '7:00 PM');
     assert.equal(planEndInstant(lost), null);
     assert.equal(planEndInstant({ ...lost, timeZone: HANOI }), null);
     assert.equal(planWhenNote(lost), null);
@@ -137,7 +137,7 @@ describe('an older server, which sends no kind', () => {
   it('knows no zone, so it decides nothing, and puts a copied meetup on the day of its digits', () => everywhere(() => {
     const copied = old({ ...dinner, sourceType: 'meetup', dayDate: null });
     assert.equal(planDay(copied), '2031-05-10');
-    assert.equal(planTimeText(copied), '07:00 PM');
+    assert.equal(planTimeText(copied), '7:00 PM');
     assert.equal(planEndInstant(copied), null);
     assert.equal(planEndInstant(old(event)), null);
     assert.equal(planDay(old({ ...event, dayDate: null })), null, 'a moment without a zone has no day');
@@ -237,7 +237,7 @@ describe('the edit form', () => {
     const proposal: PlanTimes = { sourceType: 'manual', startsAt: '2031-05-10T12:00:00Z', endsAt: '2031-05-10T14:00:00Z', dayDate: null };
     const patch = planWhenPatch(proposal, planWhen(proposal), { day: day('2031-05-10'), hour: hour(20) });
     assert.deepEqual(patch, { dayDate: '2031-05-10', startsAt: '2031-05-10T20:00:00', endsAt: '2031-05-10T22:00:00' });
-    assert.equal(planTimeText({ ...proposal, ...patch }), '08:00 PM');
+    assert.equal(planTimeText({ ...proposal, ...patch }), '8:00 PM');
   }));
 });
 
@@ -250,23 +250,23 @@ describe('reservations', () => {
   const gone: BookingTimes = { created_from: 'paste', startsAt: '2031-05-10T15:00:00+00:00', endsAt: null, extraction: null };
 
   it('shows the hour the confirmation names, a date as a date, and an instant in the trip\'s zone', () => everywhere((phone) => {
-    assert.equal(bookingTimeText(flight, 'startsAt', HANOI), 'May 10, 03:00 PM');
+    assert.equal(bookingTimeText(flight, 'startsAt', HANOI), 'May 10, 3:00 PM');
     assert.equal(bookingZoneNote(flight, HANOI), null);
     assert.equal(bookingTimeText(stay, 'startsAt', HANOI), 'May 10');
     for (const b of [zoned, typed]) {
-      assert.equal(bookingTimeText(b, 'startsAt', HANOI), 'May 10, 03:00 PM');
+      assert.equal(bookingTimeText(b, 'startsAt', HANOI), 'May 10, 3:00 PM');
       assert.equal(bookingZoneNote(b, HANOI), phone === HANOI ? null : 'Ho Chi Minh time');
       assert.equal(bookingZoneNote(b, null), "your phone's time");
     }
     assert.equal(bookingTimeKind(gone, 'startsAt'), 'unsettled');
-    assert.equal(bookingTimeText(gone, 'startsAt', HANOI), 'May 10, 03:00 PM');
+    assert.equal(bookingTimeText(gone, 'startsAt', HANOI), 'May 10, 3:00 PM');
     assert.equal(bookingZoneNote(gone, null), null);
   }));
 
   it('goes by the text of a booking entered by hand that was imported since', () => {
     const matched: BookingTimes = { ...flight, created_from: 'manual' };
     assert.equal(bookingTimeKind(matched, 'startsAt'), 'written');
-    assert.equal(bookingTimeText(matched, 'startsAt', HANOI), 'May 10, 03:00 PM');
+    assert.equal(bookingTimeText(matched, 'startsAt', HANOI), 'May 10, 3:00 PM');
   });
 
   it('reads and shows a booking in the zone the server found for it, and in the trip\'s for an older server', () => everywhere(() => {
@@ -280,7 +280,7 @@ describe('reservations', () => {
     for (const text of ['2031-05-10 3:00 PM', '2031-05-10T15:00 (local)', '2031-05-10T15:00:00 GMT+7', '10 May']) {
       const b: BookingTimes = { created_from: 'paste', startsAt: '2031-05-10T15:00:00+00:00', endsAt: null, extraction: { startsAt: text } };
       assert.equal(bookingTimeKind(b, 'startsAt'), 'unsettled', text);
-      assert.equal(bookingTimeText(b, 'startsAt', HANOI), 'May 10, 03:00 PM', 'as the plan shows it');
+      assert.equal(bookingTimeText(b, 'startsAt', HANOI), 'May 10, 3:00 PM', 'as the plan shows it');
     }
     for (const text of ['2031-05-10T15:00:00.123+07', '2031-05-10 15:00-0330', '2031-05-10T15:00Z']) assert.equal(bookingTimeKind({ ...flight, extraction: { startsAt: text } }, 'startsAt'), 'moment', text);
   }));
@@ -482,7 +482,7 @@ describe('reservations', () => {
   it('does not guess an end that was reviewed beside a written start', () => everywhere(() => {
     const reviewed: BookingTimes = { ...flight, endsAt: '2031-05-10T18:00:00+00:00' };
     assert.equal(bookingTimeKind(reviewed, 'endsAt'), 'unsettled');
-    assert.equal(bookingTimeText(reviewed, 'endsAt', HANOI), 'May 10, 06:00 PM', 'its digits');
+    assert.equal(bookingTimeText(reviewed, 'endsAt', HANOI), 'May 10, 6:00 PM', 'its digits');
     assert.equal(bookingTimeKind({ ...reviewed, startsAt: '2031-05-10T08:00:00Z' }, 'endsAt'), 'moment', 'both were reviewed');
     // An end whose own text has an offset is an instant, also when only the start is written.
     const mixed: BookingTimes = { ...flight, startsAt: '2031-05-10T08:00:00Z', endsAt: '2031-05-10T11:00:00Z', extraction: { startsAt: '2031-05-10T08:00', endsAt: '2031-05-10T18:00:00+07:00' } };

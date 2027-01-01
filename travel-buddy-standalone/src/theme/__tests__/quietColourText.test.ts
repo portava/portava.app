@@ -12,7 +12,6 @@ import { color } from '../tokens.ts';
 
 /** On `color.ink` or another ground as dark. */
 const DARK = {
-  'src/components/MediaFilterEditor.tsx': 2, 'src/components/map/TimeMachineControl.tsx': 1, 'src/components/ui/VideoStoryTrimSheet.tsx': 1,
   'src/features/media/components/CityVisualPulse.tsx': 1, 'src/features/media/components/MediaContextSheet.tsx': 2,
   'src/features/media/components/MediaContributionSheet.tsx': 1, 'src/features/media/components/MediaTimeRail.tsx': 2,
   'src/features/media/components/MyWorldMemorySection.tsx': 2, 'src/features/media/components/PerspectiveMosaic.tsx': 1,
@@ -22,17 +21,14 @@ const DARK = {
 };
 /** A control that cannot be used now, and is said to be disabled. */
 const DISABLED = {
-  'app/event/[id].tsx': 2, 'app/events/create/index.tsx': 1, 'app/explore-portava.tsx': 1, 'app/messages/[id].tsx': 1,
-  'app/post/edit/[id].tsx': 1, 'app/profile/change-password.tsx': 1, 'src/components/GroupChatScreen.tsx': 1,
-  'src/components/circle/CheckInActions.tsx': 2, 'src/components/search/SearchResultCard.tsx': 1,
-  'src/components/selectors/GlobalCalendarPicker.tsx': 3, 'src/components/ui/MediaAttachmentTray.tsx': 1, 'src/components/ui/MediaPickerButton.tsx': 4,
+  'app/messages/[id].tsx': 1,
+  'src/components/GroupChatScreen.tsx': 1,
 };
 /** A line, a dot, a border or an ornament: nothing to read. */
 const DRAWN = {
-  'app/(auth)/onboarding.tsx': 1, 'app/saved-places.tsx': 1, 'src/components/AvailabilityCard.tsx': 1, 'src/components/EventDiscoveryCard.tsx': 1,
-  'src/components/PassportHero.tsx': 1, 'src/components/TripPage.tsx': 1, 'src/components/VerificationLevelsRail.tsx': 1,
-  'src/components/discovery/DiscoveryCategoryTab.tsx': 2, 'src/components/intel/OptionPills.tsx': 1, 'src/components/itinerary/TimelineView.tsx': 1,
-  'src/components/layover/LayoverRoutedMapPanel.tsx': 1, 'src/components/layover/layoverFormat.ts': 1,
+  'src/components/TripPage.tsx': 1, 'src/components/VerificationLevelsRail.tsx': 1,
+  'src/components/itinerary/TimelineView.tsx': 1,
+  'src/components/layover/LayoverRoutedMapPanel.tsx': 1,
   'src/components/loading/CompassLockLoader.tsx': 2, 'src/components/loading/PassportStampLoader.tsx': 1, 'src/features/trips/crew/ArrivalBoard.tsx': 1,
 };
 

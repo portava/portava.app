@@ -13,7 +13,10 @@ import {
   viewGroupUpload,
 } from "../../services/roamOutings.ts";
 import { dayTime } from "../../lib/dateTime/dayTime.ts";
-import { SmallButton } from "../../components/ui/SmallButton.tsx";
+import { RoamButton, roam } from "./roamLook.tsx";
+import { MediaTile, kindWord, tiles } from "./MediaTile.tsx";
+import { corner, brand } from "../../theme/brand.ts";
+import { ImagePlus, Upload } from "lucide-react-native";
 export function GroupRecapMedia({
   id,
   viewer,
@@ -65,7 +68,7 @@ export function GroupRecapMedia({
       };
     }, [id, viewer]),
   );
-  async function run(work: (current: () => boolean) => Promise<void>) {
+  async function run(work: (current: () => boolean) => Promise<void>, lost = "We could not confirm this. Look at the photos and videos of your group before you try again.") {
     if (locked.current) return;
     const g = generation.current,
       owner = pendingRoamOwner(viewer),
@@ -77,7 +80,7 @@ export function GroupRecapMedia({
       await work(current);
     } catch (e) {
       if (current())
-        setMessage(errorCopy(e, "Group media unavailable."));
+        setMessage(errorCopy(e, lost));
     } finally {
       locked.current = false;
       setBusy(false);
@@ -95,11 +98,14 @@ export function GroupRecapMedia({
     }
   }
   return (
-    <View>
+    <View style={{ gap: 12 }}>
+      {items.length > 0 && <Text accessibilityRole="header" style={roam.chapter}>From your group</Text>}
+      <View style={tiles.grid}>
       {items.map((item) => (
-        <SmallButton
+        <MediaTile
           key={item.id}
-          label={"View group " + item.kind}
+          kind={item.kind}
+          label={"View group " + kindWord(item.kind)}
           disabled={busy}
           onPress={() =>
             void run(async (current) => {
@@ -111,43 +117,48 @@ export function GroupRecapMedia({
               if (current()) {
                 setMedia({ id: item.id, kind: item.kind, source });
               }
-            })
+            }, "This could not be opened. Please try again.")
           }
         />
       ))}
+      </View>
       {media &&
         (media.kind === "image" ? (
           <Image
             source={{ ...media.source, cache: "reload" }}
-            accessible accessibilityLabel="Group contribution"
+            accessible accessibilityLabel="Photo from your outing group"
             resizeMode="contain"
-            style={{ height: 250 }}
+            style={{ height: 420, borderRadius: corner.card, backgroundColor: brand.ink }}
           />
         ) : (
           <Video
             source={media.source}
             resizeMode={ResizeMode.CONTAIN}
             useNativeControls
-            style={{ height: 250 }}
+            style={{ height: 420, borderRadius: corner.card, backgroundColor: brand.ink }}
           />
         ))}
       {canAttach && (
-        <SmallButton
-          label="Add group-only media"
+        <RoamButton
+          wide
+          icon={ImagePlus}
+          label="Add a photo or video for the group only"
           disabled={busy}
-          onPress={() =>
+          run={() =>
             void run(async (current) => {
               const r = await groupUploads(id);
               if (current()) setUploads(r);
-            })
+            }, "Your photos and videos could not be loaded. Please try again.")
           }
         />
       )}
       {canAttach && uploads?.uploadEnabled && (
-        <SmallButton
+        <RoamButton
+          tone="ink"
+          icon={Upload}
           label="Upload from my library to the group"
           disabled={busy}
-          onPress={() =>
+          run={() =>
             void run(async (current) => {
               const owner = pendingRoamOwner(viewer);
               const pick = await phonePicker(launchImageLibraryAsync({
@@ -165,7 +176,7 @@ export function GroupRecapMedia({
                 );
               if (!current()) return;
               if (!result.ok || !result.url?.startsWith("post-media/"))
-                throw Error(result.message ?? "Upload unavailable.");
+                throw Error(result.message ?? "The upload did not work. Please try again.");
               await attach(result.url.slice("post-media/".length), current);
             })
           }
@@ -173,19 +184,20 @@ export function GroupRecapMedia({
       )}
       {canAttach &&
         uploads?.items.map((a) => (
-          <SmallButton
+          <RoamButton
             key={a.path}
+            wide
             disabled={busy}
             label={
               "Attach my " +
-              a.kind +
+              kindWord(a.kind) +
               " · " +
               dayTime(a.created_at)
             }
-            onPress={() => void run((current) => attach(a.path, current))}
+            run={() => void run((current) => attach(a.path, current))}
           />
         ))}
-      {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
+      {!!message && <Text style={roam.strong} accessibilityLiveRegion="polite">{message}</Text>}
     </View>
   );
 }

@@ -62,10 +62,10 @@ export function suggestionBadges(s: Pick<InputSuggestion, 'verified' | 'official
 export function distanceBandLabel(band: unknown): string | null {
   switch (band) {
     case '<0.5km': return 'Under 500 m';
-    case '0.5-1km': return '0.5–1 km';
-    case '1-3km': return '1–3 km';
-    case '3-10km': return '3–10 km';
-    case '10-50km': return '10–50 km';
+    case '0.5-1km': return '0.5 to 1 km';
+    case '1-3km': return '1 to 3 km';
+    case '3-10km': return '3 to 10 km';
+    case '10-50km': return '10 to 50 km';
     case '50km+': return '50+ km';
     default: return null;
   }

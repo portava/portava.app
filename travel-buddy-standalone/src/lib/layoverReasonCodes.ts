@@ -136,7 +136,7 @@ const TABLE: Record<LayoverReasonCode, Entry> = {
     title: 'The way back has little slack',
     tone: 'blocking',
     detail:
-      'The journey back to the airport has no real margin — one delay on it would put your connection at risk.',
+      'The journey back to the airport has no real margin: one delay on it would put your connection at risk.',
   },
   AIRPORT_CHANGE_REQUIRED: {
     title: 'You have to change airports',
@@ -184,13 +184,13 @@ const TABLE: Record<LayoverReasonCode, Entry> = {
     title: 'Time to head back',
     tone: 'blocking',
     detail:
-      'You have reached the point where the certified return deadline governs what happens next, whatever else is still open.',
+      'You have reached the point where the confirmed time to be back at the airport governs what happens next, whatever else is still open.',
   },
   RECOMMENDATION_EXPIRED: {
     title: 'This suggestion has expired',
     tone: 'caution',
     detail:
-      'It was measured against a window that has since moved, so it no longer carries a certified answer.',
+      'It was worked out for times that have changed since, so that answer no longer counts.',
   },
   AIRPORT_MATURITY_LIMITED: {
     title: 'Limited data for this airport',

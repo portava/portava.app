@@ -57,7 +57,7 @@ it('a place: rating, worth it, open or closed, distance', async () => {
 it('a trip: status, dates and members', async () => {
   await render(<TripCard id="t" title="Autumn" destinationCity="Tokyo" startDate="2020-10-02" endDate="2020-10-20" status="cancelled" memberCount={4} onPress={jest.fn()} />);
   const trip = screen.getByRole('button', { name: 'Autumn, Tokyo' });
-  expect(within(trip).getByText('CANCELLED')).toBeTruthy();
+  expect(within(trip).getByText('Cancelled')).toBeTruthy();
   expect(expectAllSpoken(trip)).toBeGreaterThanOrEqual(5);
 });
 

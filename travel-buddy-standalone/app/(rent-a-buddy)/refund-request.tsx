@@ -4,22 +4,24 @@
  * come only with the payment provider's confirmation, through buddyCancelledPaymentText.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft } from 'lucide-react-native';
-import { TravelErrorState, TravelLoadingState } from '../../src/components/primitives';
+import { brand, corner } from '../../src/theme/brand.ts';
+import { ErrorState } from '../../src/components/ui/ErrorState.tsx';
+import { ShimmerBox } from '../../src/components/ui/ShimmerBox.tsx';
+import { RadioMark, SettingsButton, TextField } from '../../src/components/settings/SettingsUI.tsx';
+import { BuddyPageHeader } from '../../src/components/rentabuddy/BuddyPageHeader.tsx';
+import { Heading, PAD, Words, column } from '../../src/components/rentabuddy/BookingKit.tsx';
+import { FootButton, FormPage } from '../../src/components/rentabuddy/BookingForm.tsx';
 import { RabGateRefusalState } from '../../src/components/rentabuddy/RabGateRefusalState';
-import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { useSession } from '../../src/context/SessionContext';
-import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
 import { useOneAtATime } from '../../src/hooks/useOneAtATime';
 import { buddyCancelledPaymentText, buddyPaymentSettled } from '../../src/lib/buddyCancelledPayment';
 import { bookingErrorCopy, getRefundRequest, submitRefundRequest, type RefundReason, type RefundRequestView } from '../../src/services/rentABuddy';
 import { noReply } from '../../src/services/rentABuddyBookingErrors';
 import { describeGateRefusal, type GateRefusal } from '../../src/services/rentABuddyGates';
-import { color, layout, radius, space, type as t } from '../../src/theme/tokens';
 import { dayTime } from '../../src/lib/dateTime/dayTime.ts';
+import { webState } from '../../src/lib/spokenOnWeb.ts';
 
 const REASONS: readonly { value: RefundReason; label: string }[] = [
   { value: 'cancelled', label: 'The booking was cancelled' },
@@ -44,7 +46,6 @@ export default function RefundRequest() {
 }
 
 function RefundRequestFor({ bookingId }: { bookingId: string }) {
-  const insets = useSafeAreaInsets(), bottom = usePlainBottomInset();
   const [view, setView] = useState<RefundRequestView | null>(null);
   const [gate, setGate] = useState<GateRefusal | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -89,18 +90,21 @@ function RefundRequestFor({ bookingId }: { bookingId: string }) {
   };
 
   const back = () => router.canGoBack() ? router.back() : router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId } });
-  const header = (
-    <View style={[s.header, { paddingTop: insets.top + space.sm }]}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Back" style={s.back} onPress={back}><ArrowLeft size={20} color={color.ink} /></Pressable>
-      <Text accessibilityRole="header" style={s.title}>Ask for a refund</Text>
-    </View>
-  );
+  // A page about money: its title is small and still.
+  const header = <BuddyPageHeader inColumn quiet title="Ask for a refund" onBack={back} />;
   if (!view) {
     return (
       <View style={s.page}>
         {header}
-        {busy ? <TravelLoadingState label="Checking the payment…" /> : gate ? <RabGateRefusalState refusal={gate} onRetry={() => void load()} />
-          : <TravelErrorState title="Couldn't load this page" sub={error ?? undefined} onRetry={() => void load()} />}
+        {busy ? (
+          <View accessible accessibilityLabel="Checking the payment…" accessibilityState={{ busy: true }} style={[column, s.loading]}>
+            <Words as="quiet">Checking the payment…</Words>
+            <ShimmerBox width="100%" height={132} borderRadius={corner.card} />
+            <ShimmerBox width="64%" height={26} borderRadius={13} />
+            {[0, 1, 2, 3].map((i) => <ShimmerBox key={i} width="100%" height={60} borderRadius={corner.ticket} />)}
+          </View>
+        ) : gate ? <RabGateRefusalState refusal={gate} onRetry={() => void load()} />
+          : <ErrorState message={error ?? "Couldn't load this page"} onRetry={() => void load()} />}
       </View>
     );
   }
@@ -109,66 +113,65 @@ function RefundRequestFor({ bookingId }: { bookingId: string }) {
   const payment = buddyCancelledPaymentText(view.payment, view.moneyBack) ?? buddyCancelledPaymentText('unknown')!;
   const needsWords = reason === 'other' && !details.trim();
   const ready = reason !== null && !needsWords && busy === null;
+  // What came of the last press stands where the eye is: above the button while there is one, else on the page.
+  const said = notice ? <Text accessibilityRole="alert" style={s.notice}>{notice}</Text> : null;
   return (
-    <KeyboardSafeScrollView style={s.page}>
-      {header}
-      <FormScrollView contentContainerStyle={[s.body, { paddingBottom: bottom + space.xl }]} keyboardShouldPersistTaps="handled">
-        <Text accessibilityRole="header" style={s.heading}>Your payment</Text>
-        <Text accessibilityLiveRegion="polite" style={[s.text, s.card, !buddyPaymentSettled(view.payment) && { borderColor: color.warn }]}>{payment}</Text>
+    <FormPage
+      header={header}
+      foot={mayAsk ? <>
+        {said}
+        {needsWords && <Words as="strong">Please say what happened.</Words>}
+        <FootButton label={busy === 'send' ? 'Sending…' : 'Send request'} busy={busy === 'send'} ready={ready} onPress={() => void once(send)} />
+      </> : undefined}
+    >
+      <View style={s.part}>
+        <Heading>Your payment</Heading>
+        <View style={[s.payment, !buddyPaymentSettled(view.payment) && s.paymentOpen]}>
+          <Words as="lead" accessibilityLiveRegion="polite">{payment}</Words>
+        </View>
+        <SettingsButton label={busy === 'load' ? 'Checking…' : 'Check again'} busy={busy === 'load'} disabled={busy !== null} onPress={() => void refresh()} />
+      </View>
 
-        {request && <View style={s.card}>
-          <Text accessibilityRole="header" style={s.heading}>{request.progress === 'finished' ? 'Your last request' : 'Your request'}</Text>
-          <Text style={s.small}>Sent {dayTime(request.createdAt)}</Text>
-          {!!request.details && <Text style={s.text}>{request.details}</Text>}
-          <Text accessibilityLiveRegion="polite" style={s.text}>{request.progress in PROGRESS && request.progress !== 'support' ? PROGRESS[request.progress] : buddyPaymentSettled(view.payment) ? SUPPORT_SETTLED : PROGRESS['support']}</Text>
-        </View>}
-        {!!notice && <Text accessibilityRole="alert" style={s.text}>{notice}</Text>}
+      {request && <View style={s.part}>
+        <Heading>{request.progress === 'finished' ? 'Your last request' : 'Your request'}</Heading>
+        <Words as="quiet">Sent {dayTime(request.createdAt)}</Words>
+        {!!request.details && <Words as="strong">{request.details}</Words>}
+        <Words accessibilityLiveRegion="polite">{request.progress in PROGRESS && request.progress !== 'support' ? PROGRESS[request.progress] : buddyPaymentSettled(view.payment) ? SUPPORT_SETTLED : PROGRESS['support']}</Words>
+      </View>}
+      {mayAsk ? null : said}
 
-        {mayAsk ? <>
-          <Text accessibilityRole="header" style={s.heading}>{request ? 'Ask again' : 'Why do you want a refund?'}</Text>
-          {view.bookingCancelled === false && <Text style={s.small}>This does not cancel your booking. To cancel it, go back to the booking.</Text>}
-          <View accessibilityRole="radiogroup" style={s.reasons}>
-            {REASONS.map((r) => (
-              <Pressable key={r.value} accessibilityRole="radio" accessibilityState={{ checked: reason === r.value, disabled: busy !== null }} disabled={busy !== null}
-                style={[s.reason, reason === r.value && s.chosen]} onPress={() => setReason(r.value)}>
-                <Text style={s.text}>{r.label}</Text>
-              </Pressable>
-            ))}
-          </View>
-          <TextInput style={s.input} accessibilityLabel="What happened" value={details} onChangeText={setDetails} editable={busy === null} maxLength={DETAILS_MAX} multiline
-            placeholder={reason === 'other' ? 'Tell us what happened' : 'Tell us what happened (optional)'} placeholderTextColor={color.mute} />
-          <Text style={s.small}>We ask the payment provider to cancel any payment that is still open. If the booking was cancelled before its start, or your Buddy cancelled it, money that was taken is refunded. If your Buddy cancelled and a refund failed or the payment was disputed, our support team checks it first. In all other cases our support team decides.</Text>
-          <Pressable accessibilityRole="button" accessibilityState={{ disabled: !ready }} disabled={!ready} style={({ pressed }) => [s.send, !ready && { opacity: 0.4 }, pressed && { opacity: layout.pressedOpacity }]}
-            onPress={() => void once(send)}>
-            <Text style={s.sendText}>{busy === 'send' ? 'Sending…' : 'Send request'}</Text>
-          </Pressable>
-          {needsWords && <Text style={s.small}>Please say what happened.</Text>}
-        </> : !(request && request.progress !== 'finished') && <Text style={s.text}>A refund can be asked for until {view.windowHours} hours after the booking was completed.</Text>}
-
-        <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy !== null }} disabled={busy !== null} style={({ pressed }) => [s.again, pressed && { opacity: layout.pressedOpacity }]} onPress={() => void refresh()}>
-          <Text style={s.againText}>{busy === 'load' ? 'Checking…' : 'Check again'}</Text>
-        </Pressable>
-      </FormScrollView>
-    </KeyboardSafeScrollView>
+      {mayAsk ? <View style={s.part}>
+        <Heading>{request ? 'Ask again' : 'Why do you want a refund?'}</Heading>
+        {view.bookingCancelled === false && <Words>This does not cancel your booking. To cancel it, go back to the booking.</Words>}
+        <View accessibilityRole="radiogroup" style={s.reasons}>
+          {REASONS.map((r) => (
+            <Pressable key={r.value} accessibilityRole="radio" accessibilityState={{ checked: reason === r.value, disabled: busy !== null }} {...webState({ checked: reason === r.value, disabled: busy !== null }, 'radio')} disabled={busy !== null}
+              style={({ pressed }) => [s.reason, reason === r.value && s.chosen, pressed && s.pressed]} onPress={() => setReason(r.value)}>
+              <Text style={s.reasonText}>{r.label}</Text>
+              <RadioMark on={reason === r.value} />
+            </Pressable>
+          ))}
+        </View>
+        <TextField style={s.many} accessibilityLabel="What happened" value={details} onChangeText={setDetails} editable={busy === null} maxLength={DETAILS_MAX} multiline textAlignVertical="top"
+          placeholder={reason === 'other' ? 'Tell us what happened' : 'Tell us what happened (optional)'} />
+        <Words as="quiet">We ask the payment provider to cancel any payment that is still open. If the booking was cancelled before its start, or your Buddy cancelled it, money that was taken is refunded. If your Buddy cancelled and a refund failed or the payment was disputed, our support team checks it first. In all other cases our support team decides.</Words>
+      </View> : !(request && request.progress !== 'finished') && <Words as="lead">A refund can be asked for until {view.windowHours} hours after the booking was completed.</Words>}
+    </FormPage>
   );
 }
 
 const s = StyleSheet.create({
-  page: { flex: 1, backgroundColor: color.paper },
-  header: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingBottom: space.md, borderBottomWidth: 1, borderBottomColor: color.haze },
-  back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  title: { ...t.heading, color: color.ink, flex: 1 },
-  body: { padding: space.lg, gap: space.md },
-  heading: { ...t.bodyStrong, color: color.ink },
-  text: { ...t.body, color: color.ink },
-  small: { ...t.small, color: color.mute, lineHeight: 18 },
-  card: { gap: space.sm, padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
-  reasons: { gap: space.sm },
-  reason: { minHeight: 44, justifyContent: 'center', padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
-  chosen: { borderColor: color.deep, backgroundColor: `${color.deep}12` },
-  input: { ...t.body, color: color.ink, minHeight: 96, textAlignVertical: 'top', padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
-  send: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md, backgroundColor: color.ink },
-  sendText: { ...t.bodyStrong, color: color.onInk },
-  again: { minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
-  againText: { ...t.bodyStrong, color: color.ink },
+  page: { flex: 1, backgroundColor: brand.paper },
+  loading: { paddingHorizontal: PAD, paddingTop: 12, gap: 14 },
+  part: { gap: 14 },
+  payment: { borderRadius: corner.card, padding: PAD, backgroundColor: brand.soft },
+  /** Money that is still open. */
+  paymentOpen: { backgroundColor: brand.tint },
+  notice: { fontSize: 16, lineHeight: 23, fontWeight: '700', letterSpacing: -0.25, color: brand.ink },
+  reasons: { gap: 8 },
+  reason: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 62, borderRadius: corner.ticket, borderWidth: 2, borderColor: 'transparent', paddingHorizontal: 18, paddingVertical: 14, backgroundColor: brand.soft },
+  reasonText: { fontSize: 17, lineHeight: 23, fontWeight: '700', letterSpacing: -0.35, color: brand.ink, flex: 1 },
+  chosen: { borderColor: brand.ink, backgroundColor: brand.paper },
+  pressed: { transform: [{ scale: 0.985 }], opacity: 0.88 },
+  many: { minHeight: 124 },
 });

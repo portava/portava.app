@@ -1,10 +1,11 @@
 /**
- * stamps/StampCategoryFilter — horizontal pill strip for filtering
+ * stamps/StampCategoryFilter — one row of round choices for filtering
  * the stamp grid by category. "All" clears the filter.
  */
 import React from 'react';
 import { ScrollView, Pressable, Text, StyleSheet, View } from 'react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { space } from '../../theme/tokens.ts';
+import { choice } from '../ui/formKit.tsx';
 
 export type StampCategory =
   | ''
@@ -43,13 +44,12 @@ export function StampCategoryFilter({ selected, onCategoryChange }: Props) {
         {CATEGORIES.map((c) => (
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ selected: Boolean(selected === c.value) }}
+            accessibilityState={{ selected: Boolean(selected === c.value) }} aria-pressed={Boolean(selected === c.value)}
             key={c.value}
-            style={[styles.pill, selected === c.value && styles.pillActive]}
+            style={({ pressed }) => [choice.chip, selected === c.value && choice.on, pressed && choice.pressed]}
             onPress={() => onCategoryChange(c.value)}
-            hitSlop={4}
           >
-            <Text style={[styles.pillText, selected === c.value && styles.pillTextActive]}>
+            <Text style={[choice.text, selected === c.value && choice.textOn]}>
               {c.label}
             </Text>
           </Pressable>
@@ -61,19 +61,5 @@ export function StampCategoryFilter({ selected, onCategoryChange }: Props) {
 
 const styles = StyleSheet.create({
   wrap: { marginBottom: space.sm },
-  row:  { paddingHorizontal: space.lg, gap: space.xs, alignItems: 'center' },
-  pill: {
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: color.haze,
-    backgroundColor: color.paper,
-  },
-  pillActive: {
-    borderColor: color.signal,
-    backgroundColor: '#FFF0F3',
-  },
-  pillText:       { ...t.small, color: color.mute, fontWeight: '600' },
-  pillTextActive: { color: color.signal },
+  row:  { paddingHorizontal: space.lg, gap: space.sm, alignItems: 'center' },
 });

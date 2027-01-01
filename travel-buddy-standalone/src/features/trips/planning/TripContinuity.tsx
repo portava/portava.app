@@ -1,11 +1,10 @@
 import React,{useRef,useState} from 'react';
-import {Share,Text,View} from 'react-native';
+import {Share} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {uuid} from 'expo-modules-core';
 import {router} from 'expo-router';
 import {z} from 'zod';
-import {Button} from '../../eventMenu/controls.tsx';
-import {space} from '../../../theme/tokens.ts';
+import {Button,Stack,Text,ds} from './trailKit.tsx';
 import {usePrivateSurfaceKey} from '../../../hooks/usePrivateSurfaceKey.ts';
 import {captureMessagingOwnerRequest} from '../../../services/messagingOwnerRequest.ts';
 import {fetchOwnedApi} from '../../../services/ownedApiRequest.ts';
@@ -88,7 +87,7 @@ function Continuity({tripId,onChanged}:{tripId:string;onChanged:()=>void}) {
     } finally {running.current=false;if(owner.isCurrent())setBusy(false);}
   }
   const me=account.current?.ownerId;
-  return <View style={{gap:space.sm}}>
+  return <Stack style={ds.below}>
     <Button label={view?'Refresh trip options':'Copy, export or hand over this trip'} disabled={busy} onPress={()=>void run('read')}/>
     {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
     {view && <>
@@ -96,17 +95,17 @@ function Continuity({tripId,onChanged}:{tripId:string;onChanged:()=>void}) {
       {view.places.map(p=><Button key={p.item} label={p.name} selected={selected.includes(p.item)} disabled={busy || (selected.length>=100 && !selected.includes(p.item))}
         onPress={()=>{select(old=>old.includes(p.item)?old.filter(x=>x!==p.item):[...old,p.item].slice(0,100));setDocument('');setCopied('');}}/>)}
       {view.next && <Button label="More places" disabled={busy} onPress={()=>void run('more')}/>}
-      {selected.length>0 && <><Button label="Create private draft" disabled={busy} onPress={()=>void run('copy')}/>
+      {selected.length>0 && <><Button main label="Create private draft" disabled={busy} onPress={()=>void run('copy')}/>
         <Button label="Preview dated export" disabled={busy} onPress={()=>void run('export')}/></>}
       {!!copied && <Button label="Open copied trip" onPress={()=>router.push(('/trip/'+copied) as never)}/>}
-      {!!document && <><Text>{document}</Text><Button label="Share this snapshot" onPress={()=>{
+      {!!document && <><Text style={ds.item}>{document}</Text><Button label="Share this snapshot" onPress={()=>{
         if(account.current?.isCurrent())void Share.share({message:document}).catch(()=>tell('The share sheet could not open.'));}}/></>}
       {!['completed','archived','cancelled'].includes(view.status) && (view.pending?
         <><Text>The current organizer stays responsible until the invited traveler accepts.</Text>
-          {view.pending.successor===me && <><Button label="Accept organizer role" disabled={busy} onPress={()=>void run('accept')}/>
+          {view.pending.successor===me && <><Button main label="Accept organizer role" disabled={busy} onPress={()=>void run('accept')}/>
           <Button label="Decline organizer role" disabled={busy} onPress={()=>void run('decline')}/></>}
           {view.organizer===me && <Button label="Withdraw handover offer" disabled={busy} onPress={()=>void run('withdraw')}/>}</>:
         view.successors.map(s=><Button key={s.id} label={'Offer organizer role to '+(s.name||s.id)} disabled={busy} onPress={()=>void run('offer',s.id)}/>))}
     </>}
-  </View>;
+  </Stack>;
 }

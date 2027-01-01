@@ -7,13 +7,14 @@
  *   - Waitlist  — waitlist order
  *   - Controls  — event state controls, post pinned update (cancel / complete through their own routes)
  *   Attendance (check-ins, confirm / no-show) and Co-hosts: src/components/events/ (PLAT-F26, PLAT-F28). */
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   View, Text, Pressable, StyleSheet, ScrollView,
   ActivityIndicator, Alert, TextInput,
 } from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
-import { X, Check, X as XIcon, UserMinus, UserX, Crown, Shield, Clock, Sparkles } from 'lucide-react-native';
+import { Archive, CalendarClock, CalendarCheck, CalendarOff, Check, Crown, Globe, PencilLine, Search, Shield, Sparkles, UserMinus, UserX, X } from 'lucide-react-native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import {
   getJoinRequests, reviewJoinRequest, assignEventRole, removeEventRole, removeEventCohost,
   postEventUpdate, updateEvent, getEventWaitlist,
@@ -21,11 +22,14 @@ import {
   type ApiResult, type EventDetail, type JoinRequest, type WaitlistEntry,
 } from '../services/events.ts';
 import { searchUsers, type TravelerSearchResult } from '../services/follows.ts';
-import { Avatar } from './ui.tsx';
-import { color, space, radius, type as t, avatar } from '../theme/tokens.ts'; import { handleUnderName, primaryIdentityText } from '../lib/displayIdentity.ts';
+import { InkFace } from './events/InkFace.tsx';
+import { brand, corner, displayText } from '../theme/brand.ts'; import { handleUnderName, primaryIdentityText } from '../lib/displayIdentity.ts';
 import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx';
 import { GenerateHeaderSheet } from './events/GenerateHeaderSheet.tsx'; import { EventAttendancePanel } from './events/EventAttendancePanel.tsx'; import { EventCohostsPanel } from './events/EventCohostsPanel.tsx'; import { EventCancelControl } from './events/EventCancelControl.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts'; import { changeFailure, confirmsChange } from '../lib/hostChange.ts';
-import { SmallButton } from './ui/SmallButton.tsx';
+import { PillButton, RoundButton } from './events/EventKit.tsx';
+import { ControlButton } from './events/HostControls.tsx';
+import { FAULT_ON_INK, HostAction, HostActions, HostMessage, HostRow, HostWaiting, RAISED, hostText } from './events/HostKit.tsx';
+import { webState } from '../lib/spokenOnWeb.ts';
 
 interface Props {
   event: EventDetail;
@@ -38,6 +42,7 @@ interface Props {
 type Tab = 'requests' | 'attendees' | 'attendance' | 'cohosts' | 'waitlist' | 'invite' | 'controls';
 
 const ROLE_NAME = { co_host: 'co-host', moderator: 'moderator' } as const;
+const ROLE_LINE = { co_host: 'Co-host', moderator: 'Moderator' } as const;
 
 function travelerLabel(person: {displayName: string | null; handle: string | null} | null, index: number) {
   return primaryIdentityText(person, `Traveler ${index + 1}`);
@@ -51,6 +56,7 @@ export function HostDashboardPanel(props: Props) {
 }
 
 function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
+  const bottomInset = useContext(SafeAreaInsetsContext)?.bottom ?? 0;
   const [tab, setTab] = useState<Tab>('requests');
   const [requests, setRequests] = useState<JoinRequest[]>([]);
   const [requestsLoading, setRequestsLoading] = useState(true);
@@ -215,12 +221,10 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
 
   function removeRoleButton(userId: string, name: string, role: 'co_host' | 'moderator') {
     return (
-      <Pressable style={s.iconBtn}
-        accessibilityRole="button" accessibilityLabel={`Remove ${name} as ${ROLE_NAME[role]}`}
+      <HostAction icon={UserMinus} label="Remove role"
+        accessibilityLabel={`Remove ${name} as ${ROLE_NAME[role]}`}
         disabled={deciding !== null} accessibilityState={{ disabled: deciding !== null, busy: deciding === userId }}
-        onPress={() => handleRemoveRole(userId, role)} hitSlop={6}>
-        <UserMinus size={15} color={color.mute} />
-      </Pressable>
+        onPress={() => handleRemoveRole(userId, role)} />
     );
   }
 
@@ -237,7 +241,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
 
   // Said of every change that its reply did not confirm. It may have happened
   // all the same, so the event is read again; a refusal changed nothing.
-  function notDone(res: ApiResult<unknown>, failure: string, { title = 'Error', reread = true } = {}) {
+  function notDone(res: ApiResult<unknown>, failure: string, { title = 'There was a problem', reread = true } = {}) {
     const text = changeFailure(res, failure);
     Alert.alert(title, text);
     if (reread && text === UNCONFIRMED_CHANGE) onRefresh();
@@ -329,8 +333,8 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
         <View style={s.panel}>
           {/* Header */}
           <View style={s.head}>
-            <Text style={s.headTitle}>Host Dashboard</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close host dashboard" onPress={onDismiss} hitSlop={12}><X size={20} color={color.ink} /></Pressable>
+            <Text accessibilityRole="header" style={s.headTitle}>Host Dashboard</Text>
+            <RoundButton on="raised" icon={X} label="Close host dashboard" onPress={onDismiss} hitSlop={12} />
           </View>
 
           {/* Tabs */}
@@ -339,8 +343,8 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
               <Pressable
                 key={tb.key}
                 accessibilityRole="tab"
-                accessibilityState={{ selected: tab === tb.key }}
-                style={[s.tab, tab === tb.key && s.tabActive]}
+                accessibilityState={{ selected: tab === tb.key }} {...webState({ selected: tab === tb.key }, 'tab')}
+                style={({ pressed }) => [s.tab, tab === tb.key && s.tabActive, pressed && s.pressed]}
                 onPress={() => {
                   if (tb.key === 'waitlist' && tab !== 'waitlist') setWaitlistLoading(true);
                   setTab(tb.key);
@@ -351,44 +355,35 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
             ))}
           </ScrollView>
 
-          <FormScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.body}>
+          <FormScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[s.body, { paddingBottom: bottomInset + 40 }]}>
 
             {/* ── Requests tab ── */}
             {tab === 'requests' && (
               requestsLoading ? (
-                <ActivityIndicator color={color.signal} style={{ marginTop: space.xl }} />
+                <HostWaiting />
               ) : requestsFailed ? (
-                <View style={s.empty}>
-                  <Text accessibilityRole="alert" style={s.emptyText}>Couldn't load join requests.</Text>
-                  <SmallButton centered label="Retry join requests" onPress={loadRequests} />
-                </View>
+                <HostMessage alert onRetry={loadRequests} retryLabel="Retry" retryName="Retry join requests">Couldn't load join requests.</HostMessage>
               ) : requests.length === 0 ? (
-                <View style={s.empty}>
-                  <Text style={s.emptyText}>No pending requests</Text>
-                </View>
+                <HostMessage>No pending requests</HostMessage>
               ) : (
                 requests.map((r, index) => (
-                  <View key={r.id} style={s.requestRow}>
-                    <Avatar uri={r.user?.avatarUrl ?? ''} user={r.user} size={40} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={s.requestName}>{travelerLabel(r.user, index)}</Text>
-                      {r.message ? <Text style={s.requestMsg} numberOfLines={2}>{r.message}</Text> : null}
-                    </View>
-                    <View style={s.requestActions}>
-                      <Pressable hitSlop={4} style={s.approveBtn}
-                        accessibilityRole="button" accessibilityLabel={`Approve request from ${travelerLabel(r.user, index)}`}
+                  <HostRow
+                    key={r.id}
+                    picture={<InkFace uri={r.user?.avatarUrl ?? ''} user={r.user} />}
+                    name={<Text style={hostText.name}>{travelerLabel(r.user, index)}</Text>}
+                    line={r.message ? <Text style={hostText.line} numberOfLines={3}>{r.message}</Text> : null}
+                  >
+                    <View style={s.answers}>
+                      <PillButton small label="Approve" icon={Check} style={s.answer}
+                        accessibilityLabel={`Approve request from ${travelerLabel(r.user, index)}`}
                         disabled={deciding !== null} accessibilityState={{ disabled: deciding !== null, busy: deciding === r.userId }}
-                        onPress={() => handleReview(r.userId, 'approve')}>
-                        <Check size={16} color='#16A34A' />
-                      </Pressable>
-                      <Pressable hitSlop={4} style={s.denyBtn}
-                        accessibilityRole="button" accessibilityLabel={`Deny request from ${travelerLabel(r.user, index)}`}
+                        onPress={() => handleReview(r.userId, 'approve')} />
+                      <PillButton small tone="raised" label="Deny" icon={X} style={s.answer}
+                        accessibilityLabel={`Deny request from ${travelerLabel(r.user, index)}`}
                         disabled={deciding !== null} accessibilityState={{ disabled: deciding !== null, busy: deciding === r.userId }}
-                        onPress={() => handleReview(r.userId, 'deny')}>
-                        <XIcon size={16} color='#DC2626' />
-                      </Pressable>
+                        onPress={() => handleReview(r.userId, 'deny')} />
                     </View>
-                  </View>
+                  </HostRow>
                 ))
               )
             )}
@@ -397,96 +392,84 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
             {tab === 'attendees' && (
               <>
                 {event.goingAttendees.length === 0 ? (
-                  <View style={s.empty}><Text style={s.emptyText}>No attendees yet</Text></View>
+                  <HostMessage>No attendees yet</HostMessage>
                 ) : (
                   event.goingAttendees.map((a, index) => (
-                    <View key={a.id} style={s.attendeeRow}>
-                      <Avatar uri={a.avatarUrl ?? ''} user={a} size={36} />
-                      <Text style={s.attendeeName} numberOfLines={1}>
-                        {travelerLabel(a, index)}
-                      </Text>
-                      {canAssign && a.id !== event.hostId && <View style={s.attendeeActions}>
-                        <Pressable style={s.iconBtn}
-                          accessibilityRole="button" accessibilityLabel={`Make ${travelerLabel(a, index)} a co-host`}
+                    <HostRow
+                      key={a.id}
+                      picture={<InkFace uri={a.avatarUrl ?? ''} user={a} />}
+                      name={
+                        <Text style={hostText.name} numberOfLines={1}>
+                          {travelerLabel(a, index)}
+                        </Text>
+                      }
+                      line={canAssign && a.role ? <Text style={hostText.line}>{ROLE_LINE[a.role]}</Text> : null}
+                    >
+                      {canAssign && a.id !== event.hostId && <HostActions>
+                        <HostAction icon={Crown} label="Co-host"
+                          accessibilityLabel={`Make ${travelerLabel(a, index)} a co-host`}
                           disabled={deciding !== null} accessibilityState={{ disabled: deciding !== null, busy: deciding === a.id }}
-                          onPress={() => handlePromote(a.id, 'co_host')} hitSlop={6}>
-                          <Crown size={15} color='#D97706' />
-                        </Pressable>
-                        <Pressable style={s.iconBtn}
-                          accessibilityRole="button" accessibilityLabel={`Make ${travelerLabel(a, index)} a moderator`}
+                          onPress={() => handlePromote(a.id, 'co_host')} />
+                        <HostAction icon={Shield} label="Moderator"
+                          accessibilityLabel={`Make ${travelerLabel(a, index)} a moderator`}
                           disabled={deciding !== null} accessibilityState={{ disabled: deciding !== null, busy: deciding === a.id }}
-                          onPress={() => handlePromote(a.id, 'moderator')} hitSlop={6}>
-                          <Shield size={15} color='#7C3AED' />
-                        </Pressable>
-                        <Pressable style={s.iconBtn}
-                          accessibilityRole="button" accessibilityLabel={`Ban ${travelerLabel(a, index)} from this event`}
+                          onPress={() => handlePromote(a.id, 'moderator')} />
+                        <HostAction icon={UserX} label="Ban" tone="danger"
+                          accessibilityLabel={`Ban ${travelerLabel(a, index)} from this event`}
                           disabled={deciding !== null} accessibilityState={{ disabled: deciding !== null, busy: deciding === a.id }}
-                          onPress={() => handleBan(a.id)} hitSlop={6}>
-                          <UserX size={15} color='#DC2626' />
-                        </Pressable>
+                          onPress={() => handleBan(a.id)} />
                         {a.role && removeRoleButton(a.id, travelerLabel(a, index), a.role)}
-                      </View>}
-                    </View>
+                      </HostActions>}
+                    </HostRow>
                   ))
                 )}
                 {otherHolders.map((h, index) => {
                   const name = travelerLabel(h, event.goingAttendees.length + index);
                   return (
-                    <View key={h.id} style={s.attendeeRow}>
-                      <Avatar uri={h.avatarUrl ?? ''} user={h} size={36} />
-                      <Text style={s.attendeeName} numberOfLines={1}>{`${name} · ${ROLE_NAME[h.role]}`}</Text>
-                      {removeRoleButton(h.id, name, h.role)}
-                    </View>
+                    <HostRow
+                      key={h.id}
+                      picture={<InkFace uri={h.avatarUrl ?? ''} user={h} />}
+                      name={<Text style={hostText.name} numberOfLines={1}>{`${name} · ${ROLE_NAME[h.role]}`}</Text>}
+                    >
+                      <HostActions>{removeRoleButton(h.id, name, h.role)}</HostActions>
+                    </HostRow>
                   );
                 })}
-                {canAssign && <Text style={s.sectionNote}>
-                  Crown = co-host · Shield = moderator · ✕ = ban{otherHolders.length > 0 || event.goingAttendees.some((a) => a.role) ? ' · − = remove role' : ''}
-                </Text>}
               </>
             )}
 
             {tab === 'attendance' && <EventAttendancePanel event={event} />}{tab === 'cohosts' && <EventCohostsPanel event={event} onChanged={onRefresh} />}{/* ── Waitlist tab ── */}
             {tab === 'waitlist' && (
               waitlistLoading ? (
-                <ActivityIndicator color={color.signal} style={{ marginTop: space.xl }} />
+                <HostWaiting />
               ) : waitlistFailed ? (
-                <View style={s.empty}>
-                  <Text accessibilityRole="alert" style={s.emptyText}>Couldn't load waitlist.</Text>
-                  <SmallButton centered label="Retry waitlist" onPress={loadWaitlist} />
-                </View>
+                <HostMessage alert onRetry={loadWaitlist} retryLabel="Retry" retryName="Retry waitlist">Couldn't load waitlist.</HostMessage>
               ) : waitlist.length === 0 ? (
-                <View style={s.empty}><Text style={s.emptyText}>Waitlist is empty</Text></View>
+                <HostMessage>Waitlist is empty</HostMessage>
               ) : (
                 <>
-                  <View style={s.waitlistInfo}>
-                    <Clock size={18} color='#2563EB' />
-                    <Text style={s.waitlistInfoText}>
-                      When a spot opens, the next person is automatically offered 24 h to accept.
-                    </Text>
-                  </View>
+                  <Text style={hostText.note}>
+                    When a spot opens, the next person is automatically offered 24 h to accept.
+                  </Text>
                   {waitlist.map((entry, index) => (
-                    <View key={entry.userId} style={s.waitlistRow}>
-                      <View style={s.waitlistPos}>
-                        <Text style={s.waitlistPosText}>#{entry.position}</Text>
-                      </View>
-                      <Avatar uri={entry.user?.avatarUrl ?? ''} user={entry.user} size={36} />
-                      <View style={{ flex: 1 }}>
-                        <Text style={s.waitlistName} numberOfLines={1}>
+                    <HostRow
+                      key={entry.userId}
+                      picture={<><Text style={s.place}>#{entry.position}</Text><InkFace uri={entry.user?.avatarUrl ?? ''} user={entry.user} /></>}
+                      name={
+                        <Text style={hostText.name} numberOfLines={1}>
                           {travelerLabel(entry.user, index)}
                         </Text>
-                        {entry.offerExpiresAt ? (
-                          <Text style={s.waitlistOfferText}>
-                            Offer expires {new Date(entry.offerExpiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                          </Text>
-                        ) : null}
-                      </View>
-                      {canAssign && entry.userId !== event.hostId && <Pressable style={s.iconBtn}
-                        accessibilityRole="button" accessibilityLabel={`Ban ${travelerLabel(entry.user, index)} from this event`}
-                        disabled={deciding !== null} accessibilityState={{ disabled: deciding !== null, busy: deciding === entry.userId }}
-                        onPress={() => handleBan(entry.userId)} hitSlop={6}>
-                        <UserX size={15} color='#DC2626' />
-                      </Pressable>}
-                    </View>
+                      }
+                      line={entry.offerExpiresAt ? (
+                        <Text style={[hostText.line, s.offer]}>
+                          Offer expires {new Date(entry.offerExpiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                        </Text>
+                      ) : null}
+                      tail={canAssign && entry.userId !== event.hostId && <RoundButton on="raised" icon={UserX} tint={FAULT_ON_INK}
+                        label={`Ban ${travelerLabel(entry.user, index)} from this event`}
+                        disabled={deciding !== null} busy={deciding === entry.userId}
+                        onPress={() => handleBan(entry.userId)} />}
+                    />
                   ))}
                 </>
               )
@@ -495,40 +478,42 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
             {/* ── Invite tab ── */}
             {tab === 'invite' && (
               <>
-                <TextInput
-                  style={s.updateInput}
-                  placeholder="Search by name or @handle…" accessibilityLabel="Search by name or @handle"
-                  placeholderTextColor={color.mute}
-                  value={inviteQuery}
-                  onChangeText={handleInviteSearch}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                />
-                {inviteSearching && <ActivityIndicator color={color.signal} style={{ marginTop: space.md }} />}{!inviteSearching && inviteFailed && (<View style={s.empty}><Text style={s.emptyText}>We couldn't search travelers just now.</Text><Pressable style={[s.inviteBtn, { marginTop: space.sm }]} onPress={() => { void handleInviteSearch(inviteQuery); }} accessibilityRole="button" accessibilityLabel="Retry"><Text style={s.inviteBtnText}>Try again</Text></Pressable></View>)}
+                <View style={s.search}>
+                  <Search size={20} color={brand.paper} strokeWidth={2.3} />
+                  <TextInput
+                    style={s.searchInput}
+                    placeholder="Search by name or @handle…" accessibilityLabel="Search by name or @handle"
+                    placeholderTextColor={brand.onInk}
+                    value={inviteQuery}
+                    onChangeText={handleInviteSearch}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                  />
+                </View>
+                {inviteSearching && <ActivityIndicator color={brand.paper} style={s.searching} />}{!inviteSearching && inviteFailed && (<HostMessage onRetry={() => { void handleInviteSearch(inviteQuery); }} retryLabel="Try again" retryName="Retry">We couldn't search travelers just now.</HostMessage>)}
                 {!inviteSearching && !inviteFailed && inviteQuery.length >= 2 && inviteResults.length === 0 && (
-                  <View style={s.empty}><Text style={s.emptyText}>No users found</Text></View>
+                  <HostMessage>No users found</HostMessage>
                 )}
                 {inviteResults.map((u) => (
-                  <View key={u.id} style={s.attendeeRow}>
-                    <Avatar uri={u.avatarUrl ?? ''} user={u} size={36} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={s.attendeeName} numberOfLines={1}>{primaryIdentityText(u)}</Text>
-                      {handleUnderName(u) ? <Text style={s.requestMsg}>{handleUnderName(u)}</Text> : null}
-                    </View>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={invitedIds.has(u.id) ? 'Sent' : 'Invite'}
-                      accessibilityState={{ busy: Boolean(inviteSending === u.id) }}
-                      style={[s.inviteBtn, invitedIds.has(u.id) && s.inviteBtnSent]}
-                      onPress={() => !invitedIds.has(u.id) && handleSendInvite(u.id)}
-                      disabled={invitedIds.has(u.id) || inviteSending === u.id}
-                    >
-                      {inviteSending === u.id
-                        ? <ActivityIndicator size="small" color={color.onInk} />
-                        : <Text style={s.inviteBtnText}>{invitedIds.has(u.id) ? 'Sent ✓' : 'Invite'}</Text>
-                      }
-                    </Pressable>
-                  </View>
+                  <HostRow
+                    key={u.id}
+                    picture={<InkFace uri={u.avatarUrl ?? ''} user={u} />}
+                    name={<Text style={hostText.name} numberOfLines={1}>{primaryIdentityText(u)}</Text>}
+                    line={handleUnderName(u) ? <Text style={hostText.line}>{handleUnderName(u)}</Text> : null}
+                    tail={
+                      <PillButton
+                        small
+                        style={s.invite}
+                        tone={invitedIds.has(u.id) ? 'raised' : 'light'}
+                        icon={invitedIds.has(u.id) ? Check : undefined}
+                        label={invitedIds.has(u.id) ? 'Sent' : 'Invite'}
+                        accessibilityLabel={invitedIds.has(u.id) ? 'Sent' : 'Invite'}
+                        busy={inviteSending === u.id}
+                        onPress={() => !invitedIds.has(u.id) && handleSendInvite(u.id)}
+                        disabled={invitedIds.has(u.id) || inviteSending === u.id}
+                      />
+                    }
+                  />
                 ))}
               </>
             )}
@@ -537,33 +522,22 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
             {tab === 'controls' && (
               <>
                 {onEdit && !['cancelled', 'completed', 'archived'].includes(event.state) && (
-                  <Pressable
-                    style={[s.stateBtn, { marginBottom: space.lg }]}
-                    onPress={onEdit}
-                    accessibilityRole="button"
-                    testID="host-edit-details"
-                  >
-                    <Text style={s.stateBtnText}>Edit details</Text>
-                  </Pressable>
+                  <PillButton tone="light" icon={PencilLine} label="Edit details" onPress={onEdit} testID="host-edit-details" style={s.edit} />
                 )}
-                <Text style={s.controlsLabel}>Event state</Text>
-                <Text style={s.stateCurrent}>Current: <Text style={{ fontWeight: '700' }}>{event.state.charAt(0).toUpperCase() + event.state.slice(1)}</Text></Text>
+                <Text accessibilityRole="header" style={hostText.head}>Event state</Text>
+                <Text style={hostText.note}>Current: <Text style={s.current}>{event.state.charAt(0).toUpperCase() + event.state.slice(1)}</Text></Text>
 
-                <View style={s.stateButtons}>
+                <View style={s.commands}>
                   {event.state === 'draft' && (
-                    <Pressable accessibilityRole="button" style={s.stateBtn} onPress={() => handleStateChange('open')}>
-                      <Text style={s.stateBtnText}>Publish (Open)</Text>
-                    </Pressable>
+                    <PillButton icon={Globe} label="Publish (Open)" onPress={() => handleStateChange('open')} />
                   )}
                   {['open', 'full', 'waitlist'].includes(event.state) && (
-                    <Text style={s.sectionNote} testID="host-start-note">{startTransitionOn
+                    <Text style={hostText.note} testID="host-start-note">{startTransitionOn
                       ? 'The event switches to Happening now at its start time. Attendance and Mark as completed open then.'
                       : "Events don't start automatically yet, so attendance marking and completion aren't available."}</Text>
                   )}
                   {event.state === 'started' && (
-                    <Pressable accessibilityRole="button" style={s.stateBtn} onPress={() => handleStateChange('completed')}>
-                      <Text style={s.stateBtnText}>Mark as completed</Text>
-                    </Pressable>
+                    <PillButton icon={CalendarCheck} label="Mark as completed" onPress={() => handleStateChange('completed')} />
                   )}
                   {!['cancelled', 'completed', 'archived'].includes(event.state) && (
                     <EventCancelControl eventId={event.id} onCancelled={onRefresh} onUnconfirmed={onRefresh}
@@ -571,56 +545,42 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                          and notifies everyone going; PATCH { state } did none of that. */ />
                   )}
                   {['open', 'started'].includes(event.state) && (
-                    <Pressable accessibilityRole="button" style={s.stateBtn} onPress={handlePostpone}>
-                      <Text style={s.stateBtnText}>Postpone (back to draft)</Text>
-                    </Pressable>
+                    <ControlButton icon={CalendarClock} label="Postpone (back to draft)" onPress={handlePostpone} />
                   )}
                   {!['archived', 'draft'].includes(event.state) && (
-                    <Pressable accessibilityRole="button" style={[s.stateBtn, s.stateBtnDanger]} onPress={handleArchive}>
-                      <Text style={[s.stateBtnText, { color: '#DC2626' }]}>Archive event</Text>
-                    </Pressable>
+                    <ControlButton danger icon={Archive} label="Archive event" onPress={handleArchive} />
                   )}
                 </View>
 
                 {['open', 'started'].includes(event.state) && (
                   <>
-                    <Text style={[s.controlsLabel, { marginTop: space.lg }]}>RSVPs</Text>
-                    <Pressable accessibilityRole="button" style={[s.stateBtn, event.rsvpClosed ? s.stateBtnActive : {}]} onPress={handleToggleRsvp}>
-                      <Text style={s.stateBtnText}>
-                        {event.rsvpClosed ? 'Reopen RSVPs' : 'Close RSVPs'}
-                      </Text>
-                    </Pressable>
+                    <Text accessibilityRole="header" style={[hostText.head, s.next]}>RSVPs</Text>
+                    <ControlButton icon={event.rsvpClosed ? CalendarCheck : CalendarOff} label={event.rsvpClosed ? 'Reopen RSVPs' : 'Close RSVPs'} onPress={handleToggleRsvp} />
                   </>
                 )}
 
                 {/* ── AI header image ── */}
                 {aiHeadersEnabled && (
                   <>
-                    <Text style={[s.controlsLabel, { marginTop: space.lg }]}>Header image</Text>
-                    <Pressable accessibilityRole="button"
-                      style={[s.stateBtn, s.stateBtnAi]}
-                      onPress={() => setGenerateSheetVisible(true)}
-                    >
-                      <Sparkles size={15} color={color.signal} />
-                      <Text style={[s.stateBtnText, { color: color.signal }]}>Generate header image with AI</Text>
-                    </Pressable>
+                    <Text accessibilityRole="header" style={[hostText.head, s.next]}>Header image</Text>
+                    <ControlButton icon={Sparkles} label="Generate header image with AI" onPress={() => setGenerateSheetVisible(true)} />
                     {event.coverUrl ? (
-                      <Text style={s.aiNote}>
+                      <Text style={hostText.note}>
                         Your event already has a header image. Accepting a new AI image will replace it.
                       </Text>
                     ) : (
-                      <Text style={s.aiNote}>
+                      <Text style={hostText.note}>
                         AI will create a header image based on your event title, category, and location.
                       </Text>
                     )}
                   </>
                 )}
 
-                <Text style={[s.controlsLabel, { marginTop: space.lg }]}>Post update</Text>
+                <Text accessibilityRole="header" style={[hostText.head, s.next]}>Post update</Text>
                 <TextInput
-                  style={s.updateInput}
+                  style={[hostText.input, s.update]}
                   placeholder="Announce a change, reminder, or note…" accessibilityLabel="Update"
-                  placeholderTextColor={color.mute}
+                  placeholderTextColor={brand.onInk}
                   value={updateBody}
                   onChangeText={setUpdateBody}
                   multiline
@@ -628,13 +588,10 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                   textAlignVertical="top"
                   maxLength={1000}
                 />
-                <Pressable accessibilityRole="button" accessibilityLabel={posting ? 'Posting…' : 'Post & notify attendees'} accessibilityState={{ busy: posting }}
-                  style={[s.postBtn, (!updateBody.trim() || posting) && { opacity: 0.5 }]}
+                <PillButton label={posting ? 'Posting…' : 'Post & notify attendees'} accessibilityLabel={posting ? 'Posting…' : 'Post & notify attendees'} accessibilityState={{ busy: posting }}
                   onPress={handlePostUpdate}
                   disabled={!updateBody.trim() || posting}
-                >
-                  <Text style={s.postBtnText}>{posting ? 'Posting…' : 'Post & notify attendees'}</Text>
-                </Pressable>
+                />
               </>
             )}
           </FormScrollView>
@@ -656,50 +613,29 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
 
 const s = StyleSheet.create({
   kav:        { position: 'absolute', inset: 0, zIndex: 100 },
-  backdrop:   { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  panel:      { backgroundColor: color.paperRaised, borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '85%' },
-  head:       { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: color.haze },
-  headTitle:  { ...t.title, color: color.ink, fontWeight: '800', flex: 1 },
-  tabs:       { borderBottomWidth: 1, borderBottomColor: color.haze, maxHeight: 44, flexShrink: 0 },
-  tabsContent:{ paddingHorizontal: space.lg, gap: space.sm, alignItems: 'center' },
-  tab:        { paddingHorizontal: space.md, paddingVertical: 10 },
-  tabActive:  { borderBottomWidth: 2, borderBottomColor: color.signal },
-  tabText:    { ...t.small, color: color.mute, fontWeight: '600' },
-  tabTextActive:{ color: color.signal, fontWeight: '700' },
-  body:       { padding: space.lg, gap: space.md, paddingBottom: 40 },
-  empty:      { alignItems: 'center', paddingVertical: space.xxl },
-  emptyText:  { ...t.body, color: color.mute },
-  requestRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
-  requestName:{ ...t.body, color: color.ink, fontWeight: '700' },
-  requestMsg: { ...t.small, color: color.mute, marginTop: 2 },
-  requestActions:{ flexDirection: 'row', gap: space.sm },
-  approveBtn: { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, backgroundColor: '#DCFCE7', alignItems: 'center', justifyContent: 'center' },
-  denyBtn:    { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, backgroundColor: '#FEE2E2', alignItems: 'center', justifyContent: 'center' },
-  attendeeRow:{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
-  attendeeName:{ flex: 1, ...t.body, color: color.ink },
-  attendeeActions:{ flexDirection: 'row', gap: space.xs },
-  iconBtn:    { width: avatar.s32, height: avatar.s32, borderRadius: avatar.s32 / 2, backgroundColor: color.haze, alignItems: 'center', justifyContent: 'center' },
-  sectionNote:{ ...t.small, color: color.mute, textAlign: 'center', marginTop: space.md },
-  waitlistInfo:{ flexDirection: 'row', gap: space.sm, backgroundColor: '#EFF6FF', padding: space.md, borderRadius: radius.md, alignItems: 'flex-start', marginBottom: space.sm },
-  waitlistInfoText:{ ...t.small, color: '#2563EB', flex: 1 },
-  waitlistRow:{ flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
-  waitlistPos:{ width: 28, alignItems: 'center' },
-  waitlistPosText:{ ...t.small, color: color.mute, fontWeight: '700' },
-  waitlistName:{ ...t.body, color: color.ink, fontWeight: '600' },
-  waitlistOfferText:{ ...t.small, color: '#D97706', marginTop: 1 },
-  controlsLabel:{ ...t.small, color: color.mute, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
-  stateCurrent:{ ...t.body, color: color.mute },
-  stateButtons:{ gap: space.sm },
-  stateBtn:   { backgroundColor: color.haze, borderRadius: radius.md, padding: space.md, alignItems: 'center', borderWidth: 1, borderColor: color.haze },
-  stateBtnDanger:{ borderColor: '#FCA5A5', backgroundColor: '#FEF2F2' },
-  stateBtnText:{ ...t.body, color: color.ink, fontWeight: '600' },
-  updateInput:{ backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, ...t.body, lineHeight: undefined, color: color.ink, height: 90 },
-  postBtn:        { backgroundColor: color.signal, borderRadius: radius.pill, paddingVertical: space.md, alignItems: 'center' },
-  postBtnText:    { ...t.body, color: color.onInk, fontWeight: '700' },
-  stateBtnActive: { backgroundColor: '#DBEAFE', borderColor: '#93C5FD' },
-  inviteBtn:      { backgroundColor: color.signal, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.sm },
-  inviteBtnSent:  { backgroundColor: '#16A34A' },
-  inviteBtnText:  { ...t.small, color: color.onInk, fontWeight: '700' },
-  stateBtnAi:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs, backgroundColor: '#F0F7FF', borderColor: '#BAE0FF' },
-  aiNote:         { ...t.small, color: color.mute, textAlign: 'center' },
+  backdrop:   { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' },
+  panel:      { backgroundColor: brand.ink, borderTopLeftRadius: corner.card, borderTopRightRadius: corner.card, height: '88%', width: '100%', maxWidth: 720, alignSelf: 'center' },
+  pressed:    { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  head:       { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 24, paddingTop: 24, paddingBottom: 14 },
+  headTitle:  { ...displayText(34), color: brand.paper, flex: 1 },
+  tabs:       { flexGrow: 0, flexShrink: 0 },
+  tabsContent:{ paddingHorizontal: 24, paddingBottom: 6, gap: 8, alignItems: 'center' },
+  tab:        { minHeight: 44, justifyContent: 'center', borderRadius: 22, paddingHorizontal: 17, backgroundColor: RAISED },
+  tabActive:  { backgroundColor: brand.paper },
+  tabText:    { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.paper },
+  tabTextActive:{ color: brand.ink },
+  body:       { paddingHorizontal: 24, paddingTop: 22, gap: 18 },
+  answers:    { flexDirection: 'row', gap: 10 },
+  answer:     { flex: 1 },
+  place:      { minWidth: 32, fontSize: 19, lineHeight: 24, fontWeight: '800', letterSpacing: -0.5, color: brand.paper, fontVariant: ['tabular-nums'] },
+  offer:      { color: brand.accent, fontWeight: '600' },
+  search:     { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 28, paddingHorizontal: 20, backgroundColor: RAISED },
+  searchInput:{ flex: 1, minHeight: 56, fontSize: 17, letterSpacing: -0.25, color: brand.paper },
+  searching:  { alignSelf: 'flex-start', marginTop: 8 },
+  invite:     { alignSelf: 'center' },
+  edit:       { marginBottom: 14 },
+  current:    { fontWeight: '800', color: brand.paper },
+  commands:   { gap: 10 },
+  next:       { marginTop: 16 },
+  update:     { minHeight: 112 },
 });

@@ -37,7 +37,7 @@ export type AttendanceResult =
 const REFUSAL_TEXT: Record<string, string> = {
   TRIP_AUTH_NOT_CREW: 'only the trip crew can join its plans',
   TRIP_PLAN_NOT_FOUND: 'that plan is no longer on this trip',
-  TRIP_PLAN_ATTENDANCE_NOT_FOUND: "you're not on this plan's list any more — read it again",
+  TRIP_PLAN_ATTENDANCE_NOT_FOUND: "you're not on this plan's list any more. Read it again",
   TRIP_COMMAND_MALFORMED: "the trip didn't accept that",
   LOCAL_INVALID: 'that plan could not be identified',
   LOCAL_NO_CHANGE: "that's already your answer",

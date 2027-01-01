@@ -15,8 +15,10 @@
  */
 import React, { useCallback, useMemo } from 'react';
 import { View, Text, ScrollView, StyleSheet } from 'react-native';
-import { ChevronRight } from 'lucide-react-native';
-import { color, radius, space } from '../../../theme/tokens.ts';
+import { ArrowRight } from 'lucide-react-native';
+import { color } from '../../../theme/tokens.ts';
+import { voice } from '../../../theme/brand.ts';
+import { PageHead, PartHead, kit } from '../components/worldKit.tsx';
 import type { PresentationMode } from '../types/mediaContext.ts';
 import type { MediaExperienceProjection, ExperienceChain } from '../types/mediaExperience.ts';
 import { buildExperienceChain } from '../services/mediaProjection.ts';
@@ -64,14 +66,21 @@ export function MediaExperiencesScreen({
     return <ExperiencesMap placeKey={placeKey} city={city} center={center} onOpenCluster={onOpenCluster} />;
   }
 
+  const headline = <PageHead title={city ? `What is on in ${city}` : 'What is on near you'} label={city ? `${city} · Experiences` : 'Experiences'} max={64}
+    line={state.status === 'ready' ? 'Happening around you, grouped by experience and not by creator.' : undefined}>
+    {cachedLabel ? <Text style={kit.line}>{cachedLabel}</Text> : null}
+  </PageHead>;
   if (state.status !== 'ready' || !state.data) {
     return (
-      <LensStateView
+      <ScrollView contentContainerStyle={kit.page} showsVerticalScrollIndicator={false}>
+      {headline}
+      <LensStateView inline
         status={status}
         title={status === 'error' ? undefined : 'No live experiences yet'}
-        message={status === 'error' ? undefined : 'Sunsets, festivals, and nights out appear here as they gather perspectives — open one from a trip or event to see it here.'}
+        message={status === 'error' ? undefined : 'Sunsets, festivals, and nights out appear here as they gather perspectives. Open one from a trip or event to see it here.'}
         onRetry={() => { reload(); onReloadSources?.(); }}
       />
+      </ScrollView>
     );
   }
 
@@ -81,17 +90,18 @@ export function MediaExperiencesScreen({
     .filter((c): c is ExperienceChain => c !== null);
 
   return (
-    <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      {cachedLabel ? <Text style={styles.intro}>{cachedLabel}</Text> : null}
-      <Text style={styles.intro}>Happening around you — grouped by experience, not by creator.</Text>
+    <ScrollView contentContainerStyle={kit.page} showsVerticalScrollIndicator={false}>
+      {headline}
       <ExperienceMosaic experiences={experiences} onOpen={onOpenExperience} />
 
       {chains.length > 0 ? (
-        <View style={styles.chainSection}>
-          <Text style={styles.chainHeading}>Experience routes</Text>
-          {chains.map((chain) => (
-            <ExperienceChainRow key={chain.id} chain={chain} />
-          ))}
+        <View>
+          <PartHead title="Experience routes" />
+          <View style={styles.chains}>
+            {chains.map((chain) => (
+              <ExperienceChainRow key={chain.id} chain={chain} />
+            ))}
+          </View>
         </View>
       ) : null}
     </ScrollView>
@@ -101,23 +111,17 @@ export function MediaExperiencesScreen({
 /** One experience chain rendered as a place → place → place route (§23.1). */
 function ExperienceChainRow({ chain }: { chain: ExperienceChain }) {
   return (
-    <View style={styles.chainCard}>
-      <Text style={styles.chainTitle} numberOfLines={1}>
-        {chain.title}
-      </Text>
+    <View style={kit.inset}>
+      <Text style={styles.chainTitle}>{chain.title}</Text>
       <View style={styles.chainSteps}>
         {chain.steps.map((step, i) => (
-          <React.Fragment key={`${step.placeId ?? step.label}-${i}`}>
-            {i > 0 ? <ChevronRight size={14} color={color.faint} strokeWidth={2.4} /> : null}
-            <Text style={styles.chainStep} numberOfLines={1}>
-              {step.label}
-            </Text>
-          </React.Fragment>
+          <View key={`${step.placeId ?? step.label}-${i}`} style={styles.chainLeg}>
+            {i > 0 ? <ArrowRight size={20} color={color.faint} strokeWidth={2.6} /> : null}
+            <Text style={styles.chainStep}>{step.label}</Text>
+          </View>
         ))}
       </View>
-      <View style={styles.chainFooter}>
-        <FreshnessBadge freshness={chain.freshness} />
-      </View>
+      <FreshnessBadge freshness={chain.freshness} />
     </View>
   );
 }
@@ -162,26 +166,11 @@ function ExperiencesMap({
 }
 
 const styles = StyleSheet.create({
-  content: { paddingVertical: space.lg, gap: space.md, paddingBottom: space.xxxl },
-  intro: { color: color.onInkMute, fontSize: 13, lineHeight: 18, paddingHorizontal: space.lg },
-  chainSection: { gap: space.sm, paddingHorizontal: space.lg, marginTop: space.sm },
-  chainHeading: {
-    color: color.onInkMute,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 1.2,
-    textTransform: 'uppercase',
-  },
-  chainCard: {
-    borderRadius: radius.lg,
-    backgroundColor: 'rgba(250,249,246,0.05)',
-    padding: space.md,
-    gap: space.xs,
-  },
-  chainTitle: { color: color.onInk, fontSize: 15, fontWeight: '800', letterSpacing: -0.3 },
-  chainSteps: { flexDirection: 'row', alignItems: 'center', gap: space.xs, flexWrap: 'wrap' },
-  chainStep: { color: color.onInkMute, fontSize: 13, fontWeight: '700' },
-  chainFooter: { flexDirection: 'row', marginTop: 2 },
+  chains: { gap: 30 },
+  chainTitle: { color: color.onInkMute, fontSize: 16, lineHeight: 21, fontWeight: '600', letterSpacing: -0.25 },
+  chainSteps: { flexDirection: 'row', alignItems: 'center', columnGap: 9, rowGap: 2, flexWrap: 'wrap', marginTop: 3, marginBottom: 9 },
+  chainLeg: { flexDirection: 'row', alignItems: 'center', gap: 9, flexShrink: 1 },
+  chainStep: { ...voice.section, color: color.onInk, flexShrink: 1 },
 });
 
 // §39 (census-media §22): the lens reads through the offline cache and shows its

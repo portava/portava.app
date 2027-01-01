@@ -65,12 +65,12 @@ it('a ring in the circle of a trip says whose highlights it opens', async () => 
   expect(screen.getByRole('button', { name: 'Open highlights for Rae Moss' })).toBeTruthy();
 });
 
-it('a trip says its dates in the big card and in the timeline', async () => {
+it('a trip says its place and dates in the big card, and its dates in the timeline', async () => {
   const trip = (id: string, title: string, startDate: string, endDate: string) => ({
     id, title, ownerId: 'o', destinationCity: 'Tokyo', destinationCountry: 'Japan', neighborhoods: [], startDate, endDate, status: 'planning', visibility: 'public', timezone: null, coverUrl: null,
   }) as never;
   await render(<TripsTab isOwner trips={[trip('a', 'Blossom', '2199-03-01', '2199-04-15'), trip('b', 'Autumn', '2020-10-02', '2020-10-20')]} />);
-  expect(screen.getByRole('button', { name: 'Upcoming trip: Blossom', value: { text: 'Mar 2199 – Apr 2199' } })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Upcoming trip: Blossom', value: { text: 'Tokyo, Japan, Mar 2199 to Apr 2199' } })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Trip: Autumn', value: { text: 'Oct 2020' } })).toBeTruthy();
 });
 

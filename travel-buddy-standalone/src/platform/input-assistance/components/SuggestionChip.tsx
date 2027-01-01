@@ -6,8 +6,8 @@
  * "Where should I go tonight?") rather than as full rows. Accessible button.
  */
 import React from 'react';
-import { Text, Pressable, StyleSheet, View } from 'react-native';
-import { color, space, radius, type as t } from '../../../theme/tokens.ts';
+import { Text, Pressable, View } from 'react-native';
+import { choice } from '../../../components/ui/formKit.tsx';
 
 export interface SuggestionChipProps {
   label: string;
@@ -22,14 +22,14 @@ function SuggestionChipBase({ label, onPress, active, icon, testID }: Suggestion
   return (
     <Pressable
       onPress={onPress}
-      style={[styles.chip, active && styles.chipActive]}
+      style={({ pressed }) => [choice.chip, active && choice.on, pressed && choice.pressed]}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected: !!active }}
       testID={testID}
     >
-      {icon ? <View style={styles.icon}>{icon}</View> : null}
-      <Text style={[styles.label, active && styles.labelActive]} numberOfLines={1}>
+      {icon ? <View>{icon}</View> : null}
+      <Text style={[choice.text, active && choice.textOn]} numberOfLines={1}>
         {label}
       </Text>
     </Pressable>
@@ -37,32 +37,3 @@ function SuggestionChipBase({ label, onPress, active, icon, testID }: Suggestion
 }
 
 export const SuggestionChip = React.memo(SuggestionChipBase);
-
-const styles = StyleSheet.create({
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: color.haze,
-    backgroundColor: color.paperRaised,
-  },
-  chipActive: {
-    borderColor: color.deep,
-    backgroundColor: color.paper,
-  },
-  icon: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  label: {
-    ...t.small,
-    color: color.ink,
-  },
-  labelActive: {
-    color: color.deep,
-  },
-});

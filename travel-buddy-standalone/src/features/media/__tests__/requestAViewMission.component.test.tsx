@@ -188,14 +188,14 @@ describe('MD153 — the §19 prompt on the Media place view', () => {
     mockView = placeView({ currentPicture: { strength: 'low', updatedAt: null, ageMinutes: null, perspectiveCount: 0, contributorCount: 0, sourceCount: 0, trend: 'steady' } });
     const { view } = await openPlace();
     await waitFor(() => expect(view.getByText('No recent visual update')).toBeTruthy());
-    expect(view.getByText('No current picture yet')).toBeTruthy();
+    expect(view.getByLabelText('No current picture yet')).toBeTruthy();
     expect(view.getByTestId('mission-take-photo')).toBeTruthy();
   });
 
   it('a label-only zone (no canonical place id) never asks', async () => {
     mockFlags = { media_request_a_view_enabled: true };
     const { view } = await openPlace([{ id: 'label:Beachfront', name: 'Beachfront', perspectiveCount: 2, state: null, freshness: 'recent' }] as any, 'Beachfront');
-    await waitFor(() => expect(view.getByText('No current picture yet')).toBeTruthy());
+    await waitFor(() => expect(view.getByLabelText('No current picture yet')).toBeTruthy());
     expect(view.queryByTestId('request-a-view-prompt')).toBeNull();
     expect(mockFetchCoverage).not.toHaveBeenCalled();
   });

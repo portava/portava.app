@@ -17,9 +17,9 @@ import {
   Pressable,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
+import { Flag, PenLine, Star } from 'lucide-react-native';
 import { ReportSheet } from './ReportSheet.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import { UserIdentityLink } from './interaction/UserIdentityLink.tsx';
@@ -36,23 +36,9 @@ import {
 } from '../services/reviews.ts';
 import { useSession } from '../context/SessionContext.tsx';
 import { VerifiedBadge } from './trust/VerifiedBadge.tsx'; /* census-trust TV-2c */ import { ReviewPhotos } from './ReviewPhotos.tsx'; import { primaryIdentityText } from '../lib/displayIdentity.ts';
-
-// ── Star display ──────────────────────────────────────────────────────────────
-
-function Stars({ rating, size = 14 }: { rating: number; size?: number }) {
-  return (
-    <View style={{ flexDirection: 'row', gap: 2 }}>
-      {[1, 2, 3, 4, 5].map((star) => (
-        <Text
-          key={star}
-          style={{ fontSize: size, color: star <= Math.round(rating) ? '#F59E0B' : '#6B6862' }}
-        >
-          {star <= Math.round(rating) ? '★' : '☆'}
-        </Text>
-      ))}
-    </View>
-  );
-}
+import { DANGER, Stars, choice, field, sheet } from './ui/formKit.tsx';
+import { avatar, maxTextScale, radius, space } from '../theme/tokens.ts';
+import { brand, corner, displayText, voice } from '../theme/brand.ts'; import { dayOnly } from '../lib/dateTime/dayTime.ts';
 
 // ── Review card ───────────────────────────────────────────────────────────────
 
@@ -67,31 +53,14 @@ function ReviewCard({ review, currentUserId, onReport }: {
     <Pressable
       onLongPress={() => onReport?.(review.id, review.reviewer?.id ?? null)}
       delayLongPress={400}
-      accessible={false}
+      accessible={false} tabIndex={-1 /* the flag below is the named way to report */}
     >
+      {/* What the person says comes first, then what they saw, then who they are. */}
       <View style={s.reviewCard}>
-        <View style={s.reviewHeader}>
-          <Stars rating={review.rating} />
-          <Text style={s.reviewDate}>{new Date(review.createdAt).toLocaleDateString()}</Text>
-        </View>
-        {!review.anonymous && review.reviewer ? (
-          <UserIdentityLink groupIdentityText
-            userId={review.reviewer.id}
-            handle={review.reviewer.handle}
-            currentUserId={currentUserId}
-            style={s.reviewerRow}
-          >
-            <Text style={[s.reviewerName, authorTappable && s.reviewerNameTappable]}>
-              {primaryIdentityText(review.reviewer)}
-            </Text>
-            <VerifiedBadge badge={review.reviewer.identityBadge} size={12} />
-          </UserIdentityLink>
-        ) : (
-          <Text style={s.reviewerName}>Anonymous</Text>
-        )}
         {review.body ? (
-          <Text style={s.reviewBody} numberOfLines={4}>{review.body}</Text>
-        ) : null}<ReviewPhotos photos={review.photos} />
+          <Text style={s.reviewBody} numberOfLines={6}>{review.body}</Text>
+        ) : null}
+        <ReviewPhotos photos={review.photos} />
         {review.tags && review.tags.length > 0 && (
           <View style={s.tagRow}>
             {review.tags.slice(0, 4).map((tag) => (
@@ -101,6 +70,35 @@ function ReviewCard({ review, currentUserId, onReport }: {
             ))}
           </View>
         )}
+        <View style={s.reviewFoot}>
+          <View style={s.reviewer}>
+            {!review.anonymous && review.reviewer ? (
+              <UserIdentityLink groupIdentityText
+                userId={review.reviewer.id}
+                handle={review.reviewer.handle}
+                currentUserId={currentUserId}
+                style={[s.reviewerRow, authorTappable && s.reviewerRowTappable]}
+              >
+                <Text style={s.reviewerName}>
+                  {primaryIdentityText(review.reviewer)}
+                </Text>
+                <VerifiedBadge badge={review.reviewer.identityBadge} size={17} />
+              </UserIdentityLink>
+            ) : (
+              <Text style={s.reviewerName}>Anonymous</Text>
+            )}
+            <Text style={s.reviewDate}>{dayOnly(review.createdAt)}</Text>
+          </View>
+          <View style={s.reviewEnd}>
+            <Stars rating={review.rating} size={17} />
+            {onReport && currentUserId ? (
+              <Pressable accessibilityRole="button" accessibilityLabel={`Report the review by ${review.anonymous ? 'an anonymous person' : primaryIdentityText(review.reviewer)}`}
+                onPress={() => onReport(review.id, review.reviewer?.id ?? null)} style={({ pressed }) => [s.report, pressed && choice.pressed]}>
+                <Flag size={18} color={brand.secondary} strokeWidth={2.2} />
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
       </View>
     </Pressable>
   );
@@ -207,35 +205,36 @@ export function ReviewsSection({
   if (loading) {
     return (
       <View style={s.container}>
-        <Text style={s.sectionTitle}>Reviews</Text>
-        <ActivityIndicator color="#9CA3AF" style={{ marginTop: 12 }} />
+        <Text accessibilityRole="header" style={s.sectionTitle}>Reviews</Text>
+        <View accessible accessibilityRole="progressbar" accessibilityLabel="Loading reviews" style={s.waiting}>
+          <View style={s.waitingScore} />
+          <View style={s.waitingCard} />
+        </View>
       </View>
     );
   }
 
   return (
     <View style={s.container}>
-      {/* Header row */}
-      <View style={s.headerRow}>
-        <Text style={s.sectionTitle}>Reviews</Text>
-        {avgRating !== null && (
-          <View style={s.avgRow}>
-            <Stars rating={avgRating} size={13} />
-            <Text style={s.avgText}>{avgRating.toFixed(1)} ({total})</Text>
-          </View>
-        )}
-      </View>
+      <Text accessibilityRole="header" style={s.sectionTitle}>Reviews</Text>
+      {avgRating !== null && (
+        <View style={s.avgRow}>
+          <Text style={s.avg} maxFontSizeMultiplier={maxTextScale.tight}>{avgRating.toFixed(1)}<Text style={s.avgCount}> ({total})</Text></Text>
+          <Stars rating={avgRating} size={24} silent />
+        </View>
+      )}
 
       {/* Review CTA */}
       {canReview && (
         alreadyReviewed ? (
           <View style={s.ctaRow}>
-            <TouchableOpacity accessibilityRole="button" style={[s.writeBtn, s.writeBtnEditing]} onPress={openComposer}>
-              <Text style={s.writeBtnTextEditing}>✎ Edit your review</Text>
-            </TouchableOpacity>
+            <Pressable accessibilityRole="button" style={({ pressed }) => [sheet.second, s.cta, pressed && choice.pressed]} onPress={openComposer}>
+              <PenLine size={19} color={brand.ink} strokeWidth={2.3} />
+              <Text style={sheet.secondText}>Edit your review</Text>
+            </Pressable>
             {myReviewId && (
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Remove" accessibilityState={{ busy: deleting }}
-                style={s.deleteBtn}
+              <Pressable accessibilityRole="button" accessibilityLabel="Remove" accessibilityState={{ busy: deleting, disabled: deleting }}
+                style={({ pressed }) => [sheet.second, s.cta, pressed && choice.pressed]}
                 disabled={deleting}
                 onPress={() => {
                   Alert.alert(
@@ -266,7 +265,7 @@ export function ReviewsSection({
                             setAlready(false);
                             setMyReviewId(null);
                           } catch {
-                            Alert.alert('Error', 'Could not delete your review. Please try again.');
+                            Alert.alert('There was a problem', 'Could not delete your review. Please try again.');
                           } finally {
                             setDeleting(false);
                           }
@@ -276,24 +275,25 @@ export function ReviewsSection({
                   );
                 }}
               >
-                <Text style={s.deleteBtnText}>{deleting ? '…' : 'Remove'}</Text>
-              </TouchableOpacity>
+                {deleting ? <ActivityIndicator size="small" color={DANGER} /> : <Text style={[sheet.secondText, s.removeText]}>Remove</Text>}
+              </Pressable>
             )}
           </View>
         ) : (
-          <TouchableOpacity accessibilityRole="button" style={s.writeBtn} onPress={openComposer}>
-            <Text style={s.writeBtnText}>★ Write a Review</Text>
-          </TouchableOpacity>
+          <Pressable accessibilityRole="button" style={({ pressed }) => [sheet.second, s.cta, s.write, pressed && choice.pressed]} onPress={openComposer}>
+            <Star size={20} color={brand.orange} fill={brand.orange} strokeWidth={2} />
+            <Text style={[sheet.secondText, s.writeText]}>Write a Review</Text>
+          </Pressable>
         )
       )}
 
       {/* Review list */}
       {loadError ? (<ReviewsLoadError onRetry={() => { setLoading(true); setReloadKey((k) => k + 1); }} />) : reviews.length === 0 ? (
         <Text style={s.emptyText}>
-          No reviews yet.{canReview && !alreadyReviewed ? ' Be the first to share your experience.' : ''}
+          <Text style={s.emptyLead}>No reviews yet.</Text>{canReview && !alreadyReviewed ? ' Be the first to share your experience.' : ''}
         </Text>
       ) : (
-        reviews.map((r) => (
+        <View style={s.list}>{reviews.map((r) => (
           <ReviewCard
             key={r.id}
             review={r}
@@ -305,7 +305,7 @@ export function ReviewsSection({
                 : undefined
             }
           />
-        ))
+        ))}</View>
       )}
 
       {!loadError && total > 5 && (
@@ -326,76 +326,44 @@ export function ReviewsSection({
 }
 
 const s = StyleSheet.create({
-  container:    { paddingVertical: 16 },
-  headerRow:    {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 12,
-  },
-  sectionTitle: { fontSize: 16, fontWeight: '700', color: '#11110F' },
-  avgRow:       { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  avgText:      { fontSize: 13, color: '#6B7280' },
+  container: { paddingVertical: space.lg, gap: space.md },
+  sectionTitle: { ...voice.section, color: brand.ink },
+  avgRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space.lg, rowGap: space.xs },
+  avg: { ...displayText(72), color: brand.ink, fontVariant: ['tabular-nums'] },
+  avgCount: { fontSize: 20, lineHeight: 24, fontWeight: '700', letterSpacing: -0.4, color: brand.secondary },
 
-  ctaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 14 },
-  writeBtn: {
-    borderWidth: 1,
-    borderColor: '#F59E0B',
-    borderRadius: 8,
-    paddingVertical: 8,
-    paddingHorizontal: 14,
-    alignSelf: 'flex-start',
-    marginBottom: 0,
-  },
-  writeBtnEditing: {
-    borderColor: '#9CA3AF',
-    backgroundColor: '#F9FAFB',
-  },
-  writeBtnText:        { fontSize: 13, fontWeight: '600', color: '#92400E' },
-  writeBtnTextEditing: { fontSize: 13, fontWeight: '600', color: '#6B7280' },
-  deleteBtn: {
-    borderWidth: 1,
-    borderColor: '#FECACA',
-    borderRadius: 8,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    alignSelf: 'flex-start',
-    backgroundColor: '#FEF2F2',
-  },
-  deleteBtnText: { fontSize: 13, fontWeight: '600', color: '#DC2626' },
+  ctaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  cta: { alignSelf: 'flex-start' },
+  write: { backgroundColor: brand.ink },
+  writeText: { color: brand.paper },
+  removeText: { color: DANGER },
 
-  reviewCard: {
-    borderTopWidth: 1,
-    borderTopColor: '#F3F4F6',
-    paddingTop: 12,
-    paddingBottom: 4,
-    marginBottom: 8,
-  },
-  reviewHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 4,
-  },
-  reviewDate:   { fontSize: 11, color: '#9CA3AF' },
-  reviewerRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 4 },
-  reviewerName: { fontSize: 12, fontWeight: '600', color: '#6B7280', marginBottom: 4 },
-  reviewerNameTappable: { color: '#374151' },
-  reviewBody:   { fontSize: 13, color: '#374151', lineHeight: 18 },
+  list: { gap: space.md },
+  reviewCard: { backgroundColor: brand.soft, borderRadius: corner.tile, paddingHorizontal: 18, paddingVertical: 18, gap: 14 },
+  reviewBody: { fontSize: 18, lineHeight: 25, fontWeight: '600', letterSpacing: -0.35, color: brand.ink },
+  reviewFoot: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: space.md, rowGap: space.sm },
+  reviewer: { flexShrink: 1 },
+  reviewEnd: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  /** 44 for the finger, and the flag ends where the words of the card do. */
+  report: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginVertical: -8, marginRight: -13 },
+  reviewerRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  // The name alone is a line; the finger gets the height of a button.
+  reviewerRowTappable: { minHeight: avatar.s44, marginVertical: -11 },
+  reviewerName: { flexShrink: 1, fontSize: 15, lineHeight: 20, fontWeight: '800', letterSpacing: -0.25, color: brand.ink },
+  reviewDate: { fontSize: 13, lineHeight: 18, color: brand.secondary },
 
-  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
-  tag:    {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-    backgroundColor: '#F3F4F6',
-  },
-  tagText: { fontSize: 11, color: '#6B7280', textTransform: 'capitalize' },
+  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  tag: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: brand.paper },
+  tagText: { fontSize: 13, lineHeight: 17, fontWeight: '700', color: brand.ink, textTransform: 'capitalize' },
 
-  emptyText: { fontSize: 13, color: '#9CA3AF', paddingVertical: 8 },
-  loadErrorRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  retryText: { fontSize: 13, color: '#2563EB', fontWeight: '700' },
-  moreText:  { fontSize: 12, color: '#9CA3AF', textAlign: 'center', marginTop: 6 },
+  waiting: { gap: space.md },
+  waitingScore: { width: 150, height: 64, borderRadius: 18, backgroundColor: brand.soft },
+  waitingCard: { height: 148, borderRadius: corner.tile, backgroundColor: brand.soft },
+
+  emptyText: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.secondary },
+  emptyLead: { fontWeight: '800', color: brand.ink },
+  loadErrorRow: { alignItems: 'flex-start', gap: space.md },
+  moreText: { ...field.hint, fontWeight: '600' },
 });
 
 // ── Load failure — TM-social TRUST-F13 (DV-83) ───────────────────────────────
@@ -405,8 +373,8 @@ function ReviewsLoadError({ onRetry }: { onRetry: () => void }) {
   return (
     <View style={s.loadErrorRow}>
       <Text style={s.emptyText}>Couldn't load reviews.</Text>
-      <Pressable onPress={onRetry} accessibilityRole="button" accessibilityLabel="Retry loading reviews" testID="reviews-retry" hitSlop={8}>
-        <Text style={s.retryText}>Try again</Text>
+      <Pressable style={({ pressed }) => [sheet.second, pressed && choice.pressed]} onPress={onRetry} accessibilityRole="button" accessibilityLabel="Retry loading reviews" testID="reviews-retry" hitSlop={8}>
+        <Text style={sheet.secondText}>Try again</Text>
       </Pressable>
     </View>
   );

@@ -10,14 +10,15 @@ import {
   View,
   Text,
   TouchableOpacity,
-  StyleSheet,
+  StyleSheet, Platform,
   ActivityIndicator, Alert, useWindowDimensions,
 } from 'react-native';
 import { notDone } from '../lib/notDone.ts';
 import { router } from 'expo-router';
-import { Users, X } from 'lucide-react-native';
-import { brand } from '../theme/brand.ts';
-import { color, space, type as t } from '../theme/tokens.ts';
+import { Compass, Gem, HandHeart, Luggage, ShieldCheck, Ticket, Users, UsersRound, X } from 'lucide-react-native';
+import { brand, corner, voice } from '../theme/brand.ts';
+import { TicketTear } from './ui/Ticket.tsx';
+import { space, type as t } from '../theme/tokens.ts';
 import {
   isLivePulseDismissible,
   type LivePulseItem,
@@ -30,6 +31,7 @@ import { shareEventLink } from '../lib/shareEventLink.ts';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import { getActiveSession, confirmSafe, extendTimer } from '../services/safeReturn.ts';
 import { isLivePulseSession } from '../services/pendingVisibleEvidence.ts';
+import { useOutcomeOnce } from './pulse/serveOnce.tsx';
 import { useRankOutcome } from '../hooks/useRankOutcome.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 interface LivePulseCardProps {
@@ -75,17 +77,28 @@ type CardOutcome = 'save' | 'rsvp';
 /** Where a buddy accepts or declines a booking request (with a reason). */
 const BUDDY_REQUESTS = '/(rent-a-buddy)/buddy-dashboard/requests';
 
-// ── Status badge colours ───────────────────────────────────────────────────────
+// ── Paper of the ticket ────────────────────────────────────────────────────────
 
-const BADGE_STYLES: Record<string, { bg: string; text: string }> = {
-  'Starting Soon': { bg: brand.tint, text: brand.strong },
-  'Ongoing':       { bg: '#E8F5E9', text: '#2E7D32' },
-  'Ends Soon':     { bg: '#FCE4EC', text: '#AD1457' },
-  'Tonight':       { bg: brand.tint, text: brand.strong },
-  'Tomorrow':      { bg: '#F4F3F1', text: brand.secondary },
-  'Upcoming':      { bg: '#F3F4F6', text: '#374151' },
-  'Action Needed': { bg: '#FFEBEE', text: '#B71C1C' },
-  'My Plan':       { bg: '#F3F4F6', text: brand.secondary },
+interface Paper { ground: string; words: string; quiet: string; tear: string; button: string; buttonWords: string }
+const PAPERS = {
+  /** Wants an answer now. Ink on orange throughout: nothing lighter is readable on it. */
+  now: { ground: brand.orange, words: brand.ink, quiet: brand.ink, tear: '#7E2414', button: brand.ink, buttonWords: brand.paper },
+  /** On today. */
+  today: { ground: brand.ink, words: brand.paper, quiet: brand.onInk, tear: '#5A5A62', button: brand.orange, buttonWords: brand.ink },
+  later: { ground: brand.soft, words: brand.ink, quiet: '#5D5D64', tear: '#A9A9B1', button: brand.ink, buttonWords: brand.paper },
+} as const satisfies Record<string, Paper>;
+
+const STATUS_PAPER: Record<string, Paper> = {
+  'Starting Soon': PAPERS.now,
+  'Action Needed': PAPERS.now,
+  'Ongoing':       PAPERS.today,
+  'Ends Soon':     PAPERS.today,
+  'Tonight':       PAPERS.today,
+};
+
+const TYPE_ICONS: Record<string, typeof Ticket> = {
+  event: Ticket, trip: Luggage, trip_request: Luggage, buddy_request: HandHeart, available_buddy: HandHeart,
+  hidden_gem: Gem, compass: Compass, circle: UsersRound, safe_return: ShieldCheck,
 };
 
 const TYPE_LABELS: Record<string, string> = {
@@ -242,7 +255,11 @@ async function handleAction(
   }
 }
 
-export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: LivePulseCardProps) {
+/**
+ * What the two buttons of a Live Pulse item do, and what they report. The card below and the ticket on the moving top of
+ * Pulse share it, so a tap on either is the same tap.
+ */
+export function useLivePulseActions({ item, sessionId, onActionDone }: Pick<LivePulseCardProps, 'item' | 'sessionId' | 'onActionDone'>) {
   const [primaryLoading, setPrimaryLoading] = useState(false);
   const [secondaryLoading, setSecondaryLoading] = useState(false);
   // Keep the receipt until the next batch supplies the authoritative relationship.
@@ -250,24 +267,22 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
   const batchKey = JSON.stringify([item.id, item.item_id, sessionId, item.recommendationId]);
   const gemSaved = item.user_relationship === 'saved' || savedGem === batchKey;
 
-  const { width } = useWindowDimensions();
-  const badge = BADGE_STYLES[item.status_label] ?? BADGE_STYLES['My Plan'];
-  const typeLabel = TYPE_LABELS[item.item_type] ?? item.item_type;
-  const dismissible = isLivePulseDismissible(item);
-
   // Each poll has its own attribution, even if the same event remains first.
   const { reportSave, reportRsvp } = useRankOutcome({
     surface: 'live_pulse',
     sessionId: sessionId ?? null,
   });
 
+  // The ticket at the top and the card below stand for the same serve: what one of them reported, the other does not.
+  const first = useOutcomeOnce();
   const reportOutcome = useCallback(
     (outcome: CardOutcome) => {
       if (!OUTCOME_REPORTABLE_TYPES.has(item.item_type) || !isLivePulseSession(sessionId) || !item.recommendationId) return;
+      if (!first(JSON.stringify([sessionId, item.recommendationId, item.item_id, outcome]))) return;
       if (outcome === 'save') reportSave(item.item_id, item.recommendationId);
       else reportRsvp(item.item_id, item.recommendationId);
     },
-    [item.item_type, item.item_id, item.recommendationId, sessionId, reportSave, reportRsvp],
+    [item.item_type, item.item_id, item.recommendationId, sessionId, reportSave, reportRsvp, first],
   );
 
   const acting = useRef(false);
@@ -378,12 +393,25 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
   // button's business, and the busy state already covers the wait.
   const onPrimary = () => { void runAction(item.primary_action, true); };
   const onSecondary = () => { void runAction(item.secondary_action, false); };
+  return { onPrimary, onSecondary, primaryLoading, secondaryLoading, pendingSafety, safetyBusy, completed, gemSaved, secondaryIsSave, secondaryLabel };
+}
+
+export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: LivePulseCardProps) {
+  const {
+    onPrimary, onSecondary, primaryLoading, secondaryLoading, pendingSafety, safetyBusy, completed, gemSaved, secondaryIsSave, secondaryLabel,
+  } = useLivePulseActions({ item, sessionId, onActionDone });
+  const { width } = useWindowDimensions();
+  const paper = STATUS_PAPER[item.status_label] ?? PAPERS.later;
+  const quiet = { color: paper.quiet };
+  const TypeIcon = TYPE_ICONS[item.item_type] ?? Ticket;
+  const typeLabel = TYPE_LABELS[item.item_type] ?? item.item_type;
+  const dismissible = isLivePulseDismissible(item);
 
   return (
-    <View style={[styles.card, { width: Math.min(width - 58, 300) }]}>
+    <View style={[styles.card, { width: Math.min(width - 58, 304), backgroundColor: paper.ground }]}>
       {/* Let the complete card respond to touch without grouping its buttons
           into one screen-reader target. The named primary control is below. */}
-      <TouchableOpacity style={StyleSheet.absoluteFill} accessible={false}
+      <TouchableOpacity style={StyleSheet.absoluteFill} accessible={false} focusable={Platform.OS !== 'web'}
         disabled={safetyBusy || completed} onPress={onPrimary} />
       {/* Dismiss button */}
       {dismissible && onDismiss && (
@@ -392,34 +420,32 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
           accessibilityRole="button"
           accessibilityLabel={`Dismiss ${item.title}`}
           onPress={() => onDismiss(item.id)}
-          hitSlop={{ top: 8, right: 8, bottom: 8, left: 8 }}
         >
-          <X size={12} color={color.mute} />
+          <X size={14} strokeWidth={2.4} color={paper.quiet} />
         </TouchableOpacity>
       )}
 
-      <HideCardMenu card={fromFeedback(item.feedback)} label={`Hide or mute from ${item.title}`} style={[styles.dismissBtn, dismissible && onDismiss ? styles.besideDismiss : null]} /><View pointerEvents="none" style={styles.summary}>
-        {/* Header row: type label + status badge */}
+      <HideCardMenu card={fromFeedback(item.feedback)} label={`Hide or mute from ${item.title}`} style={[styles.dismissBtn, dismissible && onDismiss ? styles.besideDismiss : null]} tint={paper.quiet} /><View pointerEvents="none" style={styles.summary}>
+        {/* What it is, and when */}
         <View style={styles.headerRow}>
-          <Text style={styles.typeLabel}>{typeLabel.toUpperCase()}</Text>
-          <View style={[styles.badge, { backgroundColor: badge.bg }]}>
-            <Text style={[styles.badgeText, { color: badge.text }]}>{item.status_label}</Text>
-          </View>
+          <TypeIcon size={17} strokeWidth={2.2} color={paper.words} aria-hidden />
+          <Text style={[styles.typeLabel, quiet]}>{typeLabel}</Text>
         </View>
+        <Text style={[styles.status, { color: paper.words }]}>{item.status_label}</Text>
 
         {/* Title */}
-        <Text style={styles.title} numberOfLines={2}>{item.title}</Text>
+        <Text style={[styles.title, { color: paper.words }]} numberOfLines={2}>{item.title}</Text>
 
         {/* Subtitle */}
         {item.subtitle ? (
-          <Text style={styles.subtitle} numberOfLines={1}>{item.subtitle}</Text>
+          <Text style={[styles.subtitle, quiet]} numberOfLines={1}>{item.subtitle}</Text>
         ) : null}
 
         {/* People count */}
         {item.people_count != null && item.people_count > 0 ? (
           <View style={styles.peopleRow}>
-            <Users size={12} color={color.mute} />
-            <Text style={styles.peopleText}>{item.people_count}</Text>
+            <Users size={14} strokeWidth={2.2} color={paper.quiet} />
+            <Text style={[styles.peopleText, quiet]}>{item.people_count}</Text>
           </View>
         ) : null}
 
@@ -427,8 +453,8 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
         {item.reason_labels.length > 0 ? (
           <View style={styles.reasonRow}>
             {item.reason_labels.map((label) => (
-              <View key={label} style={styles.reasonChip}>
-                <Text style={styles.reasonText}>{label}</Text>
+              <View key={label} style={[styles.reasonChip, { borderColor: paper.tear }]}>
+                <Text style={[styles.reasonText, { color: paper.words }]}>{label}</Text>
               </View>
             ))}
           </View>
@@ -436,30 +462,33 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
       </View>
       {/* Actions */}
       {(item.primary_action || item.secondary_action) ? (
+        <>
+        <TicketTear ground={brand.paper} line={paper.tear} />
         <View style={styles.actionsRow}>
           {item.primary_action ? (
-            <TouchableOpacity style={styles.primaryBtn} onPress={onPrimary}
+            <TouchableOpacity style={[styles.primaryBtn, { backgroundColor: paper.button }]} onPress={onPrimary}
               disabled={safetyBusy || completed} accessibilityRole="button"
               accessibilityLabel={item.primary_action.label} accessibilityState={{ busy: primaryLoading || pendingSafety === 'confirm' }}>
               {primaryLoading || pendingSafety === 'confirm' ? (
-                <ActivityIndicator size="small" color="#fff" />
+                <ActivityIndicator size="small" color={paper.buttonWords} />
               ) : (
-                <Text style={styles.primaryBtnText}>{item.primary_action.label}</Text>
+                <Text style={[styles.primaryBtnText, { color: paper.buttonWords }]}>{item.primary_action.label}</Text>
               )}
             </TouchableOpacity>
           ) : null}
           {item.secondary_action ? (
-            <TouchableOpacity style={styles.secondaryBtn} onPress={onSecondary}
+            <TouchableOpacity style={[styles.secondaryBtn, { borderColor: paper.tear }]} onPress={onSecondary}
               disabled={safetyBusy || completed || (secondaryIsSave && gemSaved)} accessibilityRole="button"
               accessibilityLabel={secondaryLabel}
               accessibilityState={{ busy: pendingSafety === 'extend' || secondaryLoading,
                 ...(secondaryIsSave ? { selected: gemSaved, disabled: gemSaved } : {}) }}>
               {pendingSafety === 'extend' || secondaryLoading
-                ? <ActivityIndicator size="small" color={color.mute} />
-                : <Text style={styles.secondaryBtnText}>{secondaryLabel}</Text>}
+                ? <ActivityIndicator size="small" color={paper.words} />
+                : <Text style={[styles.secondaryBtnText, { color: paper.words }]}>{secondaryLabel}</Text>}
             </TouchableOpacity>
           ) : null}
         </View>
+        </>
       ) : null}
     </View>
   );
@@ -468,114 +497,55 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
 const styles = StyleSheet.create({
   card: {
     flexGrow: 1,
-    backgroundColor: color.paperRaised,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: color.haze,
-    padding: 18,
-    gap: space.xs,
-
+    borderRadius: corner.ticket,
+    overflow: 'hidden',
   },
-  summary: { gap: 6, flex: 1 },
-  besideDismiss: { right: 32 }, dismissBtn: {
+  summary: { gap: 5, flex: 1, padding: 20, paddingBottom: 12 },
+  besideDismiss: { right: 44 }, dismissBtn: {
     position: 'absolute',
-    top: space.sm,
-    right: space.sm,
+    top: 0,
+    right: 0,
     zIndex: 1,
-    padding: 2,
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerRow: {
     paddingRight: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.xs,
-    flexWrap: 'wrap',
+    gap: 7,
   },
-  typeLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: color.mute,
-    letterSpacing: 1.2,
-  },
-  badge: {
-    borderRadius: 999,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-  },
-  badgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  title: {
-    ...t.heading,
-    fontSize: 20, letterSpacing: -0.55, lineHeight: 25,
-    color: brand.ink,
-    marginTop: space.xs,
-  },
-  subtitle: {
-    ...t.small,
-    fontSize: 14,
-    color: color.mute,
-  },
-  peopleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 2,
-  },
-  peopleText: {
-    ...t.small,
-    fontSize: 11,
-    color: color.mute,
-  },
-  reasonRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 4,
-    marginTop: 4,
-  },
-  reasonChip: {
-    backgroundColor: brand.tint,
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
-  reasonText: {
-    fontSize: 12,
-    color: brand.strong,
-    fontWeight: '500',
-  },
+  typeLabel: { ...voice.print, fontSize: 13 },
+  status: { ...voice.section, fontSize: 30, lineHeight: 34, letterSpacing: -1.1, marginTop: 14 },
+  title: { ...voice.card, fontSize: 18, lineHeight: 23, letterSpacing: -0.4 },
+  subtitle: { ...t.small, fontSize: 14, letterSpacing: -0.1 },
+  peopleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
+  peopleText: { ...voice.print, fontSize: 13 },
+  reasonRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
+  reasonChip: { borderRadius: 999, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 4 },
+  reasonText: { ...voice.print },
   actionsRow: {
     flexDirection: 'row', flexWrap: 'wrap',
     gap: space.sm,
-    marginTop: space.md,
+    paddingHorizontal: 16,
+    paddingTop: 4,
+    paddingBottom: 16,
   },
   primaryBtn: {
-    flexGrow: 1, flexShrink: 1, flexBasis: 'auto', minHeight: 44, paddingHorizontal: 8,
-    backgroundColor: brand.dark,
-    borderRadius: 22,
+    flexGrow: 1, flexShrink: 1, flexBasis: 'auto', minHeight: 46, paddingHorizontal: 14,
+    borderRadius: 23,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  primaryBtnText: {
-    ...t.small,
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#fff',
-  },
+  primaryBtnText: { ...voice.button, fontSize: 15 },
   secondaryBtn: {
-    flexGrow: 1, flexShrink: 1, flexBasis: 'auto', minHeight: 44, paddingHorizontal: 8,
-    backgroundColor: color.paperRaised,
-    borderRadius: 22,
+    flexGrow: 1, flexShrink: 1, flexBasis: 'auto', minHeight: 46, paddingHorizontal: 12,
+    borderRadius: 23,
     justifyContent: 'center',
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: color.haze,
+    borderWidth: 1.5,
   },
-  secondaryBtnText: {
-    ...t.small,
-    fontSize: 14,
-    fontWeight: '600',
-    color: color.ink,
-  },
+  secondaryBtnText: { ...voice.button, fontSize: 15 },
 });

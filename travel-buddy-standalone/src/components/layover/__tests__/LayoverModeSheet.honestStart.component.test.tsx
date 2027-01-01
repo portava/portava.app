@@ -93,7 +93,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-const INPUT = /Airport, city or IATA code/;
+const INPUT = /Airport, city or code/;
 
 async function pickAirportAndTimes() {
   mockSearch.mockImplementation(async () => found([TPE]));

@@ -184,7 +184,7 @@ describe('census-media §29 (MD300) — the Media Map draws covers, and reads th
     expect(screen.getByText('Cached · updated 3h ago')).toBeTruthy();
     expect(screen.getByTestId(`media-map-cover-${P1}`).props.accessibilityLabel).toBe('post-media/u/c1.thumb.jpg');
     expect(screen.getByTestId(`media-map-row-${P2}`)).toBeTruthy();
-    expect(screen.queryByText('The Media Map could not load')).toBeNull();
+    expect(screen.queryByLabelText('The Media Map could not load')).toBeNull();
   });
 
   it('PLACES lens: its one-place Map reads through the same cache — offline it still draws that place, and says it is cached', async () => {
@@ -201,7 +201,7 @@ describe('census-media §29 (MD300) — the Media Map draws covers, and reads th
     await fireEvent.press(screen.getByTestId(`media-map-row-${P1}`));
     await waitFor(() => expect(screen.getByTestId('media-map-open-cluster')).toBeTruthy());
     await fireEvent.press(screen.getByTestId('media-map-open-cluster'));
-    await waitFor(() => expect(screen.getByText('Da Nang · An Thuong')).toBeTruthy());
+    await waitFor(() => expect(screen.getByLabelText('Da Nang · An Thuong')).toBeTruthy());
     await waitFor(() => expect(screen.getByTestId('media-map-cached')).toBeTruthy());
     expect(screen.getByText('Cached · updated 2h ago')).toBeTruthy();
     expect(screen.getByTestId(`media-map-cover-${P1}`)).toBeTruthy();

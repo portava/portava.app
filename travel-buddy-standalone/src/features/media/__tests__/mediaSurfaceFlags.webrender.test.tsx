@@ -147,8 +147,10 @@ describe('census-media §34 — flag-ON surfaces in the DOM', () => {
     expect(labels.indexOf('Ask Compass about this')).toBeLessThan(labels.indexOf('Stamp'));
     const text = container.textContent ?? '';
     for (const count of ['57', '23', '31', '44']) expect(text).not.toContain(count);
-    expect(text.indexOf('An Thuong · Da Nang')).toBeGreaterThanOrEqual(0);
-    expect(text.indexOf('An Thuong · Da Nang')).toBeLessThan(text.indexOf('Jane Doe'));
+    // The name in large print, its city under it, then the person.
+    const order = ['An Thuong', 'Da Nang', 'Jane Doe'].map((words) => text.indexOf(words));
+    expect(order[0]).toBeGreaterThanOrEqual(0);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
   it('F2 tap-to-play ON: the "Tap to play" mark is painted over a cell that is not playing', async () => {
@@ -166,7 +168,7 @@ describe('census-media §34 — flag-ON surfaces in the DOM', () => {
     expect(mockIsActive['web-1']).toBe(false);
   });
 
-  it('F1: the tab\'s mode switcher sits above the Explore World header, which precedes the lens bar', async () => {
+  it('F1: the tab\'s mode switcher sits above the header row of the World, which precedes the lens bar', async () => {
     mockFlags = {};
     const modes = [
       { key: 'world' as const, label: 'World' },
@@ -182,7 +184,7 @@ describe('census-media §34 — flag-ON surfaces in the DOM', () => {
       );
     });
     const html = container.innerHTML;
-    const header = html.indexOf('>Explore World<');
+    const header = html.indexOf('aria-label="Search media"'); // the row has controls and no title: the page below says where one is
     const worldChip = html.indexOf('data-testid="mode-chip-world"');
     const watchChip = html.indexOf('data-testid="mode-chip-watch"');
     const lensNow = labelsInOrder().indexOf('Now');

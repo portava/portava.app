@@ -107,7 +107,7 @@ describe('MediaMapScreen', () => {
     expect(drawn.markers).toEqual([[108.24, 16.06]]);
     expect(screen.getByText('Not on this map view')).toBeTruthy();
     expect(screen.getByTestId(`media-map-row-${P2}`)).toBeTruthy();
-    expect(screen.getByText('Da Nang · Media Map')).toBeTruthy();
+    expect(screen.getByLabelText('Da Nang · Media Map')).toBeTruthy();
   });
 
   it('§46.1: an APPROXIMATE gem is a filled, contoured AREA and never a marker; a place-level gem is a contoured marker', async () => {
@@ -133,7 +133,7 @@ describe('MediaMapScreen', () => {
     expect(screen.getByTestId('media-map-gem-exact')).toBeTruthy();
     // A `none`-rung gem is not drawn and not listed.
     expect(screen.queryByTestId('media-map-gem-row-hidden')).toBeNull();
-    expect(screen.getByText('Shaded areas are hidden gems shown only approximately — never a doorstep.')).toBeTruthy();
+    expect(screen.getByText('Shaded areas are hidden gems shown only approximately, never a doorstep.')).toBeTruthy();
   });
 
   it('with no viewer location the canonical Map is NOT asked, nothing is placed, and the screen says why', async () => {
@@ -141,6 +141,8 @@ describe('MediaMapScreen', () => {
     await waitFor(() => expect(screen.getByTestId('media-map-positions-unavailable')).toBeTruthy());
     expect(mockFetchMapProjection).not.toHaveBeenCalled();
     expect(screen.queryByTestId('media-map-canvas')).toBeNull();
+    // Nothing is shaded where nothing is drawn.
+    expect(screen.queryByText(/^Shaded areas/)).toBeNull();
     expect(screen.getByTestId(`media-map-row-${P1}`)).toBeTruthy();
   });
 
@@ -156,7 +158,7 @@ describe('MediaMapScreen', () => {
     mockFetchMediaMap.mockResolvedValue({ ok: false, data: null, errorKind: 'server', message: 'HTTP 503' });
     mockFetchMapProjection.mockResolvedValue(mapObjects());
     await render(<MediaMapScreen city="Da Nang" center={CENTER} />);
-    await waitFor(() => expect(screen.getByText('The Media Map could not load')).toBeTruthy());
+    await waitFor(() => expect(screen.getByLabelText('The Media Map could not load')).toBeTruthy());
   });
 
   it('selecting a cluster and opening it hands THAT cluster to the caller (the §14 Map entry context)', async () => {

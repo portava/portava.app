@@ -95,7 +95,7 @@ describe('trip lifecycle actions', () => {
     assert.equal(r.state, 'ok');
     if (r.state === 'ok') {
       assert.equal(r.data.lifecycle, 'PLANNING');
-      assert.equal(mod.lifecycleLabel(r.data), 'Planning — 1 fact could not be read');
+      assert.equal(mod.lifecycleLabel(r.data), 'Planning. 1 fact could not be read');
     }
     respond = () => json({ tripId: 't1' });
     assert.equal((await mod.fetchTripLifecycle('t1')).state, 'unavailable');

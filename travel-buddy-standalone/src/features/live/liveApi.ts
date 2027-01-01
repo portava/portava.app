@@ -85,11 +85,20 @@ export async function liveRequest<T = any>(
   }).catch((e: unknown): LiveCall<T> => { return { kind: 'unavailable', status: null, detail: e instanceof Error ? e.message : 'Network error' }; });
 }
 
-/** The one sentence a surface shows for a call that did not succeed. */
-export function failureLine(call: Exclude<LiveCall<unknown>, { kind: 'ok' }>, what: string): string {
-  if (call.kind === 'off') {
-    return call.reason === 'feature_disabled' ? `This isn't switched on in this build (${what}).` : `Sign in to see ${what}.`;
-  }
-  const said = errorCopy(call.kind === 'refused' ? call.detail : call.detail.replace(/^\w+ — /, ''), '').replace(/\.$/, ''); // the code stays with the call, for whoever compares it
-  return call.kind === 'refused' ? `The server refused ${what}${said ? `: ${said}` : ''}.` : `Couldn't load ${what}${said ? ` — ${said}` : ''}. This is not an empty answer; it could not be read.`;
+/**
+ * What the server itself adds for people, as sentences; '' when there is nothing. "… could not be read" only says once more
+ * what the page says already, and "Canonical subject unavailable" is a note for a developer.
+ */
+export function serverAdds(call: { kind: string; detail?: string | null }): string {
+  const own = errorCopy((call.detail ?? '').replace(/^\w+ — /, ''), '').trim(); // the code stays with the call, for whoever compares it
+  const said = own.replace(/^[^.]* could(?: not|n't) be (?:read|loaded)(?: right now)?(?:\.\s*|$)/, '');
+  if (!said || (call.kind === 'unavailable' && /^[^.]* (?:unavailable|refused)$/.test(said))) return '';
+  return `${said}${/[.!?…]$/.test(said) ? '' : '.'}`;
+}
+
+/** What a surface says for a call that did not succeed: what is missing, that this is no "none", and the server's own sentence where it has one for people. A refusal is not an outage, so it is said in other words. */
+export function failureLine(call: Exclude<LiveCall<unknown>, { kind: 'ok' }>, what: string, not = 'there is nothing to tell you'): string {
+  if (call.kind === 'off') return call.reason === 'signed_out' ? `Sign in to see ${what}.` : 'This is not available yet.';
+  const final = call.kind === 'refused' && call.status !== 429, said = serverAdds(call); // "too many requests" is over in a moment
+  return `${what.charAt(0).toUpperCase()}${what.slice(1)} ${final ? 'cannot be shown.' : `could not be loaded. That does not mean ${not}.`}${said ? ` ${said}` : ''}`;
 }

@@ -89,9 +89,9 @@ it('sends the Moment, thanks for it, and offers nobody for a block', async () =>
   await render(<SharedMomentDetailScreen />);
   await write();
   await press('Submit report');
-  expect([sent, screen.queryAllByText('Thanks — our team will review this.').length, screen.queryAllByText(/block/i).length]).toEqual([[THE_REPORT], 1, 0]);
+  expect([sent, screen.queryAllByText('Thanks. Our team will review this.').length, screen.queryAllByText(/block/i).length]).toEqual([[THE_REPORT], 1, 0]);
   await press('Done');
-  expect([screen.queryAllByText('Thanks — our team will review this.').length, flags()]).toEqual([0, 1]);
+  expect([screen.queryAllByText('Thanks. Our team will review this.').length, flags()]).toEqual([0, 1]);
 });
 
 it('the words stay while the page reads the Moment again', async () => {

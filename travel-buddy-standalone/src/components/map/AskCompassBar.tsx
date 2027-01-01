@@ -20,9 +20,12 @@ import {
   Platform, Keyboard,
   Animated,
 } from 'react-native';
-import { Compass, Send, X } from 'lucide-react-native';
+import { AlertTriangle, ArrowUp, Compass, X } from 'lucide-react-native';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
-import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
+import { space, radius, avatar, maxTextScale } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { mapChrome } from '../../theme/mapChrome.ts';
+import { MAP_EDGE, mapInk, mapLook } from './mapLook.ts';
 import {
   fetchCompassRecommendations,
   type CompassRecommendation,
@@ -184,7 +187,7 @@ export function AskCompassBar({ onAsk,
     setLoading(false);
 
     if (!res.ok || !res.data) {
-      setErrorMsg("Couldn't reach Compass — check connection");
+      setErrorMsg("Couldn't reach Compass. Check your connection");
       // Leave existing markers unchanged (do NOT call onResults)
       return;
     }
@@ -212,13 +215,15 @@ export function AskCompassBar({ onAsk,
 
   return (
     <KeyboardSafeScrollView hangsAtBottom>
-      <View style={[s.container, { paddingBottom: Math.max(bottomInset, space.md) }]}>
+      {/* The empty room below the bar lies over "Center map on my location" and the map's credit: a touch there is theirs. */}
+      <View testID="ask-compass-frame" pointerEvents="box-none" style={[s.container, { paddingBottom: Math.max(bottomInset, space.md) }]}>
         {/* Error toast */}
         {errorMsg && !loading && (
           <View style={s.errorToast}>
-            <Text style={s.errorText} numberOfLines={1}>{errorMsg}</Text>
+            <AlertTriangle size={17} color={mapInk.accent} strokeWidth={2.3} />
+            <Text style={s.errorText} numberOfLines={2}>{errorMsg}</Text>
             <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" onPress={handleClearError} hitSlop={{ top: 16, bottom: 15, left: 19, right: 12 }}>
-              <X size={13} color={color.onInk} />
+              <X size={17} color={mapInk.words} strokeWidth={2.4} />
             </Pressable>
           </View>
         )}
@@ -228,13 +233,14 @@ export function AskCompassBar({ onAsk,
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
+            style={s.chips}
             contentContainerStyle={s.chipRow}
             pointerEvents="box-none"
             keyboardShouldPersistTaps="handled"
           >
             {PROMPT_CHIPS.map((chip) => (
-              <Pressable accessibilityRole="button" key={chip} style={s.chip} onPress={() => handleChipPress(chip)}>
-                <Text style={s.chipText}>{chip}</Text>
+              <Pressable accessibilityRole="button" key={chip} style={({ pressed }) => [s.chip, pressed && mapLook.pressed]} hitSlop={{ top: 4, bottom: 4 }} onPress={() => handleChipPress(chip)}>
+                <Text style={s.chipText} maxFontSizeMultiplier={maxTextScale.control}>{chip}</Text>
               </Pressable>
             ))}
           </ScrollView>
@@ -243,11 +249,11 @@ export function AskCompassBar({ onAsk,
         {/* Input bar */}
         <View style={s.barRow}>
           {/* Compass icon */}
-          <View style={s.iconWrap}>
+          <View style={[s.iconWrap, query.length > 0 && s.iconWrapQuiet]}>
             {loading ? (
-              <ActivityIndicator size="small" color={color.onInk} />
+              <ActivityIndicator size="small" color={query.length > 0 ? mapInk.words : brand.ink} />
             ) : (
-              <Compass size={16} color={color.onInk} />
+              <Compass size={22} color={query.length > 0 ? mapInk.words : brand.ink} strokeWidth={2.3} />
             )}
           </View>
 
@@ -257,24 +263,24 @@ export function AskCompassBar({ onAsk,
             value={query}
             onChangeText={setQuery}
             placeholder="Ask Compass…" accessibilityLabel="Your question for Compass"
-            placeholderTextColor="rgba(255,255,255,0.5)"
+            placeholderTextColor={mapInk.quiet}
             onSubmitEditing={() => submit(query)} onFocus={() => onAsking?.(true)} onBlur={() => onAsking?.(false)}
             returnKeyType="search"
             maxLength={500}
             multiline={false}
             editable={!loading}
-            selectionColor="#fff"
+            selectionColor={mapInk.accent}
           />
 
           {/* Send / clear */}
           {query.length > 0 ? (
             <Pressable accessibilityRole="button" accessibilityLabel="Send"
-              style={[s.sendBtn, loading && { opacity: 0.4 }]}
+              style={({ pressed }) => [s.sendBtn, loading && mapLook.off, pressed && mapLook.pressed]}
               onPress={() => submit(query)}
               disabled={loading}
               hitSlop={8}
             >
-              <Send size={15} color={color.onInk} />
+              <ArrowUp size={22} color={brand.ink} strokeWidth={2.6} />
             </Pressable>
           ) : null}
         </View>
@@ -285,86 +291,66 @@ export function AskCompassBar({ onAsk,
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
-// Portava navy/teal brand palette:  deep = '#0A3D4A'  (teal-ink)
-const BRAND_BG  = '#0A3D4A';   // deep navy
-const CHIP_BG   = 'rgba(10,61,74,0.92)'; // the names on the map must not show through
-const CHIP_BORDER = 'rgba(255,255,255,0.22)';
-
 const s = StyleSheet.create({
   container: {
-    paddingHorizontal: space.md,
+    paddingHorizontal: MAP_EDGE,
     gap: space.sm,
   },
   // Error toast
-  errorToast: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: 'rgba(180,30,10,0.92)',
-    borderRadius: radius.md,
-    paddingHorizontal: space.md,
-    paddingVertical: 9,
-    gap: space.sm,
-  },
-  errorText: {
-    ...t.small,
-    color: '#fff',
-    flex: 1,
-    fontSize: 12,
-  },
-  // Chips row
+  errorToast: { ...mapLook.notice, minHeight: 44 },
+  errorText: { ...mapLook.noticeText, flex: 1, fontSize: 14, lineHeight: 18 },
+  // Chips row, from edge to edge
+  chips: { marginHorizontal: -MAP_EDGE, flexGrow: 0 },
   chipRow: {
     gap: space.sm,
-    paddingHorizontal: 2,
+    paddingHorizontal: MAP_EDGE,
   },
   chip: {
-    paddingHorizontal: space.md,
-    paddingVertical: 7,
+    minHeight: avatar.s36,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
     borderRadius: radius.pill,
-    backgroundColor: CHIP_BG,
+    backgroundColor: mapChrome.surface, // opaque: the names on the map must not show through
     borderWidth: 1,
-    borderColor: CHIP_BORDER,
+    borderColor: mapChrome.hairlineStrong,
   },
-  chipText: {
-    ...t.small,
-    color: '#fff',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  // Input bar
+  chipText: { fontSize: 14, lineHeight: 18, fontWeight: '700', letterSpacing: -0.25, color: mapInk.words },
+  // The field where the city is asked: the one main thing at the foot of the map
   barRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: BRAND_BG,
+    minHeight: 56,
+    backgroundColor: mapChrome.surface,
+    borderWidth: 1,
+    borderColor: mapChrome.hairlineStrong,
     borderRadius: radius.pill,
-    paddingLeft: space.sm,
-    paddingRight: space.sm,
-    paddingVertical: Platform.OS === 'ios' ? 10 : 6,
-    gap: space.sm,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    elevation: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 5,
+    gap: 11,
+    ...mapChrome.float,
   },
   iconWrap: {
-    width: avatar.s28, height: avatar.s28,
-    borderRadius: avatar.s28 / 2,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    width: avatar.s44, height: avatar.s44,
+    borderRadius: avatar.s44 / 2,
+    backgroundColor: brand.orange,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  // Once a question is typed, the button that sends it is the orange one.
+  iconWrapQuiet: { backgroundColor: mapChrome.surfaceInset },
   input: {
     flex: 1,
-    ...t.body, lineHeight: undefined, minHeight: 22,
-    color: '#fff',
-    fontSize: 14,
+    minHeight: 26,
+    color: mapInk.words,
+    fontSize: 17,
+    fontWeight: '600',
+    letterSpacing: -0.35,
     paddingVertical: 0,
   },
   sendBtn: {
-    width: avatar.s30, height: avatar.s30,
-    borderRadius: avatar.s30 / 2,
-    backgroundColor: 'rgba(255,255,255,0.18)',
+    width: avatar.s44, height: avatar.s44,
+    borderRadius: avatar.s44 / 2,
+    backgroundColor: brand.orange,
     alignItems: 'center',
     justifyContent: 'center',
   },

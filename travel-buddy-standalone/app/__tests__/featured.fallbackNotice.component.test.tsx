@@ -77,7 +77,7 @@ const mockGetFeaturedHub = getFeaturedHub as jest.MockedFunction<typeof getFeatu
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
 const FALLBACK_NOTICE_TEXT =
-  "✨ Showcasing Rumazi's top posts while new featured selections are being curated.";
+  "Showcasing Rumazi's top posts while new featured selections are being curated.";
 
 function makePost(id: string) {
   return {
@@ -138,11 +138,11 @@ describe('FeaturedHubScreen — Rumazi fallback banner', () => {
       data: { ...BASE_RESULT, isFallback: false },
     });
 
-    const { queryByText } = await render(<FeaturedHubScreen />);
+    const { queryByText, getByRole } = await render(<FeaturedHubScreen />);
 
     await waitFor(() => {
       // Wait for loading to finish (a group heading is visible)
-      expect(queryByText('Best Hidden Gem')).not.toBeNull();
+      expect(getByRole('header', { name: 'Best Hidden Gem' })).toBeTruthy();
     });
 
     expect(queryByText(FALLBACK_NOTICE_TEXT)).toBeNull();
@@ -154,10 +154,10 @@ describe('FeaturedHubScreen — Rumazi fallback banner', () => {
       data: { ...BASE_RESULT },   // isFallback field omitted entirely
     });
 
-    const { queryByText } = await render(<FeaturedHubScreen />);
+    const { queryByText, getByRole } = await render(<FeaturedHubScreen />);
 
     await waitFor(() => {
-      expect(queryByText('Best Hidden Gem')).not.toBeNull();
+      expect(getByRole('header', { name: 'Best Hidden Gem' })).toBeTruthy();
     });
 
     expect(queryByText(FALLBACK_NOTICE_TEXT)).toBeNull();

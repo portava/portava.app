@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { z } from 'zod';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
 import { useInputAccountEpoch } from '../../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { formatMinorUnits } from '../../../lib/currencyDigits.ts';
-import { ds } from '../shared/discoveryStyles.ts';
+import { brand, corner, voice } from '../../../theme/brand.ts'; import { PillButton } from '../../../components/place/PhotoPage.tsx';
 import { dayTime } from '../../../lib/dateTime/dayTime.ts';
 
 const id = z.string().uuid();
@@ -74,18 +74,25 @@ function SessionReviews({ trailId }: { trailId: string; }) {
     }
   }
   if (!notice && !reviews.length) return null;
-  return <View>
-    {reviews.map(choice => <View key={choice.version}>
-      <Text style={ds.body}>{choice.stops.map(s => s.name).join(' → ')}</Text>
-      <Text style={ds.detail}>{choice.surface === 'pulse' ? 'Pulse' : 'Trips/Plan'} · Return by {dayTime(choice.deadline * 1000)}</Text>
-      <Text style={ds.detail}>Party of {choice.party} · Your approved share {approvedShare(choice)}</Text>
-      <Pressable style={ds.button} accessibilityRole="button" disabled={loading} onPress={() => void select(choice)}>
-        <Text style={ds.buttonText}>Check whole Trail in Trips</Text>
-      </Pressable>
+  return <View style={s.list}>
+    {reviews.map(choice => <View key={choice.version} style={s.card}>
+      <Text style={s.stops}>{choice.stops.map(s => s.name).join(' → ')}</Text>
+      <View style={s.facts}>
+        <Text style={s.fact}>{choice.surface === 'pulse' ? 'Pulse' : 'Trips/Plan'} · Return by {dayTime(choice.deadline * 1000)}</Text>
+        <Text style={s.fact}>Party of {choice.party} · Your approved share {approvedShare(choice)}</Text>
+      </View>
+      <PillButton tone="paper" label="Check whole Trail in Trips" disabled={loading} onPress={() => void select(choice)} />
     </View>)}
-    {notice ? <Text style={ds.detail} accessibilityLiveRegion="polite">{notice}</Text> : null}
-    {notice && !reviews.length ? <Pressable accessibilityRole="button" onPress={() => setRefresh(x => x + 1)}>
-      <Text style={ds.detail}>Refresh itinerary reviews</Text>
-    </Pressable> : null}
+    {notice ? <Text style={s.notice} accessibilityLiveRegion="polite">{notice}</Text> : null}
+    {notice && !reviews.length ? <PillButton label="Refresh itinerary reviews" onPress={() => setRefresh(x => x + 1)} /> : null}
   </View>;
 }
+
+const s = StyleSheet.create({
+  list: { gap: 12, alignItems: 'flex-start', marginTop: 26 },
+  card: { alignSelf: 'stretch', alignItems: 'flex-start', gap: 14, borderRadius: corner.card, padding: 22, backgroundColor: brand.ink },
+  stops: { ...voice.section, fontSize: 23, lineHeight: 29, color: brand.paper },
+  facts: { gap: 3 },
+  fact: { fontSize: 16, lineHeight: 22, letterSpacing: -0.25, color: brand.onInk, fontVariant: ['tabular-nums'] },
+  notice: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.25, color: brand.ink },
+});

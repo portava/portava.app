@@ -12,6 +12,9 @@ import { LivingDestinationPage } from '../LivingDestinationPage.tsx';
 import type { LivingBestOfItem, LivingTimelinePost, PlaceLivingResponse } from '../../../../types/placeLiving.ts';
 import type { CanonicalPlace } from '../../../../types/canonicalPlace.ts';
 
+// The page lies under the clock and asks how tall that is.
+jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
+
 // NOTE: intentionally exhaustive — a native gradient module; a wrapper is enough.
 jest.mock('expo-linear-gradient', () => ({ LinearGradient: ({ children }: { children?: React.ReactNode }) => children ?? null }));
 // NOTE: intentionally exhaustive — expo-image is a native view; this one says which address it was given.

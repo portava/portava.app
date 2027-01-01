@@ -301,7 +301,7 @@ test("lost completion CAS and data errors cannot report purge success", async ()
 
 test("bounded cancellation reaches query transport and cannot start followup removal", async () => withFixture(async input => {
   input.state.hangTable = "media_assets";
-  await assert.rejects(lifecycle.retryFailedMediaPurges(input.sc, { operationTimeoutMs: 20, env: {} }), /timeout/);
+  await assert.rejects(lifecycle.retryFailedMediaPurges(input.sc, { operationTimeoutMs: 250, env: {} }), /timeout/);
   assert.ok(input.state.signals.some(signal => signal.aborted));
   assert.deepEqual(input.state.removed, []);
 }));
@@ -456,7 +456,7 @@ test("storage timeout remains retryable and never writes a success audit", async
   input.state.schema = false;
   input.state.hangStorage = true;
   const started = Date.now();
-  const result = await lifecycle.retryFailedMediaPurges(input.sc, { operationTimeoutMs: 20, env: {} });
+  const result = await lifecycle.retryFailedMediaPurges(input.sc, { operationTimeoutMs: 250, env: {} });
   assert.equal(result.failed, 1);
   assert.ok(Date.now() - started < 1000);
   assert.equal(input.state.assets[0].purge_status, "failed");

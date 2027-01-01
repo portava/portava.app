@@ -166,23 +166,23 @@ describe('E6 what the page says about the session', () => {
   const open = async (over: object) => {
     mockGet.mockResolvedValue({ ok: true, data: { booking: { ...BOOKING, ...over } } });
     const view = await render(<RentABuddyActive />);
-    await view.findByText('TIME ELAPSED', {}, { timeout: 5000 });
+    await view.findByText('Time elapsed', {}, { timeout: 5000 });
     return view;
   };
 
   it('the clock runs from the start the server recorded, also when the page is opened later', async () => {
     const { getByText } = await open({ startedAt: ago(3725) });
-    getByText('LIVE SESSION');
+    getByText('Live session');
     getByText(/^01:02:0\d$/);
     getByText(/^57:5\d$/); // of the two hours booked
   });
 
   it('before the start no clock runs, and nothing says that it is live', async () => {
     const { getByText, queryByText } = await open({ status: 'confirmed', startedAt: null });
-    getByText('NOT STARTED');
+    getByText('Not started');
     getByText('--:--');
     getByText('The time runs from the start of the session');
-    expect(queryByText('LIVE SESSION')).toBeNull();
+    expect(queryByText('Live session')).toBeNull();
     expect(queryByText('Remaining')).toBeNull();
   });
 
@@ -192,7 +192,7 @@ describe('E6 what the page says about the session', () => {
     expect(noEnd.queryByText('The start time could not be read')).toBeNull();
     await noEnd.unmount();
     const { getByText, queryByText } = await open({ status: 'completed', startedAt: ago(9000), completedAt: ago(5400) });
-    getByText('SESSION OVER');
+    getByText('Session over');
     getByText('01:00:00');
     expect(queryByText('Remaining')).toBeNull();
   });
@@ -215,8 +215,8 @@ describe('E6 what the page says about the session', () => {
 
   it('speaks to a Buddy as the Buddy, and sends them to the booking after the end', async () => {
     const view = await open({ startedAt: ago(60), cashBalanceUsd: 12.5, viewerIsTraveler: false });
-    view.getByText('Your traveller');
-    view.getByText('Your traveller pays you in cash at the end of the session. Never ask for it upfront.');
+    view.getByText('Your traveler');
+    view.getByText('Your traveler pays you in cash at the end of the session. Never ask for it upfront.');
     expect(view.queryByText('Your Buddy')).toBeNull();
     expect(view.queryByTestId('active-emergency-phrase')).toBeNull(); // the server takes it from the traveller alone
     mockComplete.mockResolvedValue({ ok: true, data: { ok: true } });
@@ -239,7 +239,7 @@ describe('E6 what the page says about the session', () => {
     mockParams = {};
     const { getByText, getAllByText, queryByText } = await render(<RentABuddyActive />);
     getByText('No session is open');
-    expect(queryByText('TIME ELAPSED')).toBeNull();
+    expect(queryByText('Time elapsed')).toBeNull();
     expect(getAllByText(/unsafe|emergency/i).length).toBeGreaterThan(0);
     expect(mockGet).not.toHaveBeenCalled();
   });

@@ -9,13 +9,13 @@ import { useEntityHeaderImage } from '../hooks/useEntityHeaderImage.ts';
 import { router } from 'expo-router';
 import {
   Compass, Search, SlidersHorizontal, Bookmark, MapPin, Plus, Sparkles, Info, ChevronRight,
-  Gem, Route, Flag, ThumbsUp,
-} from 'lucide-react-native';
+  Gem, Route, Flag, ThumbsUp, Quote, Star,
+} from 'lucide-react-native'; import { IconTicket } from './WayTile.tsx'; import { webState } from '../lib/spokenOnWeb.ts'; import { brand, corner, voice } from '../theme/brand.ts';
 import { TelegraphSendIcon } from './icons/TelegraphSendIcon.tsx';
 import type { RouteStopDraft } from './RouteBuilderSheet.tsx';
 import type { DiscoveryItem } from '../data/discovery.ts';
 import type { NeighborhoodVibe, TravelerPick, SavedDiscoveryItem } from '../data/discovery.ts';
-import { color, space, radius, type as t, shadow, layout, avatar, icon } from '../theme/tokens.ts';
+import { color, space, radius, type as t, shadow, layout, avatar, dot, icon } from '../theme/tokens.ts';
 import { usePlanPicker } from './PlanPickerController.tsx';
 import { TravelSectionHeader, TravelEmptyState } from './primitives.tsx';
 import { DiscoveryShareSheet } from './DiscoveryShareSheet.tsx';
@@ -66,7 +66,7 @@ function LiveOpenPill({ openNow, testID }: { openNow: boolean | null; testID?: s
     <View
       style={[lp.pill, openNow ? lp.open : lp.closed]}
       testID={testID}
-      accessibilityLabel={openNow ? 'Open now — verified live' : 'Closed now — verified live'}
+      accessibilityLabel={openNow ? 'Open now, verified live' : 'Closed now, verified live'}
     >
       <Text style={[lp.text, { color: openNow ? '#047857' : '#B91C1C' }]}>
         {openNow ? 'Open now' : 'Closed now'}
@@ -242,7 +242,7 @@ export function CompassPickBlock({ pick, side }: { pick: DiscoveryItem; side: Di
               <Text style={cp.sideBlurb} numberOfLines={2}>{s.blurb}</Text>
               {s.source === 'traveler' && s.savedCount
                 ? <View style={cp.savedRow}><Bookmark size={11} color={color.mute} /><Text style={cp.savedNote}>Saved by {s.savedCount} travelers</Text></View>
-                : <ProvNote text="Starter city note — provisional" />}
+                : <ProvNote text="Starter city note, provisional" />}
             </View>
             <View style={cp.sideThumb} />
           </Pressable>
@@ -259,7 +259,7 @@ export function CategoryChips({ active, onPick, categories }: { active: string; 
       {categories.map((c) => {
         const on = c === active;
         return (
-          <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} key={c} style={[cc.chip, on && cc.chipOn]} onPress={() => onPick(c)}>
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} {...webState({ selected: on })} key={c} style={[cc.chip, on && cc.chipOn]} onPress={() => onPick(c)}>
             <Text style={[cc.chipText, on && cc.chipTextOn]}>{c}</Text>
           </Pressable>
         );
@@ -506,81 +506,94 @@ export function NeighborhoodsSection({ items }: { items: NeighborhoodVibe[] }) {
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={nb.strip}>
         {items.slice(0, 5).map((n) => <NeighborhoodCard key={n.id} n={n} />)}
       </ScrollView>
-      <View style={{ paddingHorizontal: space.lg }}><ProvNote text="Often associated with — starter city notes, provisional" /></View>
+      <View style={{ paddingHorizontal: space.lg }}><ProvNote text="Often associated with this area. Starter city notes, provisional." /></View>
     </View>
   );
 }
 
 /* ── Traveler Picks ── */
-export function TravelerPickCard({ pick, onAddToRoute }: { pick: TravelerPick; onAddToRoute?: (draft: RouteStopDraft) => void }) {
+/**
+ * What a traveler said of a place is what makes it a pick, so their words stand where a place has its photograph
+ * (discovery/PlaceCard.tsx), on ink and orange in turn. The name and the buttons follow as they do there.
+ */
+export function TravelerPickCard({ pick, onAddToRoute, orange = false }: { pick: TravelerPick; onAddToRoute?: (draft: RouteStopDraft) => void; orange?: boolean }) {
   const planPicker = usePlanPicker();
   const { saved, saving, save, displayCount } = useCommunityBookmark(pick.id, pick.savedCount);
   const [reported, setReported] = useState(false);
   const liveOpenNow = useLiveOpenNow(pick.place, pick.lat, pick.lng);
+  const tint = orange ? brand.ink : brand.paper;
   return (
     <View style={tpk.card}>
-      <View style={tpk.head}>
-        <DiscoveryUserAvatar userId={pick.user.id} avatarUrl={pick.user.avatarUrl} size={32} handle={pick.user.handle} byline={communityBylineText(pick.user)} />
-        <View style={{ flex: 1 }}>
-          <Pressable accessibilityRole={pick.user.handle ? "button" : "text"} disabled={!pick.user.handle}
-            hitSlop={layout.hitSlop}
-            onPress={pick.user.handle ? () => router.push(`/u/${encodeURIComponent(pick.user.handle!)}` as any) : undefined}
-          >
-            {/* C19 — the same one rule as the hidden-gem byline above. */}
-            <Text style={tpk.user}>{communityBylineText(pick.user)}</Text>
-          </Pressable>
-          <Text style={tpk.time}>{pick.timeAgo}</Text>
+      <View style={[tpk.said, { backgroundColor: orange ? brand.orange : brand.ink }]}>
+        <View style={tpk.head}>
+          <DiscoveryUserAvatar userId={pick.user.id} avatarUrl={pick.user.avatarUrl} size={avatar.s40} handle={pick.user.handle} byline={communityBylineText(pick.user)} />
+          <View style={{ flex: 1 }}>
+            <Pressable accessibilityRole={pick.user.handle ? "button" : "text"} disabled={!pick.user.handle}
+              hitSlop={layout.hitSlop}
+              onPress={pick.user.handle ? () => router.push(`/u/${encodeURIComponent(pick.user.handle!)}` as any) : undefined}
+            >
+              {/* C19 — the same one rule as the hidden-gem byline above. */}
+              <Text style={[tpk.user, { color: tint }]}>{communityBylineText(pick.user)}</Text>
+            </Pressable>
+            <Text style={[tpk.time, { color: orange ? brand.ink : brand.onInk }]}>{pick.timeAgo}</Text>
+          </View>
+          {liveOpenNow != null && (
+            <View style={tpk.live} testID={`pick-open-now-${pick.id}`} accessibilityLabel={liveOpenNow ? 'Open now, verified live' : 'Closed now, verified live'}>
+              <View style={[tpk.liveDot, { backgroundColor: liveOpenNow ? '#047857' : '#B91C1C' }]} />
+              <Text style={[tpk.liveText, { color: liveOpenNow ? '#047857' : '#B91C1C' }]}>{liveOpenNow ? 'Open now' : 'Closed now'}</Text>
+            </View>
+          )}
         </View>
-        <View style={tpk.tag}><Text style={tpk.tagText}>{pick.tag}</Text></View>
-      </View>
-      <View style={tpk.placeRow}>
-        <Text style={tpk.place} numberOfLines={1}>{pick.place}</Text>
-        <LiveOpenPill openNow={liveOpenNow} testID={`pick-open-now-${pick.id}`} />
-        {pick.rating != null && (
-          <View style={tpk.rating}><Text style={tpk.ratingStar}>★</Text><Text style={tpk.ratingText}>{pick.rating.toFixed(1)}</Text></View>
-        )}
-      </View>
-      <Text style={tpk.note} numberOfLines={1}>{pick.note}</Text>
-      {displayCount > 0 && (
-        <View style={tpk.savedRow}>
-          <Bookmark size={11} color={color.mute} />
-          <Text style={tpk.savedNote}>Saved by {displayCount} travelers</Text>
+        <View style={tpk.words}>
+          <IconTicket icon={Quote} width={64} fill={orange ? brand.ink : brand.orange} tint={orange ? brand.accent : brand.ink} />
+          <Text style={[tpk.note, { color: tint }]} numberOfLines={4}>{pick.note}</Text>
         </View>
-      )}
-      <View style={tpk.btnRow}>
-        <Pressable
-          style={({ pressed }) => [tpk.saveBtn, pressed && { opacity: layout.pressedOpacity }]}
-          hitSlop={layout.hitSlop}
-          accessibilityRole="button"
-          accessibilityLabel={saved ? `Saved ${pick.place}` : `Save ${pick.place}`}
-          accessibilityState={{ busy: saving, selected: saved, disabled: saving || saved }}
-          disabled={saving || saved}
-          onPress={save}
-        >
-          <Bookmark size={14} color={saved ? color.signal : color.mute} fill={saved ? color.signal : 'none'} />
-          <Text style={[tpk.saveText, saved && { color: color.signal }]}>{saved ? 'Saved' : 'Save'}</Text>
-        </Pressable>
-        {onAddToRoute ? (
-          <Pressable accessibilityRole="button"
-            style={({ pressed }) => [tpk.routeBtn, pressed && { opacity: layout.pressedOpacity }]}
-            onPress={() => onAddToRoute({ id: pick.id, title: pick.place, lat: null, lng: null, sourceType: 'place', sourceId: pick.id, category: pick.tag })}
-          >
-            <Route size={12} color={color.deep} />
-            <Text style={tpk.routeText}>Route</Text>
+      </View>
+      <View style={tpk.body}>
+        <Text style={tpk.place} numberOfLines={2}>{pick.place}</Text>
+        <View style={tpk.metaRow}>
+          <View style={tpk.tag}><Text style={tpk.tagText}>{pick.tag}</Text></View>
+          {pick.rating != null && (
+            <View style={tpk.rating}><Star size={15} strokeWidth={2.2} color={brand.strong} fill={brand.strong} /><Text style={tpk.ratingText}>{pick.rating.toFixed(1)}</Text></View>
+          )}
+          {displayCount > 0 && <Text style={tpk.savedNote}>Saved by {displayCount} travelers</Text>}
+        </View>
+        <View style={tpk.btnRow}>
+          <Pressable accessibilityRole="button" style={({ pressed }) => [tpk.btn, tpk.addBtn, pressed && tpk.pressed]}
+            onPress={() => planPicker.open({ id: pick.id, type: 'place', title: pick.place, city: pick.city, category: pick.tag, rankSurface: pick.recommendationId ? 'discovery' : null, rankRecommendationId: pick.recommendationId })}>
+            <Plus size={18} strokeWidth={2.4} color={brand.paper} />
+            <Text style={[tpk.btnText, tpk.addText]}>Add to Plan</Text>
           </Pressable>
-        ) : null}
-        <Pressable accessibilityRole="button" style={({ pressed }) => [tpk.addBtn, pressed && { opacity: layout.pressedOpacity }]}
-          onPress={() => planPicker.open({ id: pick.id, type: 'place', title: pick.place, city: pick.city, category: pick.tag, rankSurface: pick.recommendationId ? 'discovery' : null, rankRecommendationId: pick.recommendationId })}>
-          <Text style={tpk.addText}>Add to Plan</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={reported ? 'Pick reported' : 'Report pick'}
-          style={({ pressed }) => [tpk.reportBtn, pressed && { opacity: layout.pressedOpacity }]}
-          hitSlop={layout.hitSlop}
-          disabled={reported}
-          onPress={() => showReportSheet(pick.id, () => setReported(true))}
-        >
-          <Flag size={13} color={color.mute} />
-        </Pressable><HideCardMenu card={pick.hideable ?? {}} label={`Hide or mute from ${pick.place}`} style={tpk.reportBtn} />
+          <Pressable
+            style={({ pressed }) => [tpk.btn, saved && tpk.btnSaved, pressed && tpk.pressed]}
+            accessibilityRole="button"
+            accessibilityLabel={saved ? `Saved ${pick.place}` : `Save ${pick.place}`}
+            accessibilityState={{ busy: saving, selected: saved, disabled: saving || saved }}
+            disabled={saving || saved}
+            onPress={save}
+          >
+            <Bookmark size={18} strokeWidth={2.2} color={brand.ink} fill={saved ? brand.ink : 'none'} />
+            <Text style={tpk.btnText}>{saved ? 'Saved' : 'Save'}</Text>
+          </Pressable>
+          {onAddToRoute ? (
+            <Pressable accessibilityRole="button"
+              style={({ pressed }) => [tpk.btn, pressed && tpk.pressed]}
+              onPress={() => onAddToRoute({ id: pick.id, title: pick.place, lat: null, lng: null, sourceType: 'place', sourceId: pick.id, category: pick.tag })}
+            >
+              <Route size={17} strokeWidth={2.2} color={brand.ink} />
+              <Text style={tpk.btnText}>Route</Text>
+            </Pressable>
+          ) : null}
+          <View style={tpk.icons}>
+            <Pressable accessibilityRole="button" accessibilityLabel={reported ? 'Pick reported' : 'Report pick'}
+              style={({ pressed }) => [tpk.iconBtn, reported && tpk.iconBtnDone, pressed && tpk.pressed]}
+              disabled={reported}
+              onPress={() => showReportSheet(pick.id, () => setReported(true))}
+            >
+              <Flag size={20} strokeWidth={2.2} color={brand.ink} />
+            </Pressable><HideCardMenu card={pick.hideable ?? {}} label={`Hide or mute from ${pick.place}`} style={tpk.iconBtn} tint={brand.ink} />
+          </View>
+        </View>
       </View>
     </View>
   );
@@ -594,7 +607,7 @@ export function TravelerPicksSection({ picks, onAddToRoute }: { picks: TravelerP
         <TravelEmptyState title="No traveler picks yet" sub="Recommendations from travelers will show up here." />
       ) : (
         <View style={tpk.strip}>
-          {picks.slice(0, 3).map((p) => <VisibleRecommendation key={p.id} item={p.id} token={p.recommendationId}><TravelerPickCard pick={p} onAddToRoute={onAddToRoute} /></VisibleRecommendation>)}
+          {picks.slice(0, 3).map((p, n) => <VisibleRecommendation key={p.id} item={p.id} token={p.recommendationId}><TravelerPickCard pick={p} onAddToRoute={onAddToRoute} orange={n % 2 === 1} /></VisibleRecommendation>)}
         </View>
       )}
     </View>
@@ -679,7 +692,7 @@ const h = StyleSheet.create({
   filterBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space.md, height: 42, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
   filterText: { ...t.bodyStrong, color: color.ink },
   badge: { minWidth: 20, height: 20, borderRadius: 10, backgroundColor: color.signal, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 },
-  badgeText: { ...t.stamp, color: color.onInk, fontFamily: 'Courier' },
+  badgeText: { ...t.stamp, color: color.onInk, fontVariant: ['tabular-nums'] },
   savedBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space.md, height: 42, borderRadius: radius.pill, borderWidth: 1.5, borderColor: color.signal, backgroundColor: color.paperRaised },
   savedText: { ...t.bodyStrong, color: color.signal },
 });
@@ -694,7 +707,7 @@ const cp = StyleSheet.create({
   hero: { flex: 1.3, borderRadius: radius.lg, overflow: 'hidden', backgroundColor: color.ink, ...shadow.card },
   heroMedia: { height: 90, backgroundColor: color.deep, padding: space.md },
   labelDark: { alignSelf: 'flex-start', backgroundColor: color.signal, paddingHorizontal: space.sm, paddingVertical: 3, borderRadius: radius.sm },
-  labelDarkText: { ...t.stamp, color: color.onInk, fontFamily: 'Courier' },
+  labelDarkText: { ...t.stamp, color: color.onInk, fontVariant: ['tabular-nums'] },
   heroBody: { padding: space.md, gap: 5 },
   heroTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   heroTitle: { ...t.title, color: color.onInk, fontSize: 19 },
@@ -714,7 +727,7 @@ const cp = StyleSheet.create({
   sideTag: { alignSelf: 'flex-start', paddingHorizontal: 6, paddingVertical: 2, borderRadius: radius.sm },
   tagGray: { backgroundColor: color.haze },
   tagGreen: { backgroundColor: '#E3F1EA' },
-  sideTagText: { fontFamily: 'Courier', fontSize: 7.5, fontWeight: '700', letterSpacing: 0.5 },
+  sideTagText: { fontVariant: ['tabular-nums'], fontSize: 7.5, fontWeight: '700', letterSpacing: 0.5 },
   tagGrayText: { color: color.mute },
   tagGreenText: { color: color.success },
   sideTitle: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
@@ -791,30 +804,37 @@ const nb = StyleSheet.create({
   area: { ...t.small, color: color.onInkMute, fontSize: 11 },
 });
 
+// The measures of discovery/PlaceCard.tsx: no box, the words stand on the page under the picture.
 const tpk = StyleSheet.create({
-  strip: { gap: space.md, paddingHorizontal: space.lg },
-  card: { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, gap: 6, ...shadow.card },
-  head: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  user: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
-  time: { ...t.small, color: color.mute, fontSize: 11 },
-  tag: { backgroundColor: color.haze, paddingHorizontal: space.sm, paddingVertical: 2, borderRadius: radius.sm },
-  tagText: { ...t.small, color: color.mute, fontWeight: '700', fontSize: 11 },
-  placeRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  place: { ...t.bodyStrong, color: color.ink, flex: 1 },
-  rating: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  ratingStar: { fontSize: 10, color: '#F59E0B', lineHeight: 13 },
-  ratingText: { ...t.small, color: color.ink, fontWeight: '700' },
-  note: { ...t.small, color: color.mute },
-  btnRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: 2 },
-  saveBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze },
-  saveText: { ...t.small, color: color.mute, fontWeight: '700' },
-  addBtn: { flex: 1, borderWidth: 1.5, borderColor: color.signal, borderRadius: radius.sm, paddingVertical: 6, alignItems: 'center' },
-  addText: { ...t.small, fontWeight: '800', color: color.signal, fontSize: 12 },
-  routeBtn: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: space.sm, paddingVertical: 6, borderRadius: radius.sm, borderWidth: 1, borderColor: color.deep },
-  routeText: { ...t.small, fontWeight: '700', color: color.deep, fontSize: 11 },
-  reportBtn: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze },
-  savedRow: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 1 },
-  savedNote: { ...t.small, color: color.mute, fontSize: 10 },
+  strip: { gap: 34, paddingHorizontal: space.lg },
+  card: { gap: 15 },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.85 },
+  said: { minHeight: 244, borderRadius: corner.card, padding: 18, justifyContent: 'space-between', gap: 26 },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 11 },
+  user: { fontSize: 16, lineHeight: 21, fontWeight: '800', letterSpacing: -0.35 },
+  time: { fontSize: 14, lineHeight: 18, fontWeight: '600', letterSpacing: -0.15 },
+  words: { alignItems: 'flex-start', gap: 14 },
+  note: { fontSize: 23, lineHeight: 28, fontWeight: '800', letterSpacing: -0.7 },
+  live: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 36, borderRadius: 18, paddingHorizontal: 13, paddingVertical: 7, backgroundColor: brand.paper },
+  liveDot: { width: dot.s8, height: dot.s8, borderRadius: dot.s8 / 2 },
+  liveText: { fontSize: 14, lineHeight: 18, fontWeight: '700', letterSpacing: -0.25 },
+  body: { paddingHorizontal: 4, gap: 10 },
+  place: { ...voice.section, fontSize: 25, lineHeight: 29, color: brand.ink },
+  metaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 6 },
+  tag: { maxWidth: '100%', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: brand.soft },
+  tagText: { fontSize: 14, lineHeight: 18, fontWeight: '700', letterSpacing: -0.2, color: brand.ink },
+  rating: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  ratingText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink, fontVariant: ['tabular-nums'] },
+  savedNote: { fontSize: 15, lineHeight: 20, letterSpacing: -0.2, color: brand.secondary, flexShrink: 1 },
+  btnRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 4 },
+  btn: { flexGrow: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 48, borderRadius: 24, paddingHorizontal: 14, paddingVertical: 12, backgroundColor: brand.soft },
+  btnSaved: { backgroundColor: brand.tint },
+  btnText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  addBtn: { backgroundColor: brand.ink },
+  addText: { color: brand.paper },
+  icons: { flexDirection: 'row', alignItems: 'center' },
+  iconBtn: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center' },
+  iconBtnDone: { opacity: 0.4 },
 });
 
 const sv = StyleSheet.create({

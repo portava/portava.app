@@ -18,9 +18,14 @@
  *
  * Every Telegraph module now reads this palette (census T123); the static `TG`
  * in `theme/telegraphTokens.ts` has no importer, and a ratchet forbids a new one
- * (`__tests__/telegraphPaletteRatchet.component.test.ts`). Light values = old TG.
+ * (`__tests__/telegraphPaletteRatchet.component.test.ts`).
+ *
+ * THE LAUNCH LOOK (2026-12): a conversation lies on paper. Yours is ink with white words, theirs lies on soft
+ * ground without an outline, and every button that does something is ink (`main`). Teal (`operational`) keeps
+ * its one small job: how somebody is available, and how far a message has got. Vermilion stays with safety.
  */
 import { useColorScheme } from 'react-native';
+import { brand } from '../../../theme/brand.ts';
 import { color } from '../../../theme/tokens.ts';
 
 export type TelegraphScheme = 'light' | 'dark';
@@ -58,48 +63,73 @@ export interface TelegraphPalette {
    */
   attention: string;
   attentionOn: string;
+  /** The attention colour as small words on this scheme's grounds, where the full vermilion is too weak to read. */
+  attentionText: string;
+  /** The ground of a safety strip: warm enough to be seen, light enough to read on. */
+  attentionSoft: string;
+  /** Buttons, chosen things and other ordinary controls: ink on paper, paper on ink. */
+  main: string;
+  mainOn: string;
+  /** Quiet ground for a field, a strip above the conversation or a shared thing. Never an outline. */
+  soft: string;
+  /** Something that did not work, or that cannot be undone. Not a safety state: that is `attention`. */
+  danger: string;
 }
 
 /** Teal-ink, already in the app palette, unused by Telegraph until now. */
 const TEAL_DEEP = color.deep; // '#0A3D4A'
 const TEAL_BRIGHT = '#2E8FA6'; // lighter cyan for dark surfaces
+const INK = color.ink;
+const VERMILION = color.signal;
 
 const LIGHT: TelegraphPalette = {
   scheme: 'light',
-  surface: '#F7F6F3',
+  surface: '#FFFFFF',
   surfaceRaised: '#FFFFFF',
-  sentBubble: '#1A3A2A',
+  sentBubble: INK,
   sentText: '#FFFFFF',
-  sentTextMute: 'rgba(255,255,255,0.66)',
-  recvBubble: '#FFFFFF',
-  recvBorder: 'rgba(0,0,0,0.07)',
-  recvText: color.ink,
+  sentTextMute: 'rgba(255,255,255,0.72)',
+  recvBubble: '#F0F1F4',
+  recvBorder: 'rgba(20,20,22,0.08)',
+  recvText: INK,
   mute: color.mute,
-  hairline: 'rgba(0,0,0,0.08)',
-  chipFill: 'rgba(0,0,0,0.05)', haze: color.haze, faint: color.faint, success: color.success,
+  hairline: 'rgba(20,20,22,0.09)',
+  chipFill: 'rgba(20,20,22,0.06)', haze: color.haze, faint: color.faint, success: color.success,
   operational: TEAL_DEEP,
   operationalOn: '#FFFFFF',
-  attention: color.signal,
-  attentionOn: '#FFFFFF',
+  attention: VERMILION,
+  attentionOn: INK,
+  attentionText: brand.strong,
+  attentionSoft: brand.tint,
+  main: INK,
+  mainOn: '#FFFFFF',
+  soft: '#F4F5F7',
+  danger: '#C42B1C',
 };
 
 const DARK: TelegraphPalette = {
   scheme: 'dark',
-  surface: '#0E1512',
-  surfaceRaised: '#16201C',
-  sentBubble: '#20543D',
-  sentText: '#F2FBF6',
-  sentTextMute: 'rgba(242,251,246,0.66)',
-  recvBubble: '#1D2723',
+  surface: '#101012',
+  surfaceRaised: '#19191C',
+  sentBubble: '#3C3C45',
+  sentText: '#FFFFFF',
+  sentTextMute: 'rgba(255,255,255,0.72)',
+  recvBubble: '#26262B',
   recvBorder: 'rgba(255,255,255,0.10)',
-  recvText: '#F2F4F2',
-  mute: '#A8B0AB',
+  recvText: '#F4F4F6',
+  mute: '#A8A8B0',
   hairline: 'rgba(255,255,255,0.12)',
-  chipFill: 'rgba(255,255,255,0.08)', haze: '#2A3530', faint: '#8A938E', success: '#5DBB8F',
+  chipFill: 'rgba(255,255,255,0.09)', haze: '#303036', faint: '#8A8A93', success: '#5DBB8F',
   operational: TEAL_BRIGHT,
   operationalOn: '#07100E',
-  attention: color.signal,
-  attentionOn: '#FFFFFF',
+  attention: VERMILION,
+  attentionOn: '#17110F',
+  attentionText: '#FF7954',
+  attentionSoft: '#38211B',
+  main: '#F4F4F6',
+  mainOn: '#101012',
+  soft: '#1F1F23',
+  danger: '#FF8A7A',
 };
 
 export const TELEGRAPH_PALETTES: Readonly<Record<TelegraphScheme, TelegraphPalette>> = {

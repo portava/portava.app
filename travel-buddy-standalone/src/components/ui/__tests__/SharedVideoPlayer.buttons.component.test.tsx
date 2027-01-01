@@ -21,3 +21,10 @@ it('a signed-in viewer can reach full screen beside the AI audio button', async 
   const audio = StyleSheet.flatten(screen.getByLabelText('Manage AI audio permission').props.style);
   expect(full.top + full.height).toBeLessThanOrEqual(audio.top);
 });
+
+it('full screen the button for the sound is not under the caption', async () => {
+  await render(<SharedVideoPlayer uri="https://media.test/one.mp4" fullscreenOnly />);
+  const at = StyleSheet.flatten(screen.getByLabelText('Unmute').props.style);
+  expect(at).toMatchObject({ top: 10, right: 10 });
+  expect(at.bottom).toBeUndefined();
+});

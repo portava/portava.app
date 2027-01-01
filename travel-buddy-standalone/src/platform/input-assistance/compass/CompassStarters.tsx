@@ -13,7 +13,9 @@ import { View, Text, StyleSheet } from 'react-native';
 import { Compass } from 'lucide-react-native';
 import { SuggestionChip } from '../components/SuggestionChip.tsx';
 import type { CompassStarter } from './compassPrompt.ts';
-import { color, space, type as t, icon as iconToken } from '../../../theme/tokens.ts';
+import { choice } from '../../../components/ui/formKit.tsx';
+import { space, icon as iconToken } from '../../../theme/tokens.ts';
+import { brand, voice } from '../../../theme/brand.ts';
 
 export interface CompassStartersProps {
   starters: CompassStarter[];
@@ -29,12 +31,12 @@ function CompassStartersBase({ starters, onSelect, heading = 'Try asking', testI
   return (
     <View style={styles.wrap} testID={testID ?? 'compass-starters'}>
       <View style={styles.headingRow}>
-        <Compass size={iconToken.s14} color={color.mute} />
+        <Compass size={iconToken.s22} strokeWidth={2.2} color={brand.orange} />
         <Text style={styles.heading} accessibilityRole="header">
           {heading}
         </Text>
       </View>
-      <View style={styles.chips}>
+      <View style={choice.row}>
         {starters.map((s) => (
           <SuggestionChip
             key={s.id}
@@ -51,21 +53,7 @@ function CompassStartersBase({ starters, onSelect, heading = 'Try asking', testI
 export const CompassStarters = React.memo(CompassStartersBase);
 
 const styles = StyleSheet.create({
-  wrap: {
-    gap: space.sm,
-  },
-  headingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-  },
-  heading: {
-    ...t.stamp,
-    color: color.mute,
-  },
-  chips: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: space.sm,
-  },
+  wrap: { gap: space.md },
+  headingRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  heading: { ...voice.card, flexShrink: 1, color: brand.ink },
 });

@@ -131,7 +131,7 @@ export const LOCATION_CHOICES: ReadonlyArray<{ mode: ComposerLocationMode; label
 ];
 
 function clock(at: Date): string {
-  return (at > new Date() && at.toDateString() !== new Date().toDateString() ? 'tomorrow at ' : 'at ') + at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return (at > new Date() && at.toDateString() !== new Date().toDateString() ? 'tomorrow at ' : 'at ') + at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
 /**
@@ -146,13 +146,13 @@ export function locationPrivacyHint(
   const applied = effectiveMode(chosen, opts.hasPlace);
   const d = DISCLOSURE[applied];
   const kept = 'Your city and country stay on the post.';
-  if (d.release === 'after_exit' && opts.watched === false) return `We can't tell when you leave this place, so your post waits ${UNWATCHED_WAIT_HOURS} hours. Others may then see the place for up to ${RELEASED_PLACE_WINDOW_HOURS} hours — after that, only your city and country.`;
+  if (d.release === 'after_exit' && opts.watched === false) return `We can't tell when you leave this place, so your post waits ${UNWATCHED_WAIT_HOURS} hours. Others may then see the place for up to ${RELEASED_PLACE_WINDOW_HOURS} hours. After that, only your city and country.`;
   if (chosen === 'none' && applied !== 'none') {
-    return `A post with a place is held until you've left it. Others may then see the place for up to ${RELEASED_PLACE_WINDOW_HOURS} hours — after that, only your city and country. Sharing a place instantly isn't available yet.`; // "may": place pages, their rails and recaps, and Compass show only the city from release (census-media §50.7)
+    return `A post with a place is held until you've left it. Others may then see the place for up to ${RELEASED_PLACE_WINDOW_HOURS} hours. After that, only your city and country. Sharing a place instantly isn't available yet.`; // "may": place pages, their rails and recaps, and Compass show only the city from release (census-media §50.7)
   }
   if (d.placeName) return 'Published now, with the place you tagged.';
   if (d.release === 'after_exit') {
-    return `Your post waits until you've left this spot. Others may then see the place for up to ${RELEASED_PLACE_WINDOW_HOURS} hours — after that, only your city and country.`;
+    return `Your post waits until you've left this spot. Others may then see the place for up to ${RELEASED_PLACE_WINDOW_HOURS} hours. After that, only your city and country.`;
   }
   if (d.release === 'at_time') {
     return opts.scheduledTime
@@ -160,10 +160,10 @@ export function locationPrivacyHint(
       : 'Pick a time for your post to appear.';
   }
   if (applied === 'neighborhood_only') {
-    return 'Nobody sees the place you tagged. At most its neighbourhood is shown, and your city and country stay on the post.';
+    return 'Nobody sees the place you tagged. At most its neighborhood is shown, and your city and country stay on the post.';
   }
   if (applied === 'trusted_circle_only') {
-    return `Nobody sees the place you tagged — your Trusted Circle included. ${kept}`;
+    return `Nobody sees the place you tagged, your Trusted Circle included. ${kept}`;
   }
   if (applied === 'hidden') {
     return 'Nobody else sees where this was: not the place, the city or the country. It earns no city stamp.';
@@ -197,7 +197,7 @@ export const NEIGHBORHOOD_ONLY_MODE_FLAG = 'media_neighborhood_only_mode_enabled
 /** The choice itself. Placed before "City only", in §34's own order. */
 export const NEIGHBORHOOD_ONLY_CHOICE: { mode: ComposerLocationMode; label: string } = {
   mode: 'neighborhood_only',
-  label: 'Neighbourhood',
+  label: 'Neighborhood',
 };
 
 /**

@@ -115,5 +115,5 @@ export const ACTION_LABEL: Record<TrendingAction, string> = {
   places: 'Popular now',
   'for-you': 'For you',
   emerging: 'Emerging',
-  areas: 'Neighbourhoods',
+  areas: 'Neighborhoods',
 };

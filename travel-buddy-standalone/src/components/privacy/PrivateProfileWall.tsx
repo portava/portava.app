@@ -10,7 +10,8 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Lock } from 'lucide-react-native';
 import { PrivateRequestButton } from '../ui/PrivateRequestButton.tsx';
-import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
+import { brand, voice } from '../../theme/brand.ts';
+import { space, radius, avatar } from '../../theme/tokens.ts';
 
 /** Minimal safe fields from the private sentinel DTO. */
 export interface PrivateProfilePreview {
@@ -61,7 +62,7 @@ export function PrivateProfileWall({
 
       {/* Private-account badge */}
       <View style={s.privateBadge}>
-        <Lock size={11} color={color.mute} />
+        <Lock size={16} color={brand.ink} strokeWidth={2.3} />
         <Text style={s.privateBadgeText}>Private account</Text>
       </View>
 
@@ -86,65 +87,21 @@ export function PrivateProfileWall({
 
 const s = StyleSheet.create({
   container: {
-    alignItems: 'center',
-    paddingTop: space.lg,
-    paddingBottom: space.xxxl,
-    paddingHorizontal: space.xl,
-    gap: space.md,
+    alignItems: 'center', paddingTop: space.xl, paddingBottom: space.xxxl, paddingHorizontal: space.xl, gap: space.md,
+    width: '100%', maxWidth: 480, alignSelf: 'center',
   },
   avatarPlaceholder: {
-    width: avatar.s72,
-    height: avatar.s72,
-    borderRadius: avatar.s72 / 2,
-    backgroundColor: color.haze,
-    alignItems: 'center' as const,
-    justifyContent: 'center' as const,
+    width: avatar.s72, height: avatar.s72, borderRadius: avatar.s72 / 2, backgroundColor: brand.ink,
+    alignItems: 'center', justifyContent: 'center',
   },
-  avatarInitial: {
-    fontSize: 28,
-    fontWeight: '600' as const,
-    color: color.mute,
-  },
-  displayName: {
-    ...t.bodyStrong,
-    color: color.ink,
-    fontSize: 17,
-    fontWeight: '600' as const,
-    textAlign: 'center' as const,
-  },
-  handle: {
-    ...t.small,
-    color: color.mute,
-    fontSize: 13,
-    textAlign: 'center' as const,
-  },
+  avatarInitial: { fontSize: 30, lineHeight: 36, fontWeight: '800', color: brand.paper },
+  displayName: { ...voice.section, color: brand.ink, textAlign: 'center' },
+  handle: { fontSize: 16, lineHeight: 21, color: brand.secondary, textAlign: 'center' },
   privateBadge: {
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    gap: 5,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.pill,
-    paddingHorizontal: space.md,
-    paddingVertical: 5,
-    borderWidth: 1,
-    borderColor: color.haze,
+    flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: brand.soft, borderRadius: radius.pill,
+    paddingHorizontal: space.lg, paddingVertical: space.sm,
   },
-  privateBadgeText: {
-    ...t.small,
-    color: color.mute,
-    fontWeight: '600' as const,
-    fontSize: 12,
-  },
-  wallMessage: {
-    ...t.body,
-    color: color.mute,
-    textAlign: 'center' as const,
-    fontSize: 13,
-    lineHeight: 19,
-    maxWidth: 280,
-  },
-  cta: {
-    marginTop: space.sm,
-    minWidth: 200,
-  },
+  privateBadgeText: { flexShrink: 1, fontSize: 14, lineHeight: 19, fontWeight: '700', color: brand.ink },
+  wallMessage: { fontSize: 16, lineHeight: 22, letterSpacing: -0.2, color: brand.secondary, textAlign: 'center', maxWidth: 320 },
+  cta: { marginTop: space.sm, minWidth: 200 },
 });

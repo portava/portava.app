@@ -5,10 +5,13 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Eye, EyeOff, Play } from 'lucide-react-native';
 import { Image } from 'expo-image';
 import { ResizeMode, Video } from 'expo-av';
 import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts';
 import { isLoadablePlaybackUri } from '../../services/playbackUri.ts';
+import { brand } from '../../theme/brand.ts';
+import { radius } from '../../theme/tokens.ts';
 import type { OwnedApiContext } from '../../services/ownedApiRequest.ts';
 import type { OpenedPage, ReportPhoto } from '../../services/reportsAdmin.ts';
 
@@ -76,7 +79,8 @@ export function PrivatePhotos({ id, count, of, noun = of, load: read }: PrivateP
           : !one.video ? <Image testID={`${of}-photo-${i}`} source={one.url} style={s.picture} contentFit="contain" cachePolicy="none"
               accessible accessibilityRole="image" accessibilityLabel={`Photo ${which}`} onError={() => breaks(i)} />
           : playing === i ? <OpenedVideo testID={`${of}-video-${i}`} url={one.url} name={`Video ${which}`} onError={() => breaks(i)} />
-          : <Pressable style={s.button} onPress={() => setPlaying(i)} accessibilityRole="button" accessibilityLabel={`Play video ${which}`} testID={`${of}-play-${i}`}>
+          : <Pressable style={press} onPress={() => setPlaying(i)} accessibilityRole="button" accessibilityLabel={`Play video ${which}`} testID={`${of}-play-${i}`}>
+              <Play size={17} color={brand.ink} strokeWidth={2.4} />
               <Text style={s.buttonText}>{`Play video ${which}`}</Text>
             </Pressable>;
         return (
@@ -90,7 +94,7 @@ export function PrivatePhotos({ id, count, of, noun = of, load: read }: PrivateP
       {media && opened?.more ? <Text style={s.note}>{`There are more. Only ${media.length} are shown here.`}</Text> : null}
       {failed || lost ? <Text style={s.note} accessibilityRole="alert">{`The ${kinds} could not be loaded. Try again.`}</Text> : null}
       <Pressable
-        style={s.button}
+        style={press}
         disabled={busy}
         onPress={() => { if (media) show(null); else void load(); }}
         accessibilityRole="button"
@@ -98,7 +102,10 @@ export function PrivatePhotos({ id, count, of, noun = of, load: read }: PrivateP
         accessibilityLabel={label}
         testID={`${of}-photos-${id}`}
       >
-        {busy ? <ActivityIndicator size="small" color="#1D4ED8" /> : <Text style={s.buttonText}>{label}</Text>}
+        {busy ? <ActivityIndicator size="small" color={brand.ink} /> : <>
+          {media ? <EyeOff size={17} color={brand.ink} strokeWidth={2.4} /> : <Eye size={17} color={brand.ink} strokeWidth={2.4} />}
+          <Text style={s.buttonText}>{label}</Text>
+        </>}
       </Pressable>
     </View>
   );
@@ -112,12 +119,14 @@ function OpenedVideo({ url, name, testID, onError }: { url: string; name: string
     accessibilityLabel={name} onError={onError} />;
 }
 
+const press = ({ pressed }: { pressed: boolean }) => [s.button, pressed && s.pressed];
 const s = StyleSheet.create({
-  box: { gap: 8, marginTop: 6 },
-  item: { gap: 4 },
-  picture: { width: '100%', height: 280, borderRadius: 8, backgroundColor: '#F3F4F6' },
-  words: { fontSize: 13, color: '#111827' },
-  note: { fontSize: 13, color: '#92400E' },
-  button: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, borderColor: '#BFDBFE' },
-  buttonText: { fontSize: 14, color: '#1D4ED8', fontWeight: '600' },
+  box: { gap: 10, marginTop: 4 },
+  item: { gap: 6 },
+  picture: { width: '100%', height: 280, borderRadius: 18, backgroundColor: '#E2E3E8' },
+  words: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.ink },
+  note: { fontSize: 14, lineHeight: 20, fontWeight: '600', letterSpacing: -0.1, color: brand.ink },
+  button: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', minHeight: 44, minWidth: 64, justifyContent: 'center', paddingHorizontal: 17, paddingVertical: 8, borderRadius: radius.pill, backgroundColor: '#E2E3E8' },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
+  buttonText: { flexShrink: 1, fontSize: 15, lineHeight: 20, letterSpacing: -0.25, color: brand.ink, fontWeight: '700' },
 });

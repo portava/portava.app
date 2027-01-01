@@ -1,9 +1,11 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Text, StyleSheet } from 'react-native';
+import { Text } from 'react-native';
+import { Ban, Flag, RefreshCw } from 'lucide-react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { useSession } from '../../src/context/SessionContext';
-import { SettingsScreen, SettingsRow, SettingsSection } from '../../src/components/settings/SettingsUI';
+import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
+import { AdminActions, AdminButton, AdminLine, AdminLoading, AdminNotice, AdminPage, AdminPanel, AdminScroll, adminLook, excerpt, inWords } from '../../src/components/admin/AdminKit';
 import { ReasonPromptModal } from '../../src/components/ReasonPromptModal';
 import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest';
 import { onDiscoveryScopeChange } from '../../src/services/discoveryViewerScope'; import { staffErrorCopy } from '../../src/lib/errorCopy';
@@ -61,23 +63,28 @@ export default function ReportedContentScreen() {
     } finally { if (current.isCurrent()) { busyRef.current = false; setBusy(false); } }
   }
   const listing = params.subjectType === 'buddy_listing';
-  return <SettingsScreen title={listing ? 'Suspend reported listing' : 'Remove reported content'}>
-    <SettingsSection title="Review before acting">
-      <Text style={styles.body}>{listing
+  return <AdminPage title={listing ? 'Suspend reported listing' : 'Remove reported content'} onBack={() => returnToPreviousScreen('/admin/console')}>
+    <AdminScroll>
+      <AdminNotice tone="warn" title="Review before acting">{listing
         ? 'Suspends this Buddy listing and records the reason. Existing bookings are not cancelled.'
         : params.subjectType === 'event' ? 'Archives this event and hides it from normal discovery. Attendance history is retained.'
-        : TAKES_DOWN[params.subjectType] ?? 'Removes this item from normal retrieval and records the reason. Its retained evidence is not erased.'}</Text>
-      <Text style={styles.body}>The report stays open. This action does not apply an account sanction or Trust penalty.</Text>
-      {context ? <Text selectable style={styles.body}>{context.preview || 'This item has no text preview. Inspect the reported item before acting.'}</Text> : null}
-      {busy || adminLoading ? <ActivityIndicator /> : null}
-      {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-      {done ? <Text style={styles.body}>Action recorded. Return to the queue to review the report’s outcome.</Text> : null}
-      {done ? <SettingsRow title="Return to reports" onPress={() => router.replace('/admin/moderation-reports')} /> : null}
-      {context && !busy && !done ? <SettingsRow title={listing ? 'Suspend listing…' : 'Remove content…'} onPress={() => setPrompt(true)} /> : null}
-      {intent && !busy ? <SettingsRow title="Retry same removal" onPress={() => { if (request.current) void submit(request.current, intent); }} /> : null}
-      {!intent && error && !busy ? <SettingsRow title="Reload context" onPress={() => setAttempt(value => value + 1)} /> : null}
-    </SettingsSection>
-    <ReasonPromptModal visible={prompt} title={listing ? 'Suspend this listing' : 'Remove this item'} destructive
+        : TAKES_DOWN[params.subjectType] ?? 'Removes this item from normal retrieval and records the reason. Its retained evidence is not erased.'}</AdminNotice>
+      <Text style={adminLook.body}>The report stays open. This action does not apply an account sanction or Trust penalty.</Text>
+      {context ? <AdminPanel>
+        <Text style={adminLook.label}>{listing ? 'The listing' : 'The reported item'}</Text>
+        <Text selectable style={adminLook.body}>{context.preview || 'This item has no text preview. Inspect the reported item before acting.'}</Text>
+      </AdminPanel> : null}
+      {busy || adminLoading ? <AdminLoading label="Loading" rows={1} /> : null}
+      {error ? <AdminLine tone="bad" alert>{error}</AdminLine> : null}
+      {done ? <AdminNotice tone="good">Action recorded. Return to the queue to review the report’s outcome.</AdminNotice> : null}
+      <AdminActions>
+        {done ? <AdminButton large tone="primary" icon={Flag} label="Return to reports" onPress={() => router.replace('/admin/moderation-reports')} /> : null}
+        {context && !busy && !done ? <AdminButton large tone="destroy" icon={Ban} label={listing ? 'Suspend listing…' : 'Remove content…'} onPress={() => setPrompt(true)} /> : null}
+        {intent && !busy ? <AdminButton large tone="primary" icon={RefreshCw} label="Retry same removal" onPress={() => { if (request.current) void submit(request.current, intent); }} /> : null}
+        {!intent && error && !busy ? <AdminButton large tone="primary" icon={RefreshCw} label="Reload context" onPress={() => setAttempt(value => value + 1)} /> : null}
+      </AdminActions>
+    </AdminScroll>
+    <ReasonPromptModal visible={prompt} title={listing ? 'Suspend this listing' : 'Remove this item'} about={`${inWords(params.subjectType ?? 'item')}${context?.preview ? `: ${excerpt(context.preview, 90)}` : ''}`} destructive
       message={params.subjectType === 'post' ? 'The author of the post is shown this reason. Do not name who reported it.' : 'Enter the reason for the linked moderation record.'} confirmLabel={listing ? 'Suspend listing' : 'Remove content'}
       onCancel={() => setPrompt(false)} onSubmit={reason => {
         setPrompt(false);
@@ -86,9 +93,8 @@ export default function ReportedContentScreen() {
         try { void submit(current, confirmContentRemoval(current, context, reason)); }
         catch (cause) { setError(staffErrorCopy(cause, 'Confirmation unavailable.')); }
       }} />
-  </SettingsScreen>;
+  </AdminPage>;
 }
-const styles = StyleSheet.create({ body: { padding: 16, color: '#111827', fontSize: 15 }, error: { padding: 16, color: '#B91C1C' } });
 
 /** What a moderator should know of these before it is done. */
 const TAKES_DOWN: Readonly<Record<string, string>> = {

@@ -1,8 +1,8 @@
 /** Trail payments that somebody has to settle: asking to cancel one that has no outcome, closing the case of one that was taken, taking over a credit that goes back by itself, and recording money that was sent back by hand.
  *  Any payment can be found by its number, its payer or its case. */
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, RefreshControl, Text, TextInput, View } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { RefreshControl, Text, View } from 'react-native';
+import { ChevronLeft, Search } from 'lucide-react-native';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
 import { askedAbout, canClose, canTakeOver, cancelTrailPayment, closeTrailPayment, correctReturnedByHand, findTrailPayments, goesBack, isCaseReference, isPromised, listReturnedByHand, listTrailPayments, ownMoney, reasonsOf, promisedElse, recordReturnedByHand, recordSameMoney, sameAs, standsAs, takeOverTrailCredit, wentUnnamed, type CreditByItself, type OpenTrailPayment, type ReturnedByHand, type TakenOver, type TrailRefund } from '../../src/services/adminTrailPayments.ts';
@@ -10,7 +10,10 @@ import { useSession } from '../../src/context/SessionContext';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { displayAmount, minorAmount } from '../../src/features/eventMenu/api.ts';
 import { newClientEventId } from '../../src/services/clientEventId.ts';
-import { AdminButton, AdminEmpty, AdminError, AdminHeader, AdminLoading, adminStyles as a } from '../../src/components/admin/AdminConsoleParts'; import { staffErrorCopy } from '../../src/lib/errorCopy.ts';
+import { ConsolePage } from '../../src/components/admin/AdminConsoleParts';
+import {
+  AdminActions, AdminButton, AdminChecking, AdminConfirmBar, AdminEmpty, AdminError, AdminFacts, AdminField, AdminLine, AdminLoading, AdminNotice, AdminPanel, AdminRecord, AdminScroll, AdminSection, StatusWord, adminLook as a,
+} from '../../src/components/admin/AdminKit'; import { staffErrorCopy } from '../../src/lib/errorCopy.ts'; import { dayTime } from '../../src/lib/dateTime/dayTime.ts';
 
 type Load = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; rows: OpenTrailPayment[]; next: string | null; payers?: boolean };
 type Again = { warns: string; label: string; press: () => void };
@@ -33,7 +36,7 @@ const toSend = (row: OpenTrailPayment, minor: number, reference: string) => {
   return `${asks ? `Wait a few minutes and look at the card processor. Send ${amount} only if no refund went through there` : `Send ${amount} now`}, and record it here afterwards. Until then it stays on the list.`;
 };
 /** What has to be asked before money is sent for a credit that was taken over: its case had it already, or the carrier does not state it now. */
-const askBefore = ({ since, stated }: TakenOver, reference: string) => (since ? `Case ${reference} has had it since ${new Date(since).toLocaleString()}. If that was not you, ask first whether the money was sent already. ` : '')
+const askBefore = ({ since, stated }: TakenOver, reference: string) => (since ? `Case ${reference} has had it since ${dayTime(since)}. If that was not you, ask first whether the money was sent already. ` : '')
   + (stated === false ? 'The carrier states another credit now, and that may be the same money. Ask the carrier how much this payer gets in all before you send anything. '
     : stated === null ? 'The carrier could not be read just now, so this amount is from an earlier day. Ask the carrier whether it still stands before you send anything. ' : '');
 const stillOwed = (minor: number, currency: string) => minor ? `${money(minor, currency)} still has to go back to the payer.` : 'Nothing more has to go back for a refund.';
@@ -47,15 +50,14 @@ export default function AdminTrailPaymentsScreen() {
   'use no memo'; const pending = useRequireAdmin();
   const { isAuthed, role, userId } = useSession();
   const scope = usePrivateSurfaceKey();
-  if (pending) return <ActivityIndicator accessible accessibilityLabel="Checking admin access" />;
+  if (pending) return <AdminChecking />;
   if (!isAuthed || role !== 'admin') return null;
   const operator = captureMessagingOwnerRequest();
-  if (!operator || operator.ownerId !== userId) return <AdminHeader title="Reopen the Trail payments" />;
+  if (!operator || operator.ownerId !== userId) return <ConsolePage title="Reopen the Trail payments">{null}</ConsolePage>;
   return <TrailPaymentQueue key={scope} operator={operator} />;
 }
 
 function TrailPaymentQueue({ operator }: { operator: MessagingOwnerRequest }) {
-  const insets = useSafeAreaInsets();
   const owner = useRef(operator).current;
   const round = useRef(0), sending = useRef(false);
   const [data, setData] = useState<Load>({ state: 'loading' });
@@ -159,62 +161,60 @@ function TrailPaymentQueue({ operator }: { operator: MessagingOwnerRequest }) {
   }
 
   return (
-    <View style={[a.screen, { paddingTop: insets.top }]}>
-      <AdminHeader title="Trail payments" subtitle="Payments that somebody has to settle" />
-      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={a.body} refreshControl={<RefreshControl refreshing={false} onRefresh={() => { if (!sending.current) void load(); }} />}>
-        <View style={a.card}>
-          <Text style={a.meta}>Asking to cancel ends a payment that has no outcome yet. It counts as cancelled only when the card processor confirms it.</Text>
-          <Text style={a.meta}>Closing a case moves no money, refunds nobody and allows no new charge. A paid one leaves this list then, unless money still has to go back. It comes back when something else has to be settled.</Text>
-          <Text style={a.meta}>Before you send money back yourself, close the case and say how much you will send, or take the refund over where that is offered below. If somebody else did that already, ask them first: the same money must not go back twice.</Text>
-          <Text style={a.meta}>Record the money after you sent it. From then on it is not refunded again, and nobody waits for it any more. Closing a case does not record it.</Text>
-          <Text style={a.meta}>If money goes back in another way, or the carrier credits more after that, you are asked below whether it is the same money. Until you answer, nobody sends it and the payer cannot take it.</Text>
-        </View>
-        <View style={a.card}>
-          <TextInput style={a.input} accessibilityLabel="Payment number, payer's id or case reference" placeholder="Payment number, payer's id or case reference" autoCapitalize="none" autoCorrect={false} value={typed} editable={!busy}
-            onChangeText={setTyped} testID="trail-payments-word" />
-          <AdminButton label="Find a payment" disabled={busy || typed.trim().length < 4} onPress={() => look(typed.trim())} testID="trail-payments-find" />
-          {word !== null && <>
-            <Text style={a.meta}>Shown is what was found for “{word}”, also when nobody has to settle it.</Text>
-            <AdminButton label="Back to the list" disabled={busy} onPress={() => { setTyped(''); look(null); }} testID="trail-payments-back" />
-          </>}
-        </View>
-        {said && <Text style={said.failed ? a.formError : a.notice} accessibilityRole={said.failed ? 'alert' : undefined} accessibilityLiveRegion="polite" testID="trail-payment-said">{said.text}</Text>}
-        {said?.again && <View style={a.card}>
-          <Text style={a.formError}>{said.again.warns}</Text>
-          <AdminButton label={said.again.label} tone="danger" disabled={busy} onPress={said.again.press} testID="trail-payment-again" />
-        </View>}
-        {data.state === 'loading' && <AdminLoading testID="trail-payments-loading" />}
+    <ConsolePage title="Trail payments" subtitle="Payments that somebody has to settle">
+      <AdminScroll refreshControl={<RefreshControl refreshing={false} onRefresh={() => { if (!sending.current) void load(); }} />}>
         {data.state === 'error' && <AdminError message={data.message} onRetry={() => void load()} testID="trail-payments-error" />}
+        <AdminNotice>
+          <Text style={a.body}>Asking to cancel ends a payment that has no outcome yet. It counts as cancelled only when the card processor confirms it.</Text>
+          <Text style={a.body}>Closing a case moves no money, refunds nobody and allows no new charge. A paid one leaves this list then, unless money still has to go back. It comes back when something else has to be settled.</Text>
+          <Text style={a.body}>Before you send money back yourself, close the case and say how much you will send, or take the refund over where that is offered below. If somebody else did that already, ask them first: the same money must not go back twice.</Text>
+          <Text style={a.body}>Record the money after you sent it. From then on it is not refunded again, and nobody waits for it any more. Closing a case does not record it.</Text>
+          <Text style={a.body}>If money goes back in another way, or the carrier credits more after that, you are asked below whether it is the same money. Until you answer, nobody sends it and the payer cannot take it.</Text>
+        </AdminNotice>
+        <AdminPanel>
+          <AdminField label="Payment number, payer's id or case reference" placeholder="CASE-123" autoCapitalize="none" autoCorrect={false} value={typed} editable={!busy}
+            onChangeText={setTyped} testID="trail-payments-word" />
+          {word !== null && <Text style={a.meta}>Shown is what was found for “{word}”, also when nobody has to settle it.</Text>}
+          <AdminActions>
+            <AdminButton label="Find a payment" tone="primary" icon={Search} disabled={busy || typed.trim().length < 4} onPress={() => look(typed.trim())} testID="trail-payments-find" />
+            {word !== null && <AdminButton label="Back to the list" icon={ChevronLeft} disabled={busy} onPress={() => { setTyped(''); look(null); }} testID="trail-payments-back" />}
+          </AdminActions>
+        </AdminPanel>
+        {said && <AdminNotice tone={said.failed ? 'bad' : 'good'}><Text style={said.failed ? a.error : a.bodyStrong} accessibilityRole={said.failed ? 'alert' : undefined} accessibilityLiveRegion="polite" testID="trail-payment-said">{said.text}</Text></AdminNotice>}
+        {said?.again && <AdminConfirmBar actions={<AdminButton label={said.again.label} tone="paper" disabled={busy} onPress={said.again.press} testID="trail-payment-again" />}>{said.again.warns}</AdminConfirmBar>}
+        {data.state === 'loading' && <AdminLoading testID="trail-payments-loading" />}
         {data.state === 'ready' && data.rows.length === 0 && <AdminEmpty message={word === null ? 'No Trail payment waits for anybody.'
           : data.payers ? 'No payment was found. The number, the payer\'s id or the case has to be complete and written exactly as it was.'
           : 'No payment was found by its number or a case. Both have to be complete and written exactly as they were. This server cannot look for a payer\'s id yet, so a person can have payments all the same.'} testID="trail-payments-empty" />}
         {data.state === 'ready' && data.rows.map(row => <PaymentCard key={row.instruction} row={row} busy={busy} does={does}
           reference={cases[row.instruction] ?? ''} onReference={value => setCases(old => ({ ...old, [row.instruction]: value }))}
           amount={amounts[row.instruction] ?? ''} onAmount={value => setAmounts(old => ({ ...old, [row.instruction]: value }))} />)}
-        {data.state === 'ready' && data.next && <AdminButton label="Show more" disabled={busy} onPress={() => void load(data.next, data.rows)} testID="trail-payments-more" />}
-        {data.state === 'ready' && !returns && <AdminButton label="Show money sent back by hand" disabled={busy} onPress={() => void showReturns()} testID="trail-returns-show" />}
-        {data.state === 'ready' && returns?.rows.length === 0 && <AdminEmpty message="No money is on record as sent back by hand." testID="trail-returns-empty" />}
-        {data.state === 'ready' && returns?.rows.map(row => {
-          const reference = cases[row.entry] ?? '';
-          return (
-            <View key={row.entry} style={a.card} testID={`trail-return-${row.entry}`}>
-              <Text style={a.cardTitle}>{row.provider} · {row.answer === 'sent' ? `${money(row.amount, row.currency)} sent back by hand` : row.answer === 'nothing' ? 'None of what went back was for a refund or credit' : row.same_as === null ? `${money(row.covers, row.currency)} that went back without a name was for a refund or credit` : 'A refund is the same money as another one'}</Text>
-              <Text style={a.meta}>Case {row.case}, recorded {new Date(row.recorded_at).toLocaleString()}</Text>
-              <Text style={a.mono} selectable>Payment {row.instruction}</Text>
-              <Text style={a.mono} selectable>Payer {row.payer}</Text>
-              {row.credit !== null && <Text style={a.mono} selectable>For {row.credit}</Text>}
-              {row.same_as !== null && <Text style={a.mono} selectable>Same as {row.same_as}</Text>}
-              {row.corrected_at ? <Text style={a.formError}>Corrected {new Date(row.corrected_at).toLocaleString()}, case {row.corrected_case}. It counts no longer.</Text> : <>
-                <TextInput style={a.input} accessibilityLabel="Case reference for the correction" placeholder="Case reference for the correction" autoCapitalize="none" autoCorrect={false} value={reference} editable={!busy}
-                  onChangeText={value => setCases(old => ({ ...old, [row.entry]: value }))} testID={`trail-return-case-${row.entry}`} />
-                <AdminButton label="This entry is wrong" disabled={busy || !isCaseReference(reference.trim())} testID={`trail-return-correct-${row.entry}`} onPress={() => void correct(row)} />
-              </>}
-            </View>
-          );
-        })}
-        {data.state === 'ready' && returns?.next && <AdminButton label="Show more entries" disabled={busy} onPress={() => void showReturns(returns.next)} testID="trail-returns-more" />}
-      </FormScrollView>
-    </View>
+        {data.state === 'ready' && (data.next || !returns) && <AdminActions>
+          {data.next && <AdminButton label="Show more" disabled={busy} onPress={() => void load(data.next, data.rows)} testID="trail-payments-more" />}
+          {!returns && <AdminButton label="Show money sent back by hand" disabled={busy} onPress={() => void showReturns()} testID="trail-returns-show" />}
+        </AdminActions>}
+        {data.state === 'ready' && returns && <AdminSection title="Sent back by hand">
+          {returns.rows.length === 0 && <AdminEmpty message="No money is on record as sent back by hand." testID="trail-returns-empty" />}
+          {returns.rows.map(row => {
+            const reference = cases[row.entry] ?? '';
+            return (
+              <AdminRecord key={row.entry} testID={`trail-return-${row.entry}`} meta={`Case ${row.case}, recorded ${dayTime(row.recorded_at)}`}
+                title={`${row.provider} · ${row.answer === 'sent' ? `${money(row.amount, row.currency)} sent back by hand` : row.answer === 'nothing' ? 'None of what went back was for a refund or credit' : row.same_as === null ? `${money(row.covers, row.currency)} that went back without a name was for a refund or credit` : 'A refund is the same money as another one'}`}
+                side={<AdminFacts selectable facts={[['Payment', row.instruction], ['Payer', row.payer]]} />}
+                decision={row.corrected_at ? <AdminLine>Corrected {dayTime(row.corrected_at)}, case {row.corrected_case}. It counts no longer.</AdminLine> : <>
+                  <AdminField label="Case reference for the correction" placeholder="CASE-123" autoCapitalize="none" autoCorrect={false} value={reference} editable={!busy}
+                    onChangeText={value => setCases(old => ({ ...old, [row.entry]: value }))} testID={`trail-return-case-${row.entry}`} />
+                  <AdminActions><AdminButton label="This entry is wrong" tone="danger" disabled={busy || !isCaseReference(reference.trim())} testID={`trail-return-correct-${row.entry}`} onPress={() => void correct(row)} /></AdminActions>
+                </>}>
+                {row.credit !== null && <Text style={a.code} selectable>For {row.credit}</Text>}
+                {row.same_as !== null && <Text style={a.code} selectable>Same as {row.same_as}</Text>}
+              </AdminRecord>
+            );
+          })}
+          {returns.next && <AdminActions><AdminButton label="Show more entries" disabled={busy} onPress={() => void showReturns(returns.next)} testID="trail-returns-more" /></AdminActions>}
+        </AdminSection>}
+      </AdminScroll>
+    </ConsolePage>
   );
 }
 
@@ -229,52 +229,29 @@ function PaymentCard({ row, busy, does, reference, onReference, amount, onAmount
   // Whether there is anything here that money sent by hand can be for. Then it has to be said.
   const named = own.length + unasked.length > 0;
   return (
-    <View style={a.card} testID={`trail-payment-${at}`}>
-      <Text style={a.cardTitle}>{row.provider} · {money(row.amount, row.currency)}</Text>
-      {why.map(text => <Text key={text} style={a.formError}>{text}</Text>)}
-      {why.length === 0 && <Text style={a.meta}>Nobody has to settle this payment now.</Text>}
-      {row.return_owed > 0 && <Text style={a.meta}>{stillOwed(row.return_owed, row.currency)}</Text>}
-      {row.by_hand > 0 && <Text style={a.formError}>{money(row.by_hand, row.currency)} of it has to be sent back by hand.</Text>}
-      {row.case_by_hand > 0 && <Text style={a.formError}>Case {row.case_closed_ref} said that it sends {money(row.case_by_hand, row.currency)}, and that is not on record yet. If that was not you, ask before you send anything.</Text>}
-      {row.promise_void > 0 && <Text style={a.formError}>Case {row.case_closed_ref} said that it sends {money(row.promise_void, row.currency)} that is not needed any more, or not certain. Do not send that. Ask whether it was sent already, and record it if it was. Otherwise close the case once more under {row.case_closed_ref}.</Text>}
-      {row.payer_can_take > 0 && !row.dispute_open && <Text style={a.meta}>The payer can take {money(row.payer_can_take, row.currency)} as a refund. Do not send that by hand.</Text>}
-      {row.unclaimed > 0 && <Text style={a.meta}>{!unasked.length ? `The payer can take a refund of ${money(row.unclaimed, row.currency)} and has not asked for it yet. Do not send that by hand. Their account cannot be deleted before it went back.`
-        : `What the payer has not asked for yet stands below.${row.unclaimed < total ? ` No more than ${money(row.unclaimed, row.currency)} of it can still go back.` : ''} Their account cannot be deleted before it went back.`}</Text>}
-      {row.with_processor > 0 && <Text style={a.meta}>The card processor accepted {money(row.with_processor, row.currency)} and has not said how it ended. Do not send that by hand.</Text>}
-      {row.returned_outside > 0 && <Text style={a.meta}>{money(row.returned_outside, row.currency)} is on record as sent back by hand.</Text>}
-      {row.bank_returned > 0 && <Text style={a.meta}>The payer's bank took {money(row.bank_returned, row.currency)} back.</Text>}
-      {row.refunded_directly > 0 && <Text style={a.meta}>The card processor refunded {money(row.refunded_directly, row.currency)} that nobody asked for here.</Text>}
-      <Text style={a.mono} selectable>Payment {row.instruction}</Text>
-      <Text style={a.mono} selectable>Trip {row.trip}</Text>
-      <Text style={a.mono} selectable>Payer {row.payer}</Text>
-      <Text style={a.meta}>{row.last_verified ? `The processor last said “${row.last_verified.state.replace(/_/g, ' ')}”, ${new Date(row.last_verified.at).toLocaleString()}` : 'The processor has not confirmed this payment yet'}
-        {row.release_tries ? ` · Release tried ${row.release_tries} times` : ''}</Text>
-      {row.taken && row.dispute_open && <Text style={a.meta}>Do not send any money before the bank has decided. The case can be closed after that.</Text>}
-      {row.taken && row.refund_unanswered && <Text style={a.meta}>Close the case before you send this money back yourself. Until then the refund is sent again automatically. After closing, wait a few minutes and look at the card processor. Send money only if the refund did not go through there.</Text>}
-      {row.taken && row.refund_ended && <Text style={a.meta}>A refund that had no answer is not sent any more. It may have gone through all the same. Wait a few minutes after it ended and look at the card processor. Send money only if the refund did not go through there.</Text>}
-      {row.taken && (row.refund_accepted || row.refund_after_close || row.with_processor > 0) && <Text style={a.meta}>Do not send this money yourself: the refund is at the card processor, and closing the case does not stop it. Ask the processor how it ended, and to send its result again. Only that takes it off the list.</Text>}
-      {row.taken && row.refund_waiting && <Text style={a.meta}>A refund was asked for or sent again a short time ago and may be on its way. Do not send the money yourself. The case can be closed later, at the latest in an hour.</Text>}
-      {!!row.case_closed_ref && <Text style={a.meta}>Closed before, case {row.case_closed_ref}</Text>}
-      {!!row.operator_case && <Text style={a.meta}>A cancellation was asked for before, case {row.operator_case}</Text>}
-      <TextInput style={a.input} accessibilityLabel="Case reference" placeholder="Case reference, for example CASE-123" autoCapitalize="none" autoCorrect={false} value={reference} editable={!busy}
+    <AdminRecord testID={`trail-payment-${at}`} title={`${row.provider} · ${money(row.amount, row.currency)}`}
+      status={why.length ? <StatusWord tone="wait" label="To settle" /> : <StatusWord tone="off" label="Nothing to settle" />}
+      side={<AdminFacts selectable facts={[['Payment', row.instruction], ['Trip', row.trip], ['Payer', row.payer]]} />}
+      decision={<>
+      <AdminField label="Case reference" placeholder="For example CASE-123" autoCapitalize="none" autoCorrect={false} value={reference} editable={!busy}
         onChangeText={onReference} testID={`trail-payment-case-${at}`} />
       {!row.taken && why.length > 0 && <AdminButton label="Ask to cancel" disabled={off} testID={`trail-payment-act-${at}`} onPress={() => does.cancel(row)} />}
       {row.taken && row.refunds.map((one, n) => (
-        <View key={one.credit} testID={`trail-refund-${n + 1}-${at}`}>
-          <Text style={a.label}>Refund {n + 1}: {money(one.amount, row.currency)} {standsAs(row, one)}</Text>
-          <Text style={a.mono} selectable>{one.credit}</Text>
+        <View key={one.credit} testID={`trail-refund-${n + 1}-${at}`} style={refund}>
+          <Text style={a.bodyStrong}>Refund {n + 1}: {money(one.amount, row.currency)} {standsAs(row, one)}</Text>
+          <Text style={a.code} selectable>{one.credit}</Text>
           {one.same_as !== null && <Text style={a.meta}>It is the same money as {nameOf(row.refunds.find(other => other.credit === one.same_as)!)}.</Text>}
           {one.sent > 0 && <Text style={a.meta}>{money(one.sent, row.currency)} was sent by hand for it.</Text>}
           {one.owes > 0 && one.owes !== one.amount && <Text style={a.meta}>{money(one.owes, row.currency)} of it still has to go back.</Text>}
           {one.guess && <Text style={a.meta}>The card processor did not say which refund it took back, so it may have been another one. Ask the processor before anybody sends anything for it.</Text>}
           {goesBack(row, one.credit)?.how === 'asked' && <Text style={a.meta}>Nobody pressed for this refund. The app asked for it by itself.</Text>}
           {one.state === 'offered' && goesBack(row, one.credit)?.how === 'waits' && <Waits one={goesBack(row, one.credit)!} n={n + 1} row={row} off={off} does={does} />}
-          {askedAbout(row, one).map(text => <Text key={text} style={a.formError}>{text}.</Text>)}
+          {askedAbout(row, one).map(text => <AdminLine key={text}>{text}.</AdminLine>)}
           {one.asks === 'new' && goesBack(row, one.credit)?.how === 'stuck' && <TakeOver one={goesBack(row, one.credit)!} n={n + 1} row={row} off={off} does={does} />}
-          {isPromised(row, one) && <Text style={a.formError}>Case {row.case_closed_ref} said that it sends money. If this is that money, only say so. If it is money of its own, both go back.</Text>}
-          {isPromised(row, one) && promisedElse(row) > 0 && <Text style={a.formError}>It also said that it sends {money(promisedElse(row), row.currency)} for another refund, and that has to be settled first. If it was sent, record it for that refund. If it was not, close the case once more with the amount that it really sends.</Text>}
+          {isPromised(row, one) && <AdminLine>Case {row.case_closed_ref} said that it sends money. If this is that money, only say so. If it is money of its own, both go back.</AdminLine>}
+          {isPromised(row, one) && promisedElse(row) > 0 && <AdminLine>It also said that it sends {money(promisedElse(row), row.currency)} for another refund, and that has to be settled first. If it was sent, record it for that refund. If it was not, close the case once more with the amount that it really sends.</AdminLine>}
           {isPromised(row, one) && promisedElse(row) === 0 && <AdminButton label={`Refund ${n + 1} is what case ${row.case_closed_ref} said that it sends`} disabled={off} testID={`trail-refund-promised-${n + 1}-${at}`} onPress={() => does.close(row, row.case_by_hand + row.promise_other, `refund ${n + 1}`)} />}
-          {row.maybe_replaced.includes(one.credit) && <Text style={a.formError}>A later refund may be the same money as refund {n + 1}. Find out at the carrier before you send anything, and say here what it is.</Text>}
+          {row.maybe_replaced.includes(one.credit) && <AdminLine>A later refund may be the same money as refund {n + 1}. Find out at the carrier before you send anything, and say here what it is.</AdminLine>}
           {(one.asks !== null || row.maybe_replaced.includes(one.credit)) && <AdminButton label={`Refund ${n + 1} is money of its own, and none of what went back was for it`} disabled={off} testID={`trail-refund-new-${n + 1}-${at}`} onPress={() => does.record(row, 0, one.credit)} />}
           {one.asks !== null && wentUnnamed(row) && <AdminButton label={`Refund ${n + 1} is the money that went back in another way`} disabled={off} testID={`trail-refund-sent-${n + 1}-${at}`} onPress={() => does.same(row, one.credit, null)} />}
           {sameAs(row, one).map(other => <AdminButton key={other.credit} label={`Refund ${n + 1} is the same money as ${nameOf(other)}${other.amount === one.amount ? '' : `, and ${money(other.amount, row.currency)} is the right amount`}`} disabled={off}
@@ -284,14 +261,14 @@ function PaymentCard({ row, busy, does, reference, onReference, amount, onAmount
       {row.taken && unasked.map((one, i) => {
         const n = row.refunds.length + i + 1;
         return (
-          <View key={one.credit} testID={`trail-refund-${n}-${at}`}>
-            <Text style={a.label}>Refund {n}: {money(one.amount, row.currency)} {standsAs(row, { state: 'offered' })}</Text>
-            <Text style={a.mono} selectable>{one.credit}</Text>
+          <View key={one.credit} testID={`trail-refund-${n}-${at}`} style={refund}>
+            <Text style={a.bodyStrong}>Refund {n}: {money(one.amount, row.currency)} {standsAs(row, { state: 'offered' })}</Text>
+            <Text style={a.code} selectable>{one.credit}</Text>
             <Waits one={one} n={n} row={row} off={off} does={does} />
           </View>
         );
       })}
-      {row.taken && <TextInput style={a.input} accessibilityLabel={`Amount by hand, in ${row.currency}`} placeholder={`Amount by hand, in ${row.currency}`} keyboardType="decimal-pad" value={amount} editable={!busy}
+      {row.taken && <AdminField label={`Amount by hand, in ${row.currency}`} keyboardType="decimal-pad" value={amount} editable={!busy}
         onChangeText={onAmount} testID={`trail-payment-amount-${at}`} />}
       {canClose(row) && <>
         <AdminButton label="Close case. I will send this amount back by hand" disabled={off || minor === null} testID={`trail-payment-promise-${at}`} onPress={() => { if (minor !== null) does.close(row, minor); }} />
@@ -304,14 +281,39 @@ function PaymentCard({ row, busy, does, reference, onReference, amount, onAmount
         <AdminButton label={`Case ${row.case_closed_ref} sends no more money`} disabled={off} testID={`trail-payment-act-${at}`} onPress={() => does.close(row, 0)} />
       </>}
       {row.taken && <>
-        {minor !== null && row.return_owed > 0 && minor > row.return_owed && <Text style={a.formError}>This is more than what still has to go back.</Text>}
+        {minor !== null && row.return_owed > 0 && minor > row.return_owed && <AdminLine>This is more than what still has to go back.</AdminLine>}
         {own.map(one => <AdminButton key={one.credit} label={`I have sent this amount, for ${nameOf(one)}`} disabled={off || minor === null} testID={`trail-payment-record-${row.refunds.indexOf(one) + 1}-${at}`}
           onPress={() => { if (minor !== null) does.record(row, minor, one.credit); }} />)}
         <AdminButton label={named ? 'I have sent this amount, for something else' : 'I have sent this amount'} disabled={off || minor === null} testID={`trail-payment-record-${at}`} onPress={() => { if (minor !== null) does.record(row, minor, named ? null : undefined); }} />
       </>}
-    </View>
+      </>}>
+      {why.map(text => <AdminLine key={text}>{text}</AdminLine>)}
+      {why.length === 0 && <Text style={a.meta}>Nobody has to settle this payment now.</Text>}
+      {row.return_owed > 0 && <Text style={a.meta}>{stillOwed(row.return_owed, row.currency)}</Text>}
+      {row.by_hand > 0 && <AdminLine>{money(row.by_hand, row.currency)} of it has to be sent back by hand.</AdminLine>}
+      {row.case_by_hand > 0 && <AdminLine>Case {row.case_closed_ref} said that it sends {money(row.case_by_hand, row.currency)}, and that is not on record yet. If that was not you, ask before you send anything.</AdminLine>}
+      {row.promise_void > 0 && <AdminLine>Case {row.case_closed_ref} said that it sends {money(row.promise_void, row.currency)} that is not needed any more, or not certain. Do not send that. Ask whether it was sent already, and record it if it was. Otherwise close the case once more under {row.case_closed_ref}.</AdminLine>}
+      {row.payer_can_take > 0 && !row.dispute_open && <Text style={a.meta}>The payer can take {money(row.payer_can_take, row.currency)} as a refund. Do not send that by hand.</Text>}
+      {row.unclaimed > 0 && <Text style={a.meta}>{!unasked.length ? `The payer can take a refund of ${money(row.unclaimed, row.currency)} and has not asked for it yet. Do not send that by hand. Their account cannot be deleted before it went back.`
+        : `What the payer has not asked for yet stands below.${row.unclaimed < total ? ` No more than ${money(row.unclaimed, row.currency)} of it can still go back.` : ''} Their account cannot be deleted before it went back.`}</Text>}
+      {row.with_processor > 0 && <Text style={a.meta}>The card processor accepted {money(row.with_processor, row.currency)} and has not said how it ended. Do not send that by hand.</Text>}
+      {row.returned_outside > 0 && <Text style={a.meta}>{money(row.returned_outside, row.currency)} is on record as sent back by hand.</Text>}
+      {row.bank_returned > 0 && <Text style={a.meta}>The payer's bank took {money(row.bank_returned, row.currency)} back.</Text>}
+      {row.refunded_directly > 0 && <Text style={a.meta}>The card processor refunded {money(row.refunded_directly, row.currency)} that nobody asked for here.</Text>}
+      <Text style={a.meta}>{row.last_verified ? `The processor last said “${row.last_verified.state.replace(/_/g, ' ')}”, ${dayTime(row.last_verified.at)}` : 'The processor has not confirmed this payment yet'}
+        {row.release_tries ? ` · Release tried ${row.release_tries} times` : ''}</Text>
+      {row.taken && row.dispute_open && <Text style={a.meta}>Do not send any money before the bank has decided. The case can be closed after that.</Text>}
+      {row.taken && row.refund_unanswered && <Text style={a.meta}>Close the case before you send this money back yourself. Until then the refund is sent again automatically. After closing, wait a few minutes and look at the card processor. Send money only if the refund did not go through there.</Text>}
+      {row.taken && row.refund_ended && <Text style={a.meta}>A refund that had no answer is not sent any more. It may have gone through all the same. Wait a few minutes after it ended and look at the card processor. Send money only if the refund did not go through there.</Text>}
+      {row.taken && (row.refund_accepted || row.refund_after_close || row.with_processor > 0) && <Text style={a.meta}>Do not send this money yourself: the refund is at the card processor, and closing the case does not stop it. Ask the processor how it ended, and to send its result again. Only that takes it off the list.</Text>}
+      {row.taken && row.refund_waiting && <Text style={a.meta}>A refund was asked for or sent again a short time ago and may be on its way. Do not send the money yourself. The case can be closed later, at the latest in an hour.</Text>}
+      {!!row.case_closed_ref && <Text style={a.meta}>Closed before, case {row.case_closed_ref}</Text>}
+      {!!row.operator_case && <Text style={a.meta}>A cancellation was asked for before, case {row.operator_case}</Text>}
+    </AdminRecord>
   );
 }
+/** A refund of a payment, set apart by a line. */
+const refund = { gap: 8, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#D5D6DC' } as const;
 
 /** What becomes of a credit that the payer does not take. */
 function Waits({ one, n, row, off, does }: { one: CreditByItself; n: number; row: OpenTrailPayment; off: boolean; does: Actions }) {
@@ -322,7 +324,7 @@ function Waits({ one, n, row, off, does }: { one: CreditByItself; n: number; row
         : !canTakeOver(row) ? 'It does not go back by itself yet, because another refund of this payment has no outcome yet. Do not send it by hand before that.'
         : from === null && !row.case_open && row.refunds.some(other => other.state === 'done') ? 'Another credit of this payment went back already, and the carrier may have corrected that one. So this one does not go back by itself. The payer can take it, and if they do not, you are asked about it after a week.'
         : from === null ? 'It does not go back by itself yet, because something else about this payment has to be settled first.'
-        : from > new Date() ? `If the payer does not take it, it goes back by itself after ${from.toLocaleString()}.` : `It was to go back by itself after ${from.toLocaleString()}, and has not yet. The app tries it again.`}</Text>
+        : from > new Date() ? `If the payer does not take it, it goes back by itself after ${dayTime(from)}.` : `It was to go back by itself after ${dayTime(from)}, and has not yet. The app tries it again.`}</Text>
       {canTakeOver(row) && <TakeOver one={one} n={n} row={row} off={off} does={does} />}
     </>
   );

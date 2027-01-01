@@ -1,7 +1,7 @@
 /**
  * Public passport screen — stamp_showcase_enabled flag gate
  *
- * Confirms the PublicStampShowcaseSection in app/passport/[username].tsx is
+ * Confirms the PassportStampShowcase in app/passport/[username].tsx is
  * hidden when the `stamp_showcase_enabled` flag is off — even when the showcase
  * items have already loaded into state — and visible when the flag is on and
  * items are present.
@@ -144,12 +144,12 @@ jest.mock('../../../src/components/profile/UuidHandleRedirect', () => ({
   isUuidParam: (_s: unknown) => false,
 }));
 
-// PublicStampShowcaseSection — testID-preserving stub so the gate is observable
+// PassportStampShowcase — testID-preserving stub so the gate is observable
 // without loading expo-image / native stamp-rarity modules.
-jest.mock('../../../src/components/stamps/PublicStampShowcaseSection', () => {
+jest.mock('../../../src/components/passport/PassportStampShowcase.tsx', () => {
   const { View, Text } = require('react-native');
   return {
-    PublicStampShowcaseSection: ({ items }: { items: any[] }) => (
+    PassportStampShowcase: ({ items }: { items: any[] }) => (
       <View testID="public-showcase-section">
         <Text testID="showcase-item-count">{items.length}</Text>
       </View>
@@ -256,8 +256,8 @@ describe('public passport showcase — stamp_showcase_enabled flag gate (real sc
 
   it('does not offer the owner-only destinations panel to a visitor', async () => {
     await render(<PassportDeepLinkScreen />);
-    expect(screen.getByText('POSTCARDS')).toBeTruthy();
-    expect(screen.queryByText('DESTINATIONS')).toBeNull();
+    expect(screen.getByText('Postcards')).toBeTruthy();
+    expect(screen.queryByText(/^destinations$/i)).toBeNull();
   });
 
   it('hides the showcase when the flag is off — even when items have loaded', async () => {

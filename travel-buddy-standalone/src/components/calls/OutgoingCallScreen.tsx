@@ -7,9 +7,9 @@
 import React from 'react';
 import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import { AboveSheets } from '../AboveSheets.tsx';
-import { CallAvatar } from './CallAvatar.tsx';
+import { CallAvatar } from './CallAvatar.tsx'; import { FrontStatusBar } from '../ui/FrontStatusBar.tsx';
 import type { CallPhase } from '../../context/CallContext.tsx';
-import { CallControls } from './CallControls.tsx';
+import { CallControls } from './CallControls.tsx'; import { CALL, call } from './callLook.ts';
 
 function fmtElapsed(sec: number): string {
   const m = Math.floor(sec / 60), s = sec % 60;
@@ -47,19 +47,19 @@ export function OutgoingCallScreen({
 
   return (
     <AboveSheets visible={visible} animationType="slide" onRequestClose={onMinimize}>
-      <View style={s.root}>
+      <View style={call.root}><FrontStatusBar style="light" />
         {/* Video surface placeholder — the LiveKit bridge renders remote/local
             tracks into this layer during Phase 2 integration. */}
         <View style={s.mediaLayer} />
 
-        <View style={s.top}>
-          <CallAvatar uri={peerAvatarUrl} name={peerName} size={118} initialsSize={34} />
-          <Text style={s.name} numberOfLines={1}>{peerName}</Text>
-          <View style={s.statusRow}>
+        <View style={[call.top, s.top]}>
+          <CallAvatar uri={peerAvatarUrl} name={peerName} size={148} initialsSize={50} />
+          <Text style={[call.name, s.name]} numberOfLines={2}>{peerName}</Text>
+          <View style={call.statusRow}>
             {(phase === 'connecting' || phase === 'reconnecting') ? (
-              <ActivityIndicator size="small" color="#D1D5DB" />
+              <ActivityIndicator size="small" color={CALL.words} />
             ) : null}
-            <Text style={s.status}>{statusLine}</Text>
+            <Text style={call.status}>{statusLine}</Text>
           </View>
         </View>
 
@@ -81,13 +81,7 @@ export function OutgoingCallScreen({
 }
 
 const s = StyleSheet.create({
-  root: {
-    flex: 1, backgroundColor: '#101828',
-    justifyContent: 'space-between', paddingTop: 110, paddingBottom: 46,
-  },
   mediaLayer: { ...StyleSheet.absoluteFillObject },
-  top: { alignItems: 'center', gap: 10 },
-  name: { fontSize: 24, fontWeight: '800', color: '#fff', maxWidth: 280, marginTop: 6 },
-  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 24 },
-  status: { fontSize: 15, color: '#D1D5DB', fontVariant: ['tabular-nums'] },
+  top: { flex: 1, justifyContent: 'center' },
+  name: { maxWidth: 340, marginTop: 18 },
 });

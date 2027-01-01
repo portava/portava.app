@@ -45,13 +45,13 @@ export type SaveFromPostResult =
 /** The sentence a person sees for each outcome. The server's own words are kept where it sent them. */
 export const SAVE_FROM_POST_COPY: Readonly<Record<SaveFromPostRefusal, string>> = {
   disabled: 'Saving a post to a Memory is turned off right now.',
-  not_found: 'This post can’t be saved to a Memory — it may have been removed.',
+  not_found: 'This post can’t be saved to a Memory. It may have been removed.',
   forbidden: 'That Memory isn’t yours, so nothing was added to it.',
   no_media: 'This post has no photo or video to save.',
   already_saved: 'That photo is already in this Memory.',
-  unavailable: 'Saving to a Memory isn’t available right now. Nothing was saved — try again.',
-  network: 'You’re offline. Nothing was saved — try again when you’re connected.',
-  failed: 'Something went wrong. Nothing was saved — try again.',
+  unavailable: 'Saving to a Memory isn’t available right now. Nothing was saved. Try again.',
+  network: 'You’re offline. Nothing was saved. Try again when you’re connected.',
+  failed: 'Something went wrong. Nothing was saved. Try again.',
 };
 
 /** Retryable outcomes get a Try again; the rest are final. */
@@ -150,7 +150,7 @@ export function describeSavePostReport(report: SavePostReport, memoryTitle: stri
   if (report.refusal) {
     if (done === 0) return SAVE_FROM_POST_COPY[report.refusal];
     return isRetryable(report.refusal)
-      ? `${done} of ${report.total} saved to ${where}. The rest weren’t — try again.`
+      ? `${done} of ${report.total} saved to ${where}. The rest weren’t. Try again.`
       : `${done} of ${report.total} saved to ${where}. ${SAVE_FROM_POST_COPY[report.refusal]}`;
   }
   if (report.saved === 0 && report.alreadyThere > 0) return `Already in ${where}.`;

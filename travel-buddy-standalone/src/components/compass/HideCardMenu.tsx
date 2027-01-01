@@ -4,9 +4,12 @@
  * toast at the root, because the card is gone by then.
  */
 import React, { useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
+import { Platform, Pressable, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Modal } from '../ui/Modal.tsx';
+import { SheetEnd, SheetHandle, SheetHeader, SheetRow, sheetLook } from '../ui/SheetParts.tsx';
 import { BellOff, EyeOff, MoreHorizontal } from 'lucide-react-native';
-import { color, icon, radius, space, type as t } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { icon } from '../../theme/tokens.ts';
 import { useMenuFocusReturn } from '../../hooks/useMenuFocusReturn.ts';
 import { holdAnnouncements, holdForWindowReturn } from '../interaction/menuAnnouncements.ts';
 import { useHideRows, type HideRow } from './useHideRows.ts';
@@ -21,7 +24,7 @@ export function HideCardMenu(props: Props) {
   return rows.length > 0 ? <Menu {...props} /> : null;
 }
 
-function Menu({ card, label = 'Hide category or mute topic', style, face, tint = color.mute }: Props) {
+function Menu({ card, label = 'Hide category or mute topic', style, face, tint = brand.secondary }: Props) {
   const [open, setOpen] = useState(false);
   const { rows, choosing } = useHideRows(card, open);
   const focus = useMenuFocusReturn(open, focusReturn);
@@ -34,22 +37,20 @@ function Menu({ card, label = 'Hide category or mute topic', style, face, tint =
   return (
     <>
       <Pressable ref={focus.opener} style={[s.trigger, style]} onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel={label}>
-        <View style={face}><MoreHorizontal size={icon.s16} color={tint} /></View>
+        <View style={face}><MoreHorizontal size={icon.s20} color={tint} strokeWidth={2.2} /></View>
       </Pressable>
       <Modal visible={open} transparent animationType={Platform.OS === 'android' ? 'fade' : 'slide'} onRequestClose={close}
         onDismiss={() => { holdAnnouncements(); focus.onDismiss(); }}>
-        <Pressable accessible={false} style={s.backdrop} onPress={close} onAccessibilityEscape={close}>
-          <View style={s.sheet}>
-            <Text style={s.title}>{choosing ? 'Mute a topic' : 'Hide or mute'}</Text>
-            <ScrollView>
+        <Pressable accessible={false} style={sheetLook.scrimAround} onPress={close} onAccessibilityEscape={close}>
+          <View style={[sheetLook.page, s.sheet]}>
+            <SheetHandle />
+            <SheetHeader title={choosing ? 'Mute a topic' : 'Hide or mute'} onClose={close} closeLabel="Cancel" />
+            <ScrollView style={s.rows} showsVerticalScrollIndicator={false}>
               {rows.map((row) => (
-                <Pressable key={row.key} accessibilityRole="button" style={s.row} onPress={() => choose(row)}>
-                  {row.key === 'hide-category' ? <EyeOff size={18} color={color.deep} /> : <BellOff size={18} color={color.deep} />}
-                  <Text style={s.label}>{row.label}</Text>
-                </Pressable>
+                <SheetRow key={row.key} icon={row.key === 'hide-category' ? EyeOff : BellOff} label={row.label} onPress={() => choose(row)} />
               ))}
             </ScrollView>
-            <Pressable accessibilityRole="button" style={s.cancel} onPress={close}><Text style={s.cancelText}>Cancel</Text></Pressable>
+            <SheetEnd />
           </View>
         </Pressable>
       </Modal>
@@ -60,17 +61,6 @@ function Menu({ card, label = 'Hide category or mute topic', style, face, tint =
 const s = StyleSheet.create({
   // Its real size, not hitSlop: Android gives a hitSlop no room outside the parent.
   trigger: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
-  sheet: {
-    backgroundColor: color.paper, borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '70%',
-    paddingTop: space.lg, paddingBottom: 32, paddingHorizontal: space.lg,
-  },
-  title: { ...t.bodyStrong, color: color.ink, marginBottom: space.md, textAlign: 'center' },
-  row: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 14, borderRadius: radius.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.haze,
-  },
-  label: { ...t.body, color: color.ink, flex: 1 },
-  cancel: { marginTop: space.md, alignItems: 'center', paddingVertical: 12 },
-  cancelText: { ...t.bodyStrong, color: color.mute },
+  sheet: { maxHeight: '75%' },
+  rows: { flexGrow: 0, flexShrink: 1 },
 });

@@ -14,7 +14,8 @@
  */
 
 import React from 'react';
-import { fireEvent, render, screen, waitFor, act } from '@testing-library/react-native';
+import { Text } from 'react-native';
+import { fireEvent, render, screen, waitFor, act, within } from '@testing-library/react-native';
 
 // ── Services ──────────────────────────────────────────────────────────────────
 
@@ -203,10 +204,12 @@ describe('ForYouTab — pull-to-refresh', () => {
     expect(request(2).signal.aborted).toBe(true);
   });
 
-  it('tells Discover when the list has left its top', async () => {
+  it('draws the rows it is handed inside its list, and tells Discover how far that has gone', async () => {
     const tell = jest.fn();
-    await render(<ForYouTab destination="Lisbon" onAddToPlan={jest.fn()} onAwayFromTop={tell} />);
+    const rows = <Text>rows above the list</Text>;
+    await render(<ForYouTab destination="Lisbon" onAddToPlan={jest.fn()} onListScroll={tell} strips={rows} />);
+    expect(within(await getScroll()).getByText('rows above the list')).toBeTruthy();
     await fireEvent.scroll(await getScroll(), { nativeEvent: { contentOffset: { x: 0, y: 200 }, contentSize: { width: 300, height: 5000 }, layoutMeasurement: { width: 300, height: 600 } } });
-    expect(tell).toHaveBeenLastCalledWith(true);
+    expect(tell).toHaveBeenLastCalledWith(200);
   });
 });

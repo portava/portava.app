@@ -73,10 +73,11 @@ jest.mock('../../../src/context/LocationContext', () => ({
   }),
 }));
 
+const mockRead: { loading: boolean; layers: string[] } = { loading: false, layers: [] };
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/map/MapFilterSheet', () => ({
   MapFilterSheet:    () => null,
-  loadEnabledLayers: jest.fn().mockResolvedValue([]),
+  loadEnabledLayers: jest.fn(async () => mockRead.layers),
 }));
 
 // NOTE: intentional stub — not under test here.
@@ -113,7 +114,7 @@ jest.mock('../../../src/components/discovery/DiscoveryMapView', () => {
 jest.mock('../../../src/hooks/useMapEntities', () => ({
   useMapEntities: () => ({
     entities: [], objects: [], liveEnrichment: null,
-    loading: false, error: null, refresh: () => {}, source: 'legacy',
+    loading: mockRead.loading, error: null, refresh: () => {}, source: 'legacy',
   }),
 }));
 
@@ -141,6 +142,15 @@ async function open() {
   await render(<FullScreenMapScreen />);
   await waitFor(() => expect(screen.getByTestId('map-view')).toBeTruthy());
 }
+
+it('before the first answer the card says that it is looking, and not that nothing is there', async () => {
+  mockRead.loading = true; mockRead.layers = ['places'];
+  try {
+    await open();
+    expect(screen.getByText('Loading places…')).toBeTruthy();
+    expect(screen.queryByText('No results nearby')).toBeNull();
+  } finally { mockRead.loading = false; mockRead.layers = []; }
+});
 
 it('the card begins above the bar, as tall as the bar really is', async () => {
   await open();

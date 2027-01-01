@@ -25,7 +25,8 @@
  */
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { color, space, type as t } from '../../../theme/tokens.ts';
+import { rowLook } from './rowLook.ts';
+import { space } from '../../../theme/tokens.ts';
 
 export const ZERO_STATE_DEFAULT_TITLE = 'Suggestions';
 export const ZERO_STATE_DEFAULT_HINT = 'Start typing to search.';
@@ -51,13 +52,13 @@ export function ZeroStatePanel({
 }: ZeroStatePanelProps) {
   return (
     <View style={styles.panel} testID={testID ?? 'ia-zero-state-panel'}>
-      <Text style={styles.title} accessibilityRole="header" numberOfLines={1}>
-        {title.toUpperCase()}
+      <Text style={rowLook.section} accessibilityRole="header" numberOfLines={1}>
+        {title}
       </Text>
       {count > 0 ? (
         body ?? null
       ) : (
-        <Text style={styles.hint} testID="ia-zero-state-hint">
+        <Text style={[rowLook.note, styles.hint]} testID="ia-zero-state-hint">
           {hint}
         </Text>
       )}
@@ -66,19 +67,7 @@ export function ZeroStatePanel({
 }
 
 const styles = StyleSheet.create({
-  panel: {
-    paddingTop: space.sm,
-  },
-  title: {
-    ...t.stamp,
-    color: color.mute,
-    paddingHorizontal: space.md,
-    paddingBottom: space.xs,
-  },
-  hint: {
-    ...t.small,
-    color: color.mute,
-    paddingHorizontal: space.md,
-    paddingVertical: space.md,
-  },
+  // The list takes what is left of the card, so that its last row can be reached.
+  panel: { flexShrink: 1 },
+  hint: { paddingHorizontal: space.md, paddingBottom: space.lg },
 });

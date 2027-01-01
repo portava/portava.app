@@ -9,10 +9,11 @@
  * timeline that could not be read is not a clean one, and says so.
  */
 import React, { useEffect, useState } from 'react';
-import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import { AlertTriangle, CloudOff } from 'lucide-react-native';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { brand, voice } from '../../../theme/brand.ts';
+import { CardWaiting, tripCard } from '../shared/tripLook.tsx';
 import { fetchTripTimeline, conflictedDays, conflictKindLabel, type TimelineRead } from './tripTimeline.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 interface Props {
@@ -40,16 +41,16 @@ export function TripTimelineConflictsCard({ tripId, load = fetchTripTimeline }: 
 
   const read = answer?.tripId === tripId ? answer.read : undefined;
   if (read === undefined) {
-    return <View style={s.wrap} testID="trip-conflicts-loading"><ActivityIndicator size="small" color={color.signal} style={{ margin: space.lg }} /></View>;
+    return <CardWaiting testID="trip-conflicts-loading" />;
   }
   if (read.state === 'off') return null;
   if (read.state === 'unavailable') {
     return (
       <View style={s.wrap} testID="trip-conflicts-unavailable">
         <View style={s.row}>
-          <CloudOff size={16} color={color.mute} />
+          <CloudOff size={22} strokeWidth={2.2} color={brand.ink} />
           <View style={{ flex: 1 }}>
-            <Text style={s.title}>Conflict check unavailable</Text>
+            <Text style={tripCard.title}>Conflict check unavailable</Text>
             <Text style={s.detail}>A timeline that could not be read is not a clean one. {errorCopy(read.detail, '')}</Text>
           </View>
         </View>
@@ -63,16 +64,16 @@ export function TripTimelineConflictsCard({ tripId, load = fetchTripTimeline }: 
   return (
     <View style={[s.wrap, s.wrapAlarm]} testID="trip-conflicts-card">
       <View style={s.row}>
-        <AlertTriangle size={16} color={color.signal} />
+        <AlertTriangle size={22} strokeWidth={2.2} color={brand.strong} />
         <View style={{ flex: 1 }}>
-          <Text style={[s.title, { color: color.signalStrong }]}>
+          <Text style={s.title}>
             {days.length === 1 ? '1 day has a conflict' : `${days.length} days have conflicts`}
           </Text>
           {days.map((d) => (
             <View key={d.iso} style={s.day} testID={`trip-conflict-day-${d.iso}`}>
-              <Text style={s.dayLabel}>{d.dateLabel}{d.dateSub ? ` · ${d.dateSub}` : ''}</Text>
-              <Text style={s.detail}>{d.kinds.map(conflictKindLabel).join('; ')}</Text>
-              <Text style={s.detail}>{d.plans.map((p) => p.title).join(' / ')}</Text>
+              <Text style={s.dayLabel}>{d.dateLabel}{d.dateSub ? `, ${d.dateSub}` : ''}</Text>
+              {d.kinds.map((kind) => <Text key={kind} style={s.detail}>{conflictKindLabel(kind)}</Text>)}
+              <Text style={s.plans}>{d.plans.map((p) => p.title).join(', ')}</Text>
             </View>
           ))}
           <Text style={s.reading}>Open one of them in the plan below to change its time.</Text>
@@ -83,12 +84,13 @@ export function TripTimelineConflictsCard({ tripId, load = fetchTripTimeline }: 
 }
 
 const s = StyleSheet.create({
-  wrap: { marginHorizontal: space.lg, marginTop: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, ...shadow.card, overflow: 'hidden' },
-  wrapAlarm: { borderColor: color.signal },
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md },
-  title: { ...t.small, fontWeight: '600', color: color.ink },
-  detail: { ...t.stamp, color: color.mute, marginTop: 2 },
-  day: { marginTop: space.sm },
-  dayLabel: { ...t.small, fontWeight: '600', color: color.ink },
-  reading: { ...t.stamp, color: color.mute, marginTop: space.sm },
+  wrap: tripCard.wrap,
+  wrapAlarm: tripCard.wrapAlarm,
+  row: tripCard.row,
+  title: { ...voice.card, color: brand.ink },
+  detail: { ...tripCard.body, marginTop: 1 },
+  plans: { ...tripCard.body, fontWeight: '600', marginTop: 3 },
+  day: { marginTop: 12 },
+  dayLabel: tripCard.title,
+  reading: { ...tripCard.body, marginTop: 12 },
 });

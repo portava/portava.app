@@ -13,7 +13,7 @@ import { HAVE_DB, exec } from "./localDb.ts";
 import { onOwnCopy } from "./tripInviteCopy.ts";
 
 /** Tables the server names behind a switch or a refusal, whose migration waits for a number or a decision. */
-const WAITING = ["hidden_gem_admin_levels", "media_visual_embeddings", "media_visual_index_consents", "voice_upload_notes"];
+const WAITING = ["hidden_gem_admin_levels", "media_visual_embeddings", "media_visual_index_consents", "passport_stamp_styles", "voice_upload_notes"];
 
 describe("the hosted structure checks on a replayed database", { skip: !HAVE_DB }, () => {
   it("agree with what the migrations build", () => onOwnCopy("hosted_checks", async (url) => {

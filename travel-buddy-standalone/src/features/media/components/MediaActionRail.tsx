@@ -21,7 +21,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
-import { View, Text, Pressable, StyleSheet, ScrollView, ActivityIndicator, Platform } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
+import { View, Text, Pressable, StyleSheet, ScrollView, ActivityIndicator, Platform, useWindowDimensions } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   X,
@@ -38,10 +38,12 @@ import {
   Target,
   Send,
   Flag,
-  ChevronRight,
+  Check,
   type LucideIcon,
 } from 'lucide-react-native';
-import { color, space, radius, type as t, icon as iconToken } from '../../../theme/tokens.ts';
+import { color, type as t, icon as iconToken } from '../../../theme/tokens.ts';
+import { corner, voice } from '../../../theme/brand.ts';
+import { COLUMN, EDGE } from './worldKit.tsx';
 import { closeThenNavigate } from '../../../lib/deferredNavigate.ts'; import { KeyboardSafeScrollView } from '../../../components/ui/KeyboardSafeView.tsx';
 import { usePlanPicker } from '../../../components/PlanPickerController.tsx';
 import { reportMedia } from '../../../services/mediaInteractions.ts';
@@ -52,6 +54,7 @@ import { useMediaActions } from '../hooks/useMediaActions.ts';
 import { useMediaAnalytics } from '../../../hooks/useMediaAnalytics.ts';
 import { emitMediaNorthStar, emitMediaSignal, emitsNorthStarOnTap } from '../telemetry/mediaTelemetry.ts';
 import { TripChoicePanel, InvitePanel, ContributePanel, EventLinkPanel, TelegraphObjectShareSheet, SECTION21_ACTION_ICONS, openRailDirections, saveRailRoute } from './MediaActionPanels.tsx';
+import { webState } from '../../../lib/spokenOnWeb.ts';
 
 // ── Icon + tone per action ────────────────────────────────────────────────────
 
@@ -104,7 +107,7 @@ function ActiveMediaActionRail({ mediaId, visible, onClose, onSavedChange }: Med
     lifetime.controller.abort();
     onClose();
   }, [lifetime, onClose]);
-  const insets = useSafeAreaInsets();
+  const insets = useSafeAreaInsets(), { height } = useWindowDimensions();
   const planPicker = usePlanPicker();
   const { status, actions, entityRefs, wanted, wantPending, wantError, toggleWant, reload } = useMediaActions(
     mediaId,
@@ -347,21 +350,18 @@ function ActiveMediaActionRail({ mediaId, visible, onClose, onSavedChange }: Med
       /> : <>
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}><Pressable style={s.backdrop} onPress={close} accessible={false} />
 
-      <View style={[s.sheet, { position: 'relative', flexShrink: 1, paddingBottom: insets.bottom + space.lg }]}>
+      <View style={[s.sheet, { position: 'relative', flexShrink: 1, paddingBottom: insets.bottom + 12 }]}>
         <View style={s.handle} />
 
         <View style={s.header}>
-          <View style={s.headerLeft}>
-            <Compass size={iconToken.s20} color={color.deep} strokeWidth={1.8} />
-            <Text style={s.title}>Actions</Text>
-          </View>
-          <Pressable accessibilityRole="button" onPress={close} style={s.closeBtn} hitSlop={8} accessibilityLabel="Close">
-            <X size={iconToken.s20} color={color.mute} strokeWidth={1.8} />
+          <Text style={s.title} accessibilityRole="header">What next?</Text>
+          <Pressable accessibilityRole="button" onPress={close} style={({ pressed }) => [s.closeBtn, pressed && s.rowPressed]} hitSlop={6} accessibilityLabel="Close">
+            <X size={iconToken.s22} color={color.ink} strokeWidth={2.3} />
           </Pressable>
         </View>
 
         <ScrollView keyboardShouldPersistTaps="handled"
-          style={s.scrollArea}
+          style={{ maxHeight: Math.round(height * 0.62) }}
           contentContainerStyle={s.scrollContent}
           showsVerticalScrollIndicator={false}
           bounces={false}
@@ -400,9 +400,9 @@ function ActiveMediaActionRail({ mediaId, visible, onClose, onSavedChange }: Med
               <ActivityIndicator size="small" color={color.mute} />
             </View>
           ) : renderable.length === 0 ? (
-            <View>
+            <View style={s.none}>
               <Text style={s.empty}>{status === 'error' ? 'Couldn’t load actions.' : 'No actions available for this item.'}</Text>
-              {status === 'error' ? <Pressable accessibilityRole="button" accessibilityLabel="Retry media actions" onPress={reload} style={s.row}><Text style={s.rowLabel}>Try again</Text></Pressable> : null}
+              {status === 'error' ? <Pressable accessibilityRole="button" accessibilityLabel="Retry media actions" onPress={reload} style={({ pressed }) => [s.retry, pressed && s.rowPressed]}><Text style={s.retryText}>Try again</Text></Pressable> : null}
             </View>
           ) : (
             renderable.map((action) => {
@@ -418,24 +418,20 @@ function ActiveMediaActionRail({ mediaId, visible, onClose, onSavedChange }: Med
                   disabled={!!busyId || rowBusy}
                   accessibilityRole="button"
                   accessibilityLabel={action.label}
-                  accessibilityState={{ disabled: !!busyId || rowBusy, busy: rowBusy, ...(isWant ? { selected: wanted } : {}) }}
+                  accessibilityState={{ disabled: !!busyId || rowBusy, busy: rowBusy, ...(isWant ? { selected: wanted } : {}) }} {...webState({ disabled: !!busyId || rowBusy, busy: rowBusy, ...(isWant ? { selected: wanted } : {}) })}
                 >
-                  <View style={[s.rowIcon, active && s.rowIconActive]}>
+                  <View style={s.rowIcon}>
                     <Icon
-                      size={iconToken.s20}
+                      size={iconToken.s24}
                       color={active ? ACTIVE_ON_PAPER : color.ink}
-                      strokeWidth={1.8}
+                      strokeWidth={2.1}
                       fill={active ? ACTIVE_ON_PAPER : 'transparent'}
                     />
                   </View>
-                  <Text style={[s.rowLabel, active && s.rowLabelActive]} numberOfLines={1}>
-                    {isWant && wanted ? 'I want this ✓' : action.label}
+                  <Text style={[s.rowLabel, active && s.rowLabelActive]} numberOfLines={2}>
+                    {action.label}
                   </Text>
-                  {rowBusy ? (
-                    <ActivityIndicator size="small" color={color.mute} />
-                  ) : (
-                    <ChevronRight size={iconToken.s18} color={color.haze} strokeWidth={1.8} />
-                  )}
+                  {rowBusy ? <ActivityIndicator size="small" color={color.mute} /> : active ? <Check size={iconToken.s22} color={ACTIVE_ON_PAPER} strokeWidth={2.6} /> : null}
                 </Pressable>
               );
             })
@@ -460,7 +456,7 @@ type RailPanel =
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
-const SHEET_RADIUS = 20; const ACTIVE_ON_PAPER = '#C43B23'; // census-media §31: `signal` (#FF4D2E) scaled to 0.77, the lightest same-hue shade that reads 4.5:1 on the active row's tint (`signal` is 2.85:1 there); on this line so nothing below moves
+const ACTIVE_ON_PAPER = '#C43B23'; // census-media §31: `signal` (#FF4D2E) scaled to 0.77, the lightest same-hue shade that reads 4.5:1 on the active row's tint (`signal` is 2.85:1 there); on this line so nothing below moves
 
 const s = StyleSheet.create({
   backdrop: {
@@ -468,95 +464,35 @@ const s = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.45)',
   },
   sheet: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
+    width: '100%',
+    maxWidth: COLUMN,
+    alignSelf: 'center',
     backgroundColor: color.paper,
-    borderTopLeftRadius: SHEET_RADIUS,
-    borderTopRightRadius: SHEET_RADIUS,
-    paddingTop: space.sm,
-    paddingHorizontal: space.lg,
+    borderTopLeftRadius: corner.card,
+    borderTopRightRadius: corner.card,
+    paddingTop: 10,
     ...Platform.select({
       ios: { shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 16, shadowOffset: { width: 0, height: -4 } },
       android: { elevation: 12 },
     }),
   },
-  handle: {
-    alignSelf: 'center',
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: color.haze,
-    marginBottom: space.md,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: space.md,
-  },
-  headerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-  },
-  title: {
-    ...t.heading,
-    color: color.ink,
-    fontSize: 17,
-  },
-  closeBtn: {
-    padding: 4,
-  },
-  scrollArea: {
-    maxHeight: 420,
-  },
-  scrollContent: {
-    paddingBottom: space.md,
-  },
-  centered: {
-    paddingVertical: space.xl,
-    alignItems: 'center',
-  },
-  notice: {
-    ...t.body,
-    color: color.mute,
-    fontSize: 13,
-    paddingVertical: space.xs,
-  },
-  empty: {
-    ...t.body,
-    color: color.mute,
-    paddingVertical: space.lg,
-    textAlign: 'center',
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.xs,
-    borderRadius: radius.md,
-  },
+  handle: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: color.haze, marginBottom: 10 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingLeft: EDGE, paddingRight: 12, marginBottom: 6 },
+  title: { ...voice.section, color: color.ink, flexShrink: 1 },
+  closeBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  scrollContent: { paddingHorizontal: 8, paddingBottom: 12 },
+  centered: { paddingVertical: 40, alignItems: 'center' },
+  notice: { ...t.body, color: color.mute, fontSize: 16, lineHeight: 22, paddingHorizontal: 12, paddingVertical: 8 },
+  none: { alignItems: 'flex-start', gap: 14, paddingHorizontal: 12, paddingVertical: 16 },
+  empty: { ...t.body, color: color.mute, fontSize: 17, lineHeight: 23 },
+  retry: { minHeight: 46, justifyContent: 'center', paddingHorizontal: 20, borderRadius: 23, backgroundColor: color.ink },
+  retryText: { ...voice.button, color: color.onInk },
+  row: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 20 },
   rowActive: {
     backgroundColor: 'rgba(255,77,46,0.08)', // subtle signal tint (§ vermilion)
   },
-  rowPressed: {
-    opacity: 0.6,
-  },
-  rowIcon: {
-    width: iconToken.s24,
-    alignItems: 'center',
-  },
-  rowIconActive: {},
-  rowLabel: {
-    ...t.body,
-    color: color.ink,
-    flex: 1,
-  },
-  rowLabelActive: {
-    color: ACTIVE_ON_PAPER,
-    fontWeight: '700',
-  },
+  rowPressed: { opacity: 0.7, transform: [{ scale: 0.975 }] },
+  rowIcon: { width: iconToken.s26, alignItems: 'center' },
+  rowLabel: { ...t.body, color: color.ink, fontSize: 19, lineHeight: 25, fontWeight: '700', letterSpacing: -0.5, flex: 1 },
+  rowLabelActive: { color: ACTIVE_ON_PAPER },
 });

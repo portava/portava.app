@@ -176,7 +176,7 @@ describe('Discovery becomes anonymous for a while, as after a failed token refre
     await screen.findByText('Start Safe Return');
     mockToken = ''; await leave();
     await press('Start Safe Return');
-    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith('Error', expect.any(String)));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith('There was a problem', expect.any(String)));
     expect(drafts).toHaveLength(0);
     mockToken = token; await back();
     await press('Start Safe Return');

@@ -25,6 +25,9 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react-native';
 
+// NOTE: intentional stub — the menu keeps clear of the home bar, and no provider stands around it here.
+jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, bottom: 34, left: 0, right: 0 }) }));
+
 // NOTE: intentional stub — TESTING.md Rule 6. Only the `Modal` key is
 // intercepted; every other react-native export falls through via Reflect.get.
 jest.mock('react-native', () => {

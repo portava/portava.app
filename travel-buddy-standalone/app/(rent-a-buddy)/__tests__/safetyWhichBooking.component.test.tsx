@@ -369,7 +369,7 @@ describe('a report, an early end and a flag', () => {
 
   it('a report names the person and the date, and stays about them when the list changes meanwhile', async () => {
     await open([later(), running()]);
-    await pick('Report traveller');
+    await pick('Report traveler');
     expect(screen.getByText(`It is about your session ${whoAndWhen(running())}, which is running now.`)).toBeTruthy();
     rows = [later()];
     await pass(70_000);
@@ -389,7 +389,7 @@ describe('a report, an early end and a flag', () => {
 
   it('a report about a booking that has not begun is asked for too', async () => {
     await open([later()]);
-    await submit('Report traveller', 'Refused to pay agreed amount', 'Submit report');
+    await submit('Report traveler', 'Refused to pay agreed amount', 'Submit report');
     expect(posts).toEqual([]);
     await choose('Yes, send it');
     expect(posts).toEqual(['/bookings/later/report']);
@@ -523,8 +523,8 @@ describe('a report, an early end and a flag', () => {
   });
 
   it.each<[string, () => Promise<void>, number]>([
-    ['a report', () => submit('Report traveller', 'Refused to pay agreed amount', 'Submit report'), 200],
-    ['a report that failed', () => submit('Report traveller', 'Refused to pay agreed amount', 'Submit report'), 500],
+    ['a report', () => submit('Report traveler', 'Refused to pay agreed amount', 'Submit report'), 200],
+    ['a report that failed', () => submit('Report traveler', 'Refused to pay agreed amount', 'Submit report'), 500],
     ['an end', () => submit('End booking early', 'I feel unsafe', 'End booking now'), 200],
     ['an end that was refused', () => submit('End booking early', 'I feel unsafe', 'End booking now'), 409],
     ['a cash flag', async () => { await pick('Flag unpaid cash balance'); await choose('Flag it'); }, 200],

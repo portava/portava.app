@@ -19,10 +19,15 @@ const SETTLED: Record<string, string> = {
   CommentsSheet: 'moves with the keyboard by itself',
   TelegraphSearchScreen: 'as tall as the screen, with the text field at its top',
   CountrySelectorModal: 'as tall as the screen, with the text field at its top',
+  Ask: 'the window of a booking: a KeyboardSafeScrollView stands around what is put into it',
 };
+
+/** The text fields of the staff kit (AdminKit): each counts in the page that draws it, not once for all in the kit. */
+const KIT_FIELD = /^(AdminSearch|AdminField)$/;
 
 const inWrapper = (n: Tag) => WRAPPER.test(upwards(n).filter(isTag).map(lastName).find(name => WRAPPER.test(name) || WINDOW.test(name)) ?? '');
 function makesRoom(n: Tag, kind: Kind): boolean {
+  if (lastName(n) === 'BookPage') return !!attribute(n, 'form'); // with it, a FormScrollView in a KeyboardSafeScrollView stands around what is put into it
   if (WINDOW.test(lastName(n))) return !!attribute(n, 'avoidKeyboard');
   return WRAPPER.test(lastName(n)) || !!kind.lists && everyList(kind, t => !!attribute(t, 'automaticallyAdjustKeyboardInsets') || inWrapper(t));
 }
@@ -49,7 +54,7 @@ export function fieldsWithoutRoom(sources: Map<string, string>): { covered: stri
       }
       if (lastName(n) in SETTLED) return;
       const kind = kindOf(source, n), here = `${place(source, n)} <${tagName(n)}>`;
-      if (kind.field) { open.fields.add(place(source, n)); return; }
+      if (kind.field || KIT_FIELD.test(lastName(n))) { open.fields.add(place(source, n)); return; }
       const below: Open = { fields: new Set(), lists: new Map() };
       ts.forEachChild(n, child => take(below, openIn(source, child, stack)));
       if (kind.made) take(below, openInside(kind.made, stack));
@@ -102,13 +107,14 @@ test('no list and no sheet of the app leaves its text field under the keyboard',
 });
 
 /** Text fields that stand in no list, no window and no wrapper, by file. Each stands in the upper part of its page, above an open keyboard;
- * the one of the layover card is never opened where that card stands outside the list. */
+ * the one of the layover card (LayoverCrewLocationCard, drawn with the field of formKit, whose text field stands in ui/Modal) is never
+ * opened where that card stands outside the list. */
 const IN_THE_UPPER_PART: Record<string, number> = {
-  'app/(rent-a-buddy)/admin/bookings.tsx': 2, 'app/(rent-a-buddy)/admin/buddies.tsx': 2, 'app/(rent-a-buddy)/marketplace.tsx': 1,
-  'app/(tabs)/discovery.tsx': 2, 'app/(tabs)/events.tsx': 1, 'app/close-friends.tsx': 1, 'app/events/list.tsx': 1, 'app/gems/index.tsx': 1,
-  'app/admin/feature-flags.tsx': 1, 'app/admin/geocode-cache.tsx': 3, 'app/admin/hashtags.tsx': 1, 'app/admin/stamps/queue.tsx': 1,
+  'app/(rent-a-buddy)/admin/bookings.tsx': 2, 'app/(rent-a-buddy)/admin/buddies.tsx': 2,
+  'app/close-friends.tsx': 1, 'app/gems/index.tsx': 1,
+  'app/admin/airports.tsx': 1, 'app/admin/feature-flags.tsx': 1, 'app/admin/geocode-cache.tsx': 1, 'app/admin/hashtags.tsx': 1, 'app/admin/stamps/queue.tsx': 1,
   'app/admin/user-moderation.tsx': 1, 'app/admin/visuals/index.tsx': 1,
-  'src/components/layover/LayoverCrewLocationCard.tsx': 1, 'src/components/map/MapSearchSheet.tsx': 1,
+  'src/components/map/MapSearchSheet.tsx': 1, 'src/components/ui/Modal.tsx': 1,
   'src/features/media/screens/MediaSearchScreen.tsx': 2, 'src/features/memories/MemorySearchScreen.tsx': 1,
   'src/features/passport/CompassRemembersScreen.tsx': 1, 'src/platform/input-assistance/components/SmartInput.tsx': 1,
 };

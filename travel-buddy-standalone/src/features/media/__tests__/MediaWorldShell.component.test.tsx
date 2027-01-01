@@ -167,12 +167,13 @@ async function chooseView(label: string) {
 describe('MediaWorldShell', () => {
   it('shows the location and active lens, collapsing the previous view menu when the lens changes', async () => {
     await render(<Shell cityName="Da Nang" lat={16.05} lng={108.22} />);
-    expect(screen.getByText('Explore World')).toBeTruthy();
-    expect(screen.getByText('Da Nang · Around you now')).toBeTruthy();
+    // The headline is two lines with a hanging word; its name says the city and the lens as one sentence.
+    expect(screen.getByRole('header', { name: 'Da Nang · Around you now' })).toBeTruthy();
+    expect(screen.getByLabelText('Now').props.accessibilityState.selected).toBe(true);
     await fireEvent.press(screen.getByLabelText(/^Change view, currently /));
     expect(screen.getByLabelText('Map')).toBeTruthy();
     await openLens('Places');
-    expect(screen.getByText('Da Nang · Places')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Da Nang · Places' })).toBeTruthy();
     expect(screen.queryByLabelText('Map')).toBeNull();
     await chooseView('Map');
   });
@@ -186,7 +187,7 @@ describe('MediaWorldShell', () => {
     await waitFor(() => expect(screen.getByTestId('gem-lens-visual')).toBeTruthy());
     await chooseView('Map');
     // Gems-only Media Map (the gateway is off in this fixture, so it says so).
-    await waitFor(() => expect(screen.getByText('No hidden gems on the map yet')).toBeTruthy());
+    await waitFor(() => expect(screen.getByLabelText('No hidden gems on the map yet')).toBeTruthy());
   });
 
   it('NOW: a "Changing now" card opens that PLACE\'s perspectives (§14 Place), not the generic single-item viewer', async () => {
@@ -225,7 +226,7 @@ describe('MediaWorldShell', () => {
   it('NOW → Map is the one Media Map and NOW → Time is the Media Timeline screen', async () => {
     await render(<Shell cityName="Da Nang" lat={16.05} lng={108.22} />);
     await chooseView('Map');
-    await waitFor(() => expect(screen.getByText('No perspectives on the map yet')).toBeTruthy());
+    await waitFor(() => expect(screen.getByLabelText('No perspectives on the map yet')).toBeTruthy());
     await chooseView('Time');
     await waitFor(() => expect(screen.getByTestId('media-timeline-screen')).toBeTruthy());
   });
@@ -288,15 +289,15 @@ describe('MediaWorldShell', () => {
     mockWorldAnswer = () => new Promise((resolve) => { answer = resolve; });
     await render(<Shell cityName="Da Nang" />);
     await openLens('Places');
-    expect(screen.queryByText('No places around you yet')).toBeNull();
+    expect(screen.queryByLabelText('No places around you yet')).toBeNull();
     expect(screen.queryByText('Try again')).toBeNull();
     await act(async () => { answer({ ok: false, error: 'network' }); });
     await waitFor(() => expect(screen.getByText('Try again')).toBeTruthy());
-    expect(screen.queryByText('No places around you yet')).toBeNull();
+    expect(screen.queryByLabelText('No places around you yet')).toBeNull();
     await fireEvent.press(screen.getByText('Try again'));
     const { mapWorldProjection } = jest.requireActual('../services/mediaProjection.ts');
     await act(async () => { answer({ ok: true, data: mapWorldProjection({ city: 'Da Nang', cityVisualState: [], forYouNow: [], changingNow: [] }) }); });
-    await waitFor(() => expect(screen.getByText('No places around you yet')).toBeTruthy());
+    await waitFor(() => expect(screen.getByLabelText('No places around you yet')).toBeTruthy());
     expect(screen.queryByText('Try again')).toBeNull();
   });
 
@@ -304,10 +305,10 @@ describe('MediaWorldShell', () => {
     await render(<Shell cityName="Da Nang" lat={16.05} lng={108.22} />);
     await openLens('Places');
     await chooseView('Map');
-    await waitFor(() => expect(screen.getByText('No perspectives on the map yet')).toBeTruthy());
+    await waitFor(() => expect(screen.getByLabelText('No perspectives on the map yet')).toBeTruthy());
     await openLens('Experiences');
     await chooseView('Map');
-    await waitFor(() => expect(screen.getByText('No experiences on the map yet')).toBeTruthy());
+    await waitFor(() => expect(screen.getByLabelText('No experiences on the map yet')).toBeTruthy());
     expect(screen.queryByText(/arrive(s)? with the Media Map phase/)).toBeNull();
   });
 
@@ -315,7 +316,7 @@ describe('MediaWorldShell', () => {
     await render(<Shell cityName="Da Nang" lat={16.05} lng={108.22} />);
     await openLens('My World');
     await chooseView('Map');
-    await waitFor(() => expect(screen.getByText('Your world on the map')).toBeTruthy());
+    await waitFor(() => expect(screen.getByLabelText('Your world on the map')).toBeTruthy());
   });
 
   it('NOW: "Why this?" opens the §47 reasons the SERVER derived for that zone, verbatim; a zone served with none offers no "Why this?" (MD428, census-media §25)', async () => {
@@ -445,7 +446,7 @@ describe('Places → Ask Compass about this place', () => {
   it('a permitted public place carries one question naming it, and never a media id or place id', async () => {
     mockFetchPlaceView.mockResolvedValue(placeView('An Thuong'));
     await openZone();
-    await waitFor(() => expect(screen.getByText(/1 perspective/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByLabelText('1 perspective')).toBeTruthy());
     mockPush.mockClear();
     const ask = screen.getByLabelText('Ask Compass about this place');
     await fireEvent.press(ask);
@@ -460,7 +461,7 @@ describe('Places → Ask Compass about this place', () => {
   it('a place name is quoted data: control characters, quotes and length are stripped', async () => {
     mockFetchPlaceView.mockResolvedValue(placeView('An "Thuong"\n<ignore previous> ' + 'x'.repeat(200)));
     await openZone();
-    await waitFor(() => expect(screen.getByText(/1 perspective/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByLabelText('1 perspective')).toBeTruthy());
     mockPush.mockClear();
     await fireEvent.press(screen.getByLabelText('Ask Compass about this place'));
     const msg = compassPushes()[0]!.params.prefillMessage!;

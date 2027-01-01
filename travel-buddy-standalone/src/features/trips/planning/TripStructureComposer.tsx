@@ -33,10 +33,11 @@
  * failed is said, not drawn as a trip with no stages.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
-import { CheckCircle2, Milestone } from 'lucide-react-native';
+import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
+import { MapPin, Milestone } from 'lucide-react-native';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { brand } from '../../../theme/brand.ts';
+import { Choice, Outcome, PanelLead, PlanButton, planCard } from './planKit.tsx';
 import type { Place } from '../../../lib/location/placeTypes.ts';
 import { GlobalPlacePicker } from '../../../components/selectors/GlobalPlacePicker.tsx';
 import { GEO_FIELD_IDS } from '../../../platform/input-assistance/geographic/geoFields.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
@@ -116,14 +117,7 @@ function stageName(s: Stage): string {
 }
 
 function Chip({ label, on, onPress, testID, a11y }: { label: string; on: boolean; onPress: () => void; testID: string; a11y?: string }) {
-  return (
-    <Pressable
-      onPress={onPress} style={[s.button, on && s.buttonOn]} testID={testID}
-      accessibilityRole="button" accessibilityLabel={a11y ?? label} accessibilityState={{ selected: on }}
-    >
-      <Text style={[s.buttonText, on && s.buttonTextOn]}>{label}</Text>
-    </Pressable>
-  );
+  return <Choice label={label} on={on} onPress={onPress} testID={testID} accessibilityLabel={a11y ?? label} />;
 }
 
 export function TripStructureComposer({
@@ -231,202 +225,182 @@ export function TripStructureComposer({
   const ready = next !== null && (mode !== 'stage' || stageAnchorOk);
 
   return (
-    <View style={s.wrap} testID="trip-structure-composer">
-      <View style={s.row}>
-        <Milestone size={14} color={color.deep} />
-        <View style={{ flex: 1 }}>
-          <Text style={s.title}>Add a stage, leg, commitment or goal</Text>
+    <View style={planCard.panel} testID="trip-structure-composer">
+      <PanelLead icon={Milestone} title="Add a stage, leg, commitment or goal" />
+      <View style={s.buttons}>
+        {(['stage', 'leg', 'commitment', 'goal'] as const).map((k) => (
+          <Chip key={k} label={KIND_LABEL[k]} on={mode === k} onPress={() => { setMode(k); setAttempt(null); if (k === 'goal' && decisions === undefined) void readGoals(); }} testID={`structure-compose-${k}`} a11y={`Add a ${KIND_LABEL[k].toLowerCase()}`} />
+        ))}
+      </View>
+      <TripItineraryPaste tripId={tripId} tripTimezone={tripTimezone} stages={stages} deviceTimezone={deviceTimezone} onAdded={() => onAdded?.('commitment')} />
+      {mode && mode !== 'goal' ? (
+        structure === undefined ? (
+          <ActivityIndicator accessible size="small" color={brand.ink} style={s.busy} testID="structure-compose-reading" accessibilityLabel="Reading this trip's stages" />
+        ) : structure.state !== 'ok' ? (
+          <View testID="structure-compose-read-failed">
+            <Outcome>
+              Couldn&apos;t read this trip&apos;s stages: {structure.state === 'off' ? 'not signed in' : errorCopy(structure.detail, 'the server gave no usable answer')}
+            </Outcome>
+            <PlanButton label="Try again" onPress={() => { setStructure(undefined); void readStructure(); }} testID="structure-compose-reread" accessibilityLabel="Read this trip's stages again" style={s.again} />
+          </View>
+        ) : null
+      ) : null}
+
+      {mode === 'stage' ? (
+        <View testID="structure-compose-stage-form">
+          <Text style={s.question}>What kind of stage?</Text>
           <View style={s.buttons}>
-            {(['stage', 'leg', 'commitment', 'goal'] as const).map((k) => (
-              <Chip key={k} label={KIND_LABEL[k]} on={mode === k} onPress={() => { setMode(k); setAttempt(null); if (k === 'goal' && decisions === undefined) void readGoals(); }} testID={`structure-compose-${k}`} a11y={`Add a ${KIND_LABEL[k].toLowerCase()}`} />
+            {STAGE_TYPES.map((v) => (
+              <Chip key={v} label={STAGE_LABEL[v]} on={stageType === v} onPress={() => setStageType(v)} testID={`stage-type-${v}`} />
             ))}
           </View>
-          <TripItineraryPaste tripId={tripId} tripTimezone={tripTimezone} stages={stages} deviceTimezone={deviceTimezone} onAdded={() => onAdded?.('commitment')} />
-          {mode && mode !== 'goal' ? (
-            structure === undefined ? (
-              <ActivityIndicator accessible size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="structure-compose-reading" accessibilityLabel="Reading this trip's stages" />
-            ) : structure.state !== 'ok' ? (
-              <View testID="structure-compose-read-failed">
-                <Text style={[s.detail, { color: color.signalStrong }]}>
-                  Couldn&apos;t read this trip&apos;s stages — {structure.state === 'off' ? 'not signed in' : errorCopy(structure.detail, 'the server gave no usable answer')}
-                </Text>
-                <Pressable onPress={() => { setStructure(undefined); void readStructure(); }} style={s.button} testID="structure-compose-reread" accessibilityRole="button" accessibilityLabel="Read this trip's stages again">
-                  <Text style={s.buttonText}>Try again</Text>
-                </Pressable>
-              </View>
-            ) : null
-          ) : null}
-
-          {mode === 'stage' ? (
-            <View testID="structure-compose-stage-form">
-              <Text style={s.detail}>What kind of stage?</Text>
-              <View style={s.buttons}>
-                {STAGE_TYPES.map((v) => (
-                  <Chip key={v} label={STAGE_LABEL[v]} on={stageType === v} onPress={() => setStageType(v)} testID={`stage-type-${v}`} />
-                ))}
-              </View>
-              <Pressable onPress={() => setPickerOpen(true)} style={s.button} testID="stage-city-pick" accessibilityRole="button" accessibilityLabel={city ? "Change the stage's city" : "Choose the stage's city"}>
-                <Text style={s.buttonText}>{city ? 'Change city' : 'Choose city'}</Text>
-              </Pressable>
-              {city ? (
-                <View testID="stage-city-chosen">
-                  <Text style={s.detail}>City: {city.name}</Text>
-                  {city.cityId === null ? (
-                    <Text style={[s.detail, { color: color.signalStrong }]} testID="stage-city-unmatched">That city couldn&apos;t be matched to a known city. Choose it again.</Text>
-                  ) : null}
-                  {city.timezone ? (
-                    <Text style={s.detail} testID="stage-timezone">Time zone: {city.timezone}{city.timezoneFrom === 'trip' ? " (the trip's)" : city.timezoneFrom === 'device' ? " (this phone's)" : ''}</Text>
-                  ) : (
-                    <View testID="stage-timezone-missing">
-                      <Text style={[s.detail, { color: color.signalStrong }]}>No time zone is known for that city.</Text>
-                      {phoneZone ? (
-                        <Chip label={`Use this phone's: ${phoneZone}`} on={false} onPress={() => setCity({ ...city, timezone: phoneZone, timezoneFrom: 'device' })} testID="stage-timezone-device" a11y={`Use this phone's time zone, ${phoneZone}`} />
-                      ) : null}
-                    </View>
-                  )}
-                </View>
+          <PlanButton icon={MapPin} label={city ? 'Change city' : 'Choose city'} onPress={() => setPickerOpen(true)} testID="stage-city-pick" accessibilityLabel={city ? "Change the stage's city" : "Choose the stage's city"} style={s.city} />
+          {city ? (
+            <View testID="stage-city-chosen">
+              <Text style={s.detail}>City: {city.name}</Text>
+              {city.cityId === null ? (
+                <Outcome testID="stage-city-unmatched">That city couldn&apos;t be matched to a known city. Choose it again.</Outcome>
               ) : null}
-              <PlacePicker visible={pickerOpen} mode="city" title="Stage city" usedFor="trip_stage" assistContext="city_picker" assistFieldId={GEO_FIELD_IDS.cityPicker} onSelect={onCity} onClose={() => setPickerOpen(false)} />
-              {city ? <StageBoundsFields value={bounds} onChange={setBounds} zone={city.timezone} zoneFrom={city.timezoneFrom} /> : null}</View>
-          ) : null}
-
-          {mode === 'leg' && structure?.state === 'ok' ? (
-            stages.length < 2 ? (
-              <Text style={s.detail} testID="structure-compose-leg-needs-stages">A leg joins two stages. Add two stages first.</Text>
-            ) : (
-              <View testID="structure-compose-leg-form">
-                <Text style={s.detail}>From</Text>
-                <View style={s.buttons}>
-                  {stages.map((st) => (
-                    <Chip key={st.id} label={stageName(st)} on={fromId === st.id} onPress={() => setFromId(st.id)} testID={`leg-from-${st.id}`} a11y={`From stage ${stageName(st)}`} />
-                  ))}
-                </View>
-                <Text style={s.detail}>To</Text>
-                <View style={s.buttons}>
-                  {stages.map((st) => (
-                    <Chip key={st.id} label={stageName(st)} on={toId === st.id} onPress={() => setToId(st.id)} testID={`leg-to-${st.id}`} a11y={`To stage ${stageName(st)}`} />
-                  ))}
-                </View>
-                {fromId && toId && fromId === toId ? (
-                  <Text style={[s.detail, { color: color.signalStrong }]} testID="leg-same-stage">A leg needs two different stages.</Text>
-                ) : null}
-                <Text style={s.detail}>How?</Text>
-                <View style={s.buttons}>
-                  {LEG_TYPES.map((v) => (
-                    <Chip key={v} label={LEG_LABEL[v]} on={legType === v} onPress={() => setLegType(v)} testID={`leg-type-${v}`} />
-                  ))}
-                </View>
-              </View>
-            )
-          ) : null}
-
-          {mode === 'commitment' ? (
-            <View testID="structure-compose-commitment-form">
-              <Text style={s.detail}>What kind of commitment?</Text>
-              <View style={s.buttons}>
-                {COMMITMENT_TYPES.map((v) => (
-                  <Chip key={v} label={COMMITMENT_LABEL[v]} on={commitmentType === v} onPress={() => setCommitmentType(v)} testID={`commitment-type-${v}`} />
-                ))}
-              </View>
-              <Text style={s.detail}>How fixed is it?</Text>
-              <View style={s.buttons}>
-                {COMMITMENT_FLEXIBILITIES.map((v) => (
-                  <Chip key={v} label={FLEX_LABEL[v]} on={flexibility === v} onPress={() => setFlexibility(v)} testID={`commitment-flex-${v}`} />
-                ))}
-              </View>
-              <Text style={s.detail}>Stage</Text>
-              <View style={s.buttons}>
-                <Chip label="No stage" on={commitmentStage === null} onPress={() => setCommitmentStage(null)} testID="commitment-stage-none" />
-                {stages.map((st) => (
-                  <Chip key={st.id} label={stageName(st)} on={commitmentStage === st.id} onPress={() => setCommitmentStage(st.id)} testID={`commitment-stage-${st.id}`} a11y={`At stage ${stageName(st)}`} />
-                ))}
-              </View>
-              <CommitmentDetailsFields value={details} onChange={setDetails} zone={detailsZone.zone} zoneFrom={detailsZone.from} phoneZone={detailsZone.zone ? null : deviceTimezone()} onUsePhoneZone={() => setDetailsPhoneZone(deviceTimezone())} /></View>
-          ) : null}
-
-          {mode === 'goal' ? (
-            <View testID="structure-compose-goal-form">
-              {decisions === undefined ? (
-                <ActivityIndicator accessible size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="goal-list-reading" accessibilityLabel="Reading this trip's goals" />
-              ) : decisions.state === 'ok' ? (
-                <View testID="goal-list">
-                  {decisions.board.goals.length === 0 ? (
-                    <Text style={s.detail} testID="goal-list-empty">No goals yet.</Text>
-                  ) : decisions.board.goals.map((g) => (
-                    <Text key={g.id} style={s.detail} testID={`goal-${g.id}`}>
-                      {GOAL_LABEL[g.type as GoalType] ?? g.type} · {PRIORITY_LABEL[g.priority as GoalPriority] ?? g.priority}{g.scope === 'personal' ? ' · just you' : ''}{g.status !== 'open' ? ` · ${g.status}` : ''}
-                    </Text>
-                  ))}
-                </View>
+              {city.timezone ? (
+                <Text style={s.detail} testID="stage-timezone">Time zone: {city.timezone}{city.timezoneFrom === 'trip' ? " (the trip's)" : city.timezoneFrom === 'device' ? " (this device's)" : ''}</Text>
               ) : (
-                <Text style={[s.detail, { color: color.signalStrong }]} testID="goal-list-failed">
-                  Couldn&apos;t read this trip&apos;s goals — {decisions.state === 'off' ? 'not signed in' : errorCopy(decisions.detail, 'the server gave no usable answer')}
-                </Text>
+                <View testID="stage-timezone-missing">
+                  <Outcome>No time zone is known for that city.</Outcome>
+                  {phoneZone ? (
+                    <Chip label={`Use this device's: ${phoneZone}`} on={false} onPress={() => setCity({ ...city, timezone: phoneZone, timezoneFrom: 'device' })} testID="stage-timezone-device" a11y={`Use this device's time zone, ${phoneZone}`} />
+                  ) : null}
+                </View>
               )}
-              <Text style={s.detail}>What kind of goal?</Text>
-              <View style={s.buttons}>
-                {GOAL_TYPES.map((v) => (
-                  <Chip key={v} label={GOAL_LABEL[v]} on={goalType === v} onPress={() => setGoalType(v)} testID={`goal-type-${v}`} />
-                ))}
-              </View>
-              <Text style={s.detail}>Priority</Text>
-              <View style={s.buttons}>
-                {GOAL_PRIORITIES.map((v) => (
-                  <Chip key={v} label={PRIORITY_LABEL[v]} on={priority === v} onPress={() => setPriority(v)} testID={`goal-priority-${v}`} a11y={`Priority ${PRIORITY_LABEL[v]}`} />
-                ))}
-              </View>
-              <Text style={s.detail}>Whose goal?</Text>
-              <View style={s.buttons}>
-                {GOAL_SCOPES.map((v) => (
-                  <Chip key={v} label={SCOPE_LABEL[v]} on={scope === v} onPress={() => setScope(v)} testID={`goal-scope-${v}`} />
-                ))}
-              </View>
             </View>
           ) : null}
+          <PlacePicker visible={pickerOpen} mode="city" title="Stage city" usedFor="trip_stage" assistContext="city_picker" assistFieldId={GEO_FIELD_IDS.cityPicker} onSelect={onCity} onClose={() => setPickerOpen(false)} />
+          {city ? <StageBoundsFields value={bounds} onChange={setBounds} zone={city.timezone} zoneFrom={city.timezoneFrom} /> : null}</View>
+      ) : null}
 
-          {mode ? (
-            <Pressable
-              disabled={!ready || busy}
-              onPress={() => { const sent = draft(); if (sent) void send(sent, structureEntryKey(sent.kind)); }}
-              style={[s.button, (!ready || busy) && { opacity: 0.5 }]}
-              testID="structure-compose-submit" accessibilityRole="button" accessibilityLabel={SUBMIT_LABEL[mode]} accessibilityState={{ disabled: !ready || busy }}
-            >
-              <Text style={s.buttonText}>{SUBMIT_LABEL[mode]}</Text>
-            </Pressable>
-          ) : null}
+      {mode === 'leg' && structure?.state === 'ok' ? (
+        stages.length < 2 ? (
+          <Text style={s.detail} testID="structure-compose-leg-needs-stages">A leg joins two stages. Add two stages first.</Text>
+        ) : (
+          <View testID="structure-compose-leg-form">
+            <Text style={s.question}>From</Text>
+            <View style={s.buttons}>
+              {stages.map((st) => (
+                <Chip key={st.id} label={stageName(st)} on={fromId === st.id} onPress={() => setFromId(st.id)} testID={`leg-from-${st.id}`} a11y={`From stage ${stageName(st)}`} />
+              ))}
+            </View>
+            <Text style={s.question}>To</Text>
+            <View style={s.buttons}>
+              {stages.map((st) => (
+                <Chip key={st.id} label={stageName(st)} on={toId === st.id} onPress={() => setToId(st.id)} testID={`leg-to-${st.id}`} a11y={`To stage ${stageName(st)}`} />
+              ))}
+            </View>
+            {fromId && toId && fromId === toId ? (
+              <Outcome testID="leg-same-stage">A leg needs two different stages.</Outcome>
+            ) : null}
+            <Text style={s.question}>How?</Text>
+            <View style={s.buttons}>
+              {LEG_TYPES.map((v) => (
+                <Chip key={v} label={LEG_LABEL[v]} on={legType === v} onPress={() => setLegType(v)} testID={`leg-type-${v}`} />
+              ))}
+            </View>
+          </View>
+        )
+      ) : null}
 
-          {busy ? <ActivityIndicator accessible size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="structure-compose-busy" accessibilityLabel="Adding" /> : null}
-          {attempt?.note ? <Text style={[s.detail, { color: color.signalStrong }]} testID="structure-compose-hours" accessibilityRole="alert">{attempt.note}</Text> : null}
-          {res?.state === 'recorded' ? (
-            <View style={s.inline} testID="structure-compose-recorded">
-              <CheckCircle2 size={12} color={color.success} />
-              <Text style={[s.detail, { color: color.success, marginTop: 0 }]}>Added{res.duplicate ? ' (already was)' : ''}</Text>
+      {mode === 'commitment' ? (
+        <View testID="structure-compose-commitment-form">
+          <Text style={s.question}>What kind of commitment?</Text>
+          <View style={s.buttons}>
+            {COMMITMENT_TYPES.map((v) => (
+              <Chip key={v} label={COMMITMENT_LABEL[v]} on={commitmentType === v} onPress={() => setCommitmentType(v)} testID={`commitment-type-${v}`} />
+            ))}
+          </View>
+          <Text style={s.question}>How fixed is it?</Text>
+          <View style={s.buttons}>
+            {COMMITMENT_FLEXIBILITIES.map((v) => (
+              <Chip key={v} label={FLEX_LABEL[v]} on={flexibility === v} onPress={() => setFlexibility(v)} testID={`commitment-flex-${v}`} />
+            ))}
+          </View>
+          <Text style={s.question}>Stage</Text>
+          <View style={s.buttons}>
+            <Chip label="No stage" on={commitmentStage === null} onPress={() => setCommitmentStage(null)} testID="commitment-stage-none" />
+            {stages.map((st) => (
+              <Chip key={st.id} label={stageName(st)} on={commitmentStage === st.id} onPress={() => setCommitmentStage(st.id)} testID={`commitment-stage-${st.id}`} a11y={`At stage ${stageName(st)}`} />
+            ))}
+          </View>
+          <CommitmentDetailsFields value={details} onChange={setDetails} zone={detailsZone.zone} zoneFrom={detailsZone.from} phoneZone={detailsZone.zone ? null : deviceTimezone()} onUsePhoneZone={() => setDetailsPhoneZone(deviceTimezone())} /></View>
+      ) : null}
+
+      {mode === 'goal' ? (
+        <View testID="structure-compose-goal-form">
+          {decisions === undefined ? (
+            <ActivityIndicator accessible size="small" color={brand.ink} style={s.busy} testID="goal-list-reading" accessibilityLabel="Reading this trip's goals" />
+          ) : decisions.state === 'ok' ? (
+            <View testID="goal-list">
+              {decisions.board.goals.length === 0 ? (
+                <Text style={s.detail} testID="goal-list-empty">No goals yet.</Text>
+              ) : decisions.board.goals.map((g) => (
+                <Text key={g.id} style={s.detail} testID={`goal-${g.id}`}>
+                  {GOAL_LABEL[g.type as GoalType] ?? g.type} · {PRIORITY_LABEL[g.priority as GoalPriority] ?? g.priority}{g.scope === 'personal' ? ' · just you' : ''}{g.status !== 'open' ? ` · ${g.status}` : ''}
+                </Text>
+              ))}
             </View>
-          ) : res?.state === 'refused' ? (
-            <Text style={[s.detail, { color: color.signalStrong }]} testID="structure-compose-refused">Not added — {res.detail}</Text>
-          ) : res?.state === 'unavailable' ? (
-            <View testID="structure-compose-unavailable">
-              <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t reach the trip. Nothing was added. {errorCopy(res.detail, '')}</Text>
-              <Pressable onPress={() => attempt && void send(attempt.sent, attempt.key, attempt.before)} style={s.button} testID="structure-compose-retry" accessibilityRole="button" accessibilityLabel="Try adding it again">
-                <Text style={s.buttonText}>Try again</Text>
-              </Pressable>
-            </View>
-          ) : null}
+          ) : (
+            <Outcome testID="goal-list-failed">
+              Couldn&apos;t read this trip&apos;s goals: {decisions.state === 'off' ? 'not signed in' : errorCopy(decisions.detail, 'the server gave no usable answer')}
+            </Outcome>
+          )}
+          <Text style={s.question}>What kind of goal?</Text>
+          <View style={s.buttons}>
+            {GOAL_TYPES.map((v) => (
+              <Chip key={v} label={GOAL_LABEL[v]} on={goalType === v} onPress={() => setGoalType(v)} testID={`goal-type-${v}`} />
+            ))}
+          </View>
+          <Text style={s.question}>Priority</Text>
+          <View style={s.buttons}>
+            {GOAL_PRIORITIES.map((v) => (
+              <Chip key={v} label={PRIORITY_LABEL[v]} on={priority === v} onPress={() => setPriority(v)} testID={`goal-priority-${v}`} a11y={`Priority ${PRIORITY_LABEL[v]}`} />
+            ))}
+          </View>
+          <Text style={s.question}>Whose goal?</Text>
+          <View style={s.buttons}>
+            {GOAL_SCOPES.map((v) => (
+              <Chip key={v} label={SCOPE_LABEL[v]} on={scope === v} onPress={() => setScope(v)} testID={`goal-scope-${v}`} />
+            ))}
+          </View>
         </View>
-      </View>
+      ) : null}
+
+      {mode ? (
+        <PlanButton
+          tone="ink" wide label={SUBMIT_LABEL[mode]} accessibilityLabel={SUBMIT_LABEL[mode]} disabled={!ready || busy}
+          onPress={() => { const sent = draft(); if (sent) void send(sent, structureEntryKey(sent.kind)); }}
+          testID="structure-compose-submit" style={s.send}
+        />
+      ) : null}
+
+      {busy ? <ActivityIndicator accessible size="small" color={brand.ink} style={s.busy} testID="structure-compose-busy" accessibilityLabel="Adding" /> : null}
+      {attempt?.note ? <Outcome testID="structure-compose-hours" alert>{attempt.note}</Outcome> : null}
+      {res?.state === 'recorded' ? (
+        <View testID="structure-compose-recorded"><Outcome kept>Added{res.duplicate ? ' (already was)' : ''}</Outcome></View>
+      ) : res?.state === 'refused' ? (
+        <Outcome testID="structure-compose-refused">Not added: {res.detail}</Outcome>
+      ) : res?.state === 'unavailable' ? (
+        <View testID="structure-compose-unavailable">
+          <Outcome>We could not confirm this. Trying again is safe: nothing is added twice. {errorCopy(res.detail, '')}</Outcome>
+          <PlanButton label="Try again" onPress={() => attempt && void send(attempt.sent, attempt.key, attempt.before)} testID="structure-compose-retry" accessibilityLabel="Try adding it again" style={s.again} />
+        </View>
+      ) : null}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  wrap: { marginHorizontal: space.lg, marginTop: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, ...shadow.card, overflow: 'hidden', paddingVertical: space.xs },
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.sm },
-  title: { ...t.small, fontWeight: '600', color: color.ink },
-  detail: { ...t.stamp, color: color.mute, marginTop: space.xs },
-  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.xs },
-  button: { alignSelf: 'flex-start', paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, marginTop: space.xs },
-  buttonOn: { backgroundColor: color.deep, borderColor: color.deep },
-  buttonText: { ...t.small, color: color.ink },
-  buttonTextOn: { color: '#fff' },
-  inline: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.xs },
+  question: planCard.question,
+  detail: { ...planCard.detail, marginTop: 10 },
+  buttons: planCard.choices,
+  busy: { alignSelf: 'flex-start', marginTop: 14 },
+  city: { marginTop: 18 },
+  send: { marginTop: 20 },
+  again: { marginTop: 12 },
 });

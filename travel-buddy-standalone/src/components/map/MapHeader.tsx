@@ -15,6 +15,10 @@
  * component takes them from there rather than retyping hex codes, so the header
  * restyles with the rest of the map chrome instead of drifting away from it.
  *
+ * It is one round field: search, the city in large print, layers. The menu stands at its start when the screen has one.
+ * The full map has none: there the button did what "Back" does, and "Back" (MapTopControls) stands beside the field,
+ * which begins after it (`besideBack`).
+ *
  * WHAT THIS COMPONENT DOES NOT DO
  * ===============================
  * Nothing. It is presentational to the point of being boring, on purpose:
@@ -45,7 +49,9 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronDown, Layers, Menu, Search } from 'lucide-react-native';
-import { dot, icon, radius, space, type as t, maxTextScale } from '../../theme/tokens.ts';
+import { dot, radius, maxTextScale } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts';
+import { MAP_EDGE, MAP_GAP, mapInk, mapLook } from './mapLook.ts';
 import { mapChrome } from '../../theme/mapChrome.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 /**
@@ -82,8 +88,10 @@ export interface MapHeaderProps {
   area?: string | null;
   /** Safe-area top inset. The screen owns useSafeAreaInsets, not this bar. */
   topInset?: number;
-  /** Tap the hamburger. */
+  /** Tap the hamburger. Without it there is none. */
   onMenuPress?: () => void;
+  /** Leaves the start of the row to the round "Back" button of MapTopControls, which is as tall as this field. */
+  besideBack?: boolean;
   /** Tap the city/area selector. */
   onCityPress?: () => void;
   /** Tap search. */
@@ -128,6 +136,7 @@ export function MapHeader({
   area,
   topInset = 0,
   onMenuPress,
+  besideBack = false,
   onCityPress,
   onSearchPress,
   onLayersPress,
@@ -141,11 +150,16 @@ export function MapHeader({
       : null;
 
   return (
-    <View style={[s.container, { top: topInset }]} pointerEvents="box-none">
+    <View style={[s.container, besideBack && s.besideBack, { top: topInset }]} pointerEvents="box-none">
       <View style={s.bar}>
         {/* ☰ Menu */}
-        <IconButton label="Open menu" onPress={onMenuPress}>
-          <Menu size={icon.s20} color={mapChrome.textOnDark} />
+        {onMenuPress ? <IconButton label="Open menu" onPress={onMenuPress}>
+          <Menu size={21} color={mapInk.words} strokeWidth={2.3} />
+        </IconButton> : null}
+
+        {/* Search */}
+        <IconButton label="Search the map" onPress={onSearchPress}>
+          <Search size={21} color={mapInk.words} strokeWidth={2.4} />
         </IconButton>
 
         {/* Current city / area selector */}
@@ -171,13 +185,8 @@ export function MapHeader({
               </Text>
             ) : null}
           </View>
-          <ChevronDown size={icon.s16} color={mapChrome.textOnDarkMute} />
+          <ChevronDown size={19} color={mapInk.quiet} strokeWidth={2.4} />
         </Pressable>
-
-        {/* Search */}
-        <IconButton label="Search the map" onPress={onSearchPress}>
-          <Search size={icon.s20} color={mapChrome.textOnDark} />
-        </IconButton>
 
         {/* Layers */}
         <IconButton
@@ -185,7 +194,7 @@ export function MapHeader({
           onPress={onLayersPress}
           badge={customisedLayerCount > 0}
         >
-          <Layers size={icon.s20} color={mapChrome.textOnDark} />
+          <Layers size={21} color={mapInk.words} strokeWidth={2.2} />
         </IconButton>
       </View>
     </View>
@@ -195,22 +204,23 @@ export function MapHeader({
 const s = StyleSheet.create({
   container: {
     position: 'absolute',
-    left: space.md,
-    right: space.md,
+    left: MAP_EDGE,
+    right: MAP_EDGE,
     // Above MapTopControls (20) so the controls hang beneath the header
     // rather than over it.
     zIndex: 30,
   },
+  besideBack: { left: MAP_EDGE + MAP_HEADER_HEIGHT + MAP_GAP },
   bar: {
     height: MAP_HEADER_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: mapChrome.surfaceTranslucent,
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
+    backgroundColor: mapChrome.surface,
+    borderRadius: radius.pill,
+    borderWidth: 1,
     borderColor: mapChrome.hairlineStrong,
-    paddingHorizontal: space.xs,
-    gap: space.xs,
+    paddingHorizontal: 5,
+    ...mapChrome.float,
   },
   iconBtn: {
     // 44 is the HIG minimum touch target — deliberately not an `icon` token,
@@ -219,47 +229,46 @@ const s = StyleSheet.create({
     height: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: radius.sm,
+    borderRadius: radius.pill,
   },
-  pressed: {
-    backgroundColor: mapChrome.surfaceInset,
-  },
+  pressed: mapLook.pressed,
   citySelector: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.xs,
+    gap: 3,
     minHeight: 44,
-    paddingHorizontal: space.sm,
-    borderRadius: radius.sm,
+    paddingLeft: 2,
+    paddingRight: 6,
   },
   cityText: {
     flexShrink: 1,
   },
   cityName: {
-    ...t.bodyStrong,
-    fontSize: 15,
-    color: mapChrome.textOnDark,
-    textAlign: 'center',
+    fontSize: 18,
+    lineHeight: 22,
+    fontWeight: '800',
+    letterSpacing: -0.55,
+    color: mapInk.words,
   },
   cityNamePlaceholder: {
-    color: mapChrome.textOnDarkFaint,
-    fontWeight: '600',
+    color: mapInk.quiet,
+    fontWeight: '700',
   },
   areaName: {
-    ...t.stamp,
-    color: mapChrome.textOnDarkMute,
-    textAlign: 'center',
-    marginTop: 1,
+    fontSize: 13,
+    lineHeight: 16,
+    fontWeight: '600',
+    letterSpacing: -0.1,
+    color: mapInk.quiet,
   },
   badgeDot: {
     position: 'absolute',
     top: 9,
-    right: 10,
-    width: dot.s7,
-    height: dot.s7,
-    borderRadius: dot.s7 / 2,
-    backgroundColor: mapChrome.signal,
+    right: 9,
+    width: dot.s8,
+    height: dot.s8,
+    borderRadius: dot.s8 / 2,
+    backgroundColor: brand.orange,
   },
 });

@@ -116,7 +116,7 @@ describe('§34 "Show neighborhood only" (census-media §36)', () => {
     assert.equal(DISCLOSURE.neighborhood_only.release, 'now');
     const hint = locationPrivacyHint('neighborhood_only', { hasPlace: true });
     assert.match(hint, /Nobody sees the place you tagged/);
-    assert.match(hint, /At most its neighbourhood/);
+    assert.match(hint, /At most its neighborhood/);
     assert.doesNotMatch(hint, /with the place/);
   });
   it('is sent as itself (not dropped like `none`)', () => {

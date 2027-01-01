@@ -60,7 +60,7 @@ it('a refusal is shown with the server\'s message, and the scope drawn does not 
   await waitFor(() => screen.getByTestId('plan-privacy-p1'));
   await fireEvent.press(screen.getByTestId('plan-privacy-set-p1-public'));
   await waitFor(() => screen.getByTestId('plan-privacy-refused-p1'));
-  expect(screen.getByText(/Not changed — Only the person who added this plan can make it visible to more people\./)).toBeTruthy();
+  expect(screen.getByText(/Not changed: Only the person who added this plan can make it visible to more people\./)).toBeTruthy();
   expect(screen.queryByTestId('plan-privacy-saved-p1')).toBeNull();
   expect(screen.getByTestId('plan-privacy-scope-p1').props.children).toEqual(['Seen by: ', 'Trip crew']);
 });
@@ -324,7 +324,7 @@ describe('while a choice whose reply was lost may still take effect', () => {
       const load = jest.fn().mockResolvedValue(own);
       await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} />);
       await press('public');
-      expect(screen.getByText(/Not changed — Only the person/)).toBeTruthy();
+      expect(screen.getByText(/Not changed: Only the person/)).toBeTruthy();
       expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL.crew);
       await wait(60_000);
       expect(load).toHaveBeenCalledTimes(1);
@@ -378,7 +378,7 @@ describe('while a choice whose reply was lost may still take effect', () => {
       const load = jest.fn().mockResolvedValue(own);
       await render(<TripPlanPrivacyCard tripId="t-unsent" currentUserId="me" load={load} />);
       await press('public');
-      expect(screen.getByText(/Not changed — nothing was sent \(not signed in\)/)).toBeTruthy();
+      expect(screen.getByText(/Not changed: nothing was sent \(not signed in\)/)).toBeTruthy();
       expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL.crew);
       expect(screen.queryByText(/may still take effect|could not confirm/)).toBeNull();
       expect(http).not.toHaveBeenCalled();
@@ -507,7 +507,7 @@ describe('while a choice whose reply was lost may still take effect', () => {
         Object.assign(server.plan, { scope: 'private', at: 5 });
         await press('public');
         expect(http).toHaveBeenCalledTimes(1);
-        expect(screen.getByText(/Not changed — This plan was changed after you last saw it/)).toBeTruthy();
+        expect(screen.getByText(/Not changed: This plan was changed after you last saw it/)).toBeTruthy();
         expect(seenBy()).toBe(PRIVACY_SCOPE_LABEL.private);
         await press('public');
         expect(server.plan.scope).toBe('public');
@@ -594,7 +594,7 @@ it('a plan read that failed is said, not drawn as no plans; Try again re-reads; 
     .mockResolvedValueOnce({ state: 'ok', data: [] });
   await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} />);
   await waitFor(() => screen.getByTestId('plan-privacy-read-failed'));
-  expect(screen.getByText(/Couldn.t read this trip.s plan — the server gave no usable answer/)).toBeTruthy();
+  expect(screen.getByText(/Couldn.t read this trip.s plan: the server gave no usable answer/)).toBeTruthy();
   expect(screen.queryByTestId('plan-privacy-empty')).toBeNull();
   await fireEvent.press(screen.getByTestId('plan-privacy-reread'));
   await waitFor(() => screen.getByTestId('plan-privacy-empty'));
@@ -622,7 +622,7 @@ it('a shared read that failed keeps the server\'s words, and Try again asks the 
     .mockRejectedValueOnce(new TripPlanReadError(503, { message: 'The plan is busy' }))
     .mockResolvedValue(planAnswer);
   await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" loadPlans={shareCardRead<TripPlanResult>(fetchPlan)} />);
-  await waitFor(() => screen.getByText(/Couldn.t read this trip.s plan — The plan is busy/));
+  await waitFor(() => screen.getByText(/Couldn.t read this trip.s plan: The plan is busy/));
   await fireEvent.press(screen.getByTestId('plan-privacy-reread'));
   await waitFor(() => screen.getByTestId('plan-privacy-p1'));
   expect(fetchPlan).toHaveBeenCalledTimes(2);

@@ -17,7 +17,7 @@ jest.mock('react-native', () => {
   const MockModal = ({ children, visible }: { children?: React.ReactNode; visible?: boolean }) =>
     visible ? R.createElement(actual.View, { testID: 'picker-sheet' }, children) : null;
   const immediate = () => ({ start: (cb?: (r: { finished: boolean }) => void) => cb?.({ finished: true }), stop() {}, reset() {} });
-  const MockAnimated = Object.assign({}, actual.Animated, { timing: immediate, spring: immediate });
+  const MockAnimated = Object.assign({}, actual.Animated, { timing: immediate, spring: immediate, loop: immediate });
   return new Proxy(actual, { get(target, prop, receiver) {
     if (prop === 'Modal') return MockModal;
     if (prop === 'ActivityIndicator') return () => null;

@@ -21,8 +21,9 @@
  * Highlight has no place to act on).
  */
 import React, { useCallback, useEffect, useState } from 'react';
+import { brand } from '../../../theme/brand.ts';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
-import { Repeat, ListPlus, MapPin, Bookmark } from 'lucide-react-native';
+import { Repeat, ListPlus, MapPin, Bookmark, type LucideIcon } from 'lucide-react-native';
 import { closeThenNavigate } from '../../../lib/deferredNavigate.ts';
 import { useDraftDismiss } from '../../../components/ui/Modal.tsx';
 import { saveMemory } from '../../../services/memorySocial.ts';
@@ -36,7 +37,7 @@ const LABEL: Record<string, string> = { DO_THIS: 'Do this', ADD_TO_TRIP: 'Add to
 export const UNCHECKED_REASONS: ReadonlySet<string> = new Set([
   'SOURCE_UNREADABLE', 'SOURCE_STORE_UNAVAILABLE', 'PLACE_UNREADABLE', 'PRIVACY_UNREADABLE',
 ]);
-const ICON: Record<string, React.ComponentType<{ size?: number; color?: string }>> = {
+const ICON: Record<string, LucideIcon> = {
   DO_THIS: Repeat, ADD_TO_TRIP: ListPlus, VIEW_PLACE: MapPin, SAVE: Bookmark,
 };
 
@@ -110,7 +111,7 @@ export function HighlightActionChips({ highlightId, onClose }: { highlightId: st
             accessibilityRole="button"
             accessibilityLabel={isSave && saved === 'saved' ? 'Saved' : LABEL[a]} accessibilityState={{ busy: isSave && saved === 'saving' }}
           >
-            {isSave && saved === 'saving' ? <ActivityIndicator size="small" color="#fff" /> : <Icon size={14} color="#fff" />}
+            {isSave && saved === 'saving' ? <ActivityIndicator size="small" color={brand.ink} /> : <Icon size={18} color={brand.ink} strokeWidth={2.3} />}
             <Text style={s.chipText}>{isSave && saved === 'saved' ? 'Saved' : LABEL[a]}</Text>
           </Pressable>
         );
@@ -123,11 +124,12 @@ export function HighlightActionChips({ highlightId, onClose }: { highlightId: st
 
 const s = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 8 },
+  // White on the picture: the one thing here that leads into a trip.
   chip: {
-    flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 5, paddingHorizontal: 10,
-    borderRadius: 999, borderWidth: 1, borderColor: 'rgba(255,255,255,0.45)', backgroundColor: 'rgba(17,17,15,0.35)',
+    flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 44, paddingVertical: 8, paddingHorizontal: 16,
+    borderRadius: 999, backgroundColor: brand.paper,
   },
-  chipText: { color: '#fff', fontSize: 13, fontWeight: '600' },
-  note: { color: 'rgba(250,249,246,0.85)', fontSize: 12 },
-  link: { color: '#fff', fontSize: 12, fontWeight: '700', textDecorationLine: 'underline' },
+  chipText: { color: brand.ink, fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25 },
+  note: { color: '#fff', fontSize: 14, lineHeight: 19 },
+  link: { color: '#fff', fontSize: 15, lineHeight: 20, fontWeight: '800', letterSpacing: -0.25, paddingVertical: 12 },
 });

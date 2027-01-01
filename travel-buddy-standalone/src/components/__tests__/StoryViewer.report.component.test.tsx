@@ -33,6 +33,7 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('../interaction/UserIdentityLink.tsx', () => ({ UserIdentityLink: ({ children }: { children: React.ReactNode }) => children }));
 // NOTE: intentionally exhaustive — media hydration signs URLs through the API.
 jest.mock('../ui/DisplayMediaImage.tsx', () => ({
+  AvatarImage: () => null,
   DisplayMediaImage: ({ onLoad }: { onLoad: () => void }) => { require('react').useEffect(() => { onLoad(); }, [onLoad]); return null; },
 }));
 // NOTE: intentionally exhaustive — the shared player decodes native media.
@@ -110,7 +111,7 @@ it('sends the story that was on the screen, however long the words took, and the
   expect([sees('caption one'), ...now()]).toEqual([true, ...WITH_THE_SHEET]);
   await send();
   expect(mockReport.mock.calls).toEqual([[{ subjectType: 'story', subjectId: 'one', category: 'spam', details: 'the same text every day', threadId: undefined, imageUrl: undefined }]]);
-  expect(sees('Thanks — our team will review this.')).toBe(true);
+  expect(sees('Thanks. Our team will review this.')).toBe(true);
   await press('Done');
   await wait(MOVE_MS + 40);
   expect([sees('caption one'), ...now()]).toEqual([true, ...ONLY_THE_VIEWER]);
@@ -124,8 +125,8 @@ it('says that nothing was sent when the server refuses, and keeps the words', as
   await open();
   await report();
   await send();
-  expect(alert.mock.calls.map((call: unknown[]) => call.slice(0, 2))).toEqual([['Error', 'This content could not be found.']]);
-  expect([sees('Thanks — our team will review this.'), screen.getByLabelText('Additional report details (optional)').props.value]).toEqual([false, 'the same text every day']);
+  expect(alert.mock.calls.map((call: unknown[]) => call.slice(0, 2))).toEqual([['There was a problem', 'This content could not be found.']]);
+  expect([sees('Thanks. Our team will review this.'), screen.getByLabelText('Additional report details (optional)').props.value]).toEqual([false, 'the same text every day']);
   alert.mockRestore();
 });
 

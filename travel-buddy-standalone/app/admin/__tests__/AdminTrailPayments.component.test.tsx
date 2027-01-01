@@ -1,6 +1,7 @@
 /** Trail payments that somebody has to settle: why each is listed, finding one, asking to cancel one, closing the case of a paid one, credits that go back by themselves or are taken over, and money that was sent back by hand. */
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
+import { dayTime } from '../../../src/lib/dateTime/dayTime';
 
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -360,7 +361,7 @@ it('says what the payer can take and never asked for, and nothing else about it'
   await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(5)); expect(screen.getAllByText(text)).toHaveLength(1); expect(screen.getByText('USD 10.00 of it has to be sent back by hand.')).toBeTruthy();
 });
 
-const quiet = { ...paid, others_unpaid: false, case_open: false }, take = (refundNo: number, n = 5) => `trail-refund-take-${refundNo}-${uid(n)}`, local = (at: string) => new Date(at).toLocaleString();
+const quiet = { ...paid, others_unpaid: false, case_open: false }, take = (refundNo: number, n = 5) => `trail-refund-take-${refundNo}-${uid(n)}`, local = dayTime;
 const SOON = new Date(Date.now() + 86_400_000).toISOString(), LATE = '2026-12-20T10:00:00Z', FIRST = /^To send it by hand instead, take it over first\. From then on neither the payer nor the app sends it, so you have to\./;
 const waiting = { ...quiet, unclaimed: 200, by_itself: [alone('credit-a', 200, 'waits', { from: SOON })] };
 const taken = { ...quiet, case_open: true, credit_held: true, return_owed: 200, refunds: [refund('credit-a', 200, 'held')], by_itself: [alone('credit-a', 200, 'taken', { case: 'CASE-9', since: LATE })] };

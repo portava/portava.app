@@ -1,17 +1,18 @@
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
-  Alert, View, Text, Pressable, ScrollView, ActivityIndicator, StyleSheet, Platform, findNodeHandle, Animated,
+  Alert, View, Text, Pressable, ScrollView, StyleSheet, Platform, findNodeHandle, Animated,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Plus, Lock, Map as MapIcon, List, RotateCcw, AlertTriangle, Settings2, RefreshCw, Route } from 'lucide-react-native';
+import { ArrowRight, Plus, Lock, Map as MapIcon, List, RotateCcw, AlertTriangle, Settings2, RefreshCw, Route } from 'lucide-react-native';
 import type { TripPlanItem, TripPlanCategory } from '../../../types/models.ts';
 import { fetchTripPlan, fetchTripPlanMap, type TripPlanResult } from './tripPlan.ts';
 import { useTripPlanMap, visibleMapStops } from './useTripPlanMap.ts';
 import { usePlanSync } from '../../../hooks/usePlanSync.ts';
 import { planDay, planEndInstant, planTimeKey } from '../../../lib/planTime.ts';
 import { localDateKey } from '../../../utils/localDate.ts'; import { formatISODay } from '../../../lib/dateTime/formatters.ts';
-import { color, space, radius, type as t, avatar, dot } from '../../../theme/tokens.ts';
+import { avatar, dot } from '../../../theme/tokens.ts'; import { brand, corner, displayText, voice } from '../../../theme/brand.ts';
+import { CityPhoto } from '../../../components/ui/CityPhoto.tsx'; import { CardWaiting, SIDE } from '../shared/tripLook.tsx'; import { PanelLead, PlanButton, PlanOutage, planCard } from './planKit.tsx';
 import { AddToPlanSheet } from '../../../components/AddToPlanSheet.tsx';
 import { TimelineView, type DayBucket } from '../../../components/itinerary/TimelineView.tsx';
 import { ItineraryMapView } from '../../../components/itinerary/MapView';
@@ -115,23 +116,30 @@ function DayChipBar({
   tripStartDate?: string | null;
 }) {
   'use no memo'; if (buckets.length <= 1) return null;
+  const plans = buckets.reduce((sum, b) => sum + b.items.length, 0);
   return (
     <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={dc.strip} style={dc.scroll}>
       <Pressable
         accessibilityRole="button"
-        accessibilityState={{ selected: Boolean(activeDay === 'all') }}
-        style={[dc.chip, activeDay === 'all' && dc.chipActive]} onPress={() => onPick('all')}>
-        <Text style={[dc.chipText, activeDay === 'all' && dc.chipTextActive]}>All</Text>
+        accessibilityState={{ selected: Boolean(activeDay === 'all') }} aria-pressed={Boolean(activeDay === 'all')}
+        style={({ pressed }) => [dc.day, activeDay === 'all' && dc.dayOn, pressed && ps.pressed]} onPress={() => onPick('all')}>
+        <Text style={[dc.name, activeDay === 'all' && dc.nameOn]}>All</Text>
+        <Text style={[dc.date, activeDay === 'all' && dc.dateOn]}>{plans} plan{plans === 1 ? '' : 's'}</Text>
       </Pressable>
       {buckets.map((b) => {
-        const on = activeDay === b.key;
+        const on = activeDay === b.key, name = dayChipLabel(b.key, tripStartDate);
+        // The date below the name of the day, where the name is not the date already.
+        const date = b.key === '__unscheduled__' ? null : formatISODay(b.key, undefined, { month: 'short', day: 'numeric' });
         return (
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ selected: Boolean(on) }}
-            key={b.key} style={[dc.chip, on && dc.chipActive]} onPress={() => onPick(b.key)}>
-            <Text style={[dc.chipText, on && dc.chipTextActive]}>{dayChipLabel(b.key, tripStartDate)}</Text>
-            {b.items.length > 0 && <View style={[dc.dot, on && dc.dotActive]} />}
+            accessibilityState={{ selected: Boolean(on) }} aria-pressed={Boolean(on)}
+            key={b.key} style={({ pressed }) => [dc.day, on && dc.dayOn, pressed && ps.pressed]} onPress={() => onPick(b.key)}>
+            <Text style={[dc.name, on && dc.nameOn]}>{name}</Text>
+            <View style={dc.under}>
+              {date && date !== name ? <Text style={[dc.date, on && dc.dateOn]}>{date}</Text> : null}
+              {b.items.length > 0 && <View style={dc.dot} />}
+            </View>
           </Pressable>
         );
       })}
@@ -154,9 +162,10 @@ function CategoryChipBar({
         return (
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ selected: Boolean(on) }}
-            key={c.key} style={[cc.chip, on && cc.chipActive]} onPress={() => onPick(c.key)}>
-            <Text style={[cc.chipText, on && cc.chipTextActive]}>{c.label}</Text>
+            accessibilityState={{ selected: Boolean(on) }} aria-pressed={Boolean(on)}
+            key={c.key} style={({ pressed }) => [cc.chip, pressed && ps.pressed]} onPress={() => onPick(c.key)}>
+            <Text style={[cc.chipText, on && cc.chipTextOn]}>{c.label}</Text>
+            <View style={[cc.bar, on && cc.barOn]} />
           </Pressable>
         );
       })}
@@ -168,9 +177,8 @@ function CategoryChipBar({
 
 function PlanLockedView() {
   return (
-    <View style={lk.wrap}>
-      <View style={lk.iconWrap}><Lock size={22} color={color.mute} /></View>
-      <Text style={lk.title}>Members-only</Text>
+    <View style={planCard.panel}>
+      <PanelLead icon={Lock} title="Members-only" />
       <Text style={lk.body}>Join this trip to see and collaborate on the day-by-day plan.</Text>
     </View>
   );
@@ -180,9 +188,8 @@ function PlanLockedView() {
 
 function PendingInviteView() {
   return (
-    <View style={lk.wrap}>
-      <View style={lk.iconWrap}><Lock size={22} color={color.signal} /></View>
-      <Text style={lk.title}>Invite pending</Text>
+    <View style={planCard.panel}>
+      <PanelLead icon={Lock} title="Invite pending" />
       <Text style={lk.body}>Accept your trip invite to contribute to the plan.</Text>
     </View>
   );
@@ -197,16 +204,16 @@ function ViewToggle({ mode, onChange }: { mode: ViewMode; onChange: (m: ViewMode
     <View style={vt.wrap}>
       <Pressable
         accessibilityRole="button"
-        accessibilityState={{ selected: Boolean(mode === 'timeline') }}
-        style={[vt.btn, mode === 'timeline' && vt.btnActive]} onPress={() => onChange('timeline')}>
-        <List size={14} color={mode === 'timeline' ? '#fff' : color.mute} />
+        accessibilityState={{ selected: Boolean(mode === 'timeline') }} aria-pressed={Boolean(mode === 'timeline')}
+        style={({ pressed }) => [vt.btn, mode === 'timeline' && vt.btnActive, pressed && ps.pressed]} onPress={() => onChange('timeline')}>
+        <List size={18} strokeWidth={2.3} color={mode === 'timeline' ? brand.paper : brand.ink} />
         <Text style={[vt.btnText, mode === 'timeline' && vt.btnTextActive]}>Timeline</Text>
       </Pressable>
       <Pressable
         accessibilityRole="button"
-        accessibilityState={{ selected: Boolean(mode === 'map') }}
-        style={[vt.btn, mode === 'map' && vt.btnActive]} onPress={() => onChange('map')}>
-        <MapIcon size={14} color={mode === 'map' ? '#fff' : color.mute} />
+        accessibilityState={{ selected: Boolean(mode === 'map') }} aria-pressed={Boolean(mode === 'map')}
+        style={({ pressed }) => [vt.btn, mode === 'map' && vt.btnActive, pressed && ps.pressed]} onPress={() => onChange('map')}>
+        <MapIcon size={18} strokeWidth={2.3} color={mode === 'map' ? brand.paper : brand.ink} />
         <Text style={[vt.btnText, mode === 'map' && vt.btnTextActive]}>Map</Text>
       </Pressable>
     </View>
@@ -273,9 +280,11 @@ export function TripPlanSection({
   isOwner,
   isPendingInvite,
   tripStartDate,
-  tripEndDate,
+  tripEndDate, timezone,
   pageScrollRef,
+  topRoom = 16,
   onSafeReturnSign,
+  onKnownEmpty,
   addRef,
 }: {
   editBuffer?: PlanEditBuffer;
@@ -286,10 +295,14 @@ export function TripPlanSection({
   isOwner: boolean;
   isPendingInvite?: boolean;
   tripStartDate?: string | null;
-  tripEndDate?: string | null;
+  tripEndDate?: string | null; /** Where the trip takes place, "Asia/Tokyo"; null while it is not known. */ timezone?: string | null;
   pageScrollRef?: React.RefObject<ScrollView | null>;
+  /** What the page keeps free above a stop that it scrolls to: a bar may lie over it. */
+  topRoom?: number;
   /** What the page says while Safe Return is being checked for a stop, or null. Drawn there, it is in view wherever the page is scrolled to. */
   onSafeReturnSign?: (text: string | null) => void;
+  /** Whether the plan was read and has nothing in it. While it is read, or could not be, that is not known. */
+  onKnownEmpty?: (empty: boolean) => void;
   /** Lets the page open this plan's own form, filled in. */
   addRef?: React.RefObject<PlanAdd | null>;
 }) {
@@ -300,7 +313,7 @@ export function TripPlanSection({
   const loadedFor = useRef<string | null>(null);
   const scope = JSON.stringify([tripId, currentUserId]);
   const loading = reading === 'initial';
-  const [refreshFailed, setRefreshFailed] = useState(false);
+  const [refreshFailed, setRefreshFailed] = useState(false); const [readOf, setReadOf] = useState<string | null>(null);
   const [canEdit, setCanEdit] = useState(false); const [incomplete, setIncomplete] = useState(false); const [tripZones, setTripZones] = useState<TripPlanResult['tripZones']>();
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [asked, setAsked] = useState<{ n: number; request: PlanAddRequest | null }>({ n: 0, request: null });
@@ -343,6 +356,8 @@ export function TripPlanSection({
     onSafeReturnSign?.(safeReturnSign);
     return () => onSafeReturnSign?.(null);
   }, [safeReturnSign, onSafeReturnSign]);
+  const knownEmpty = readOf === scope && !accessDenied && !incomplete && items.length === 0;
+  useEffect(() => { onKnownEmpty?.(knownEmpty); }, [knownEmpty, onKnownEmpty]);
   // Goes up with every setup asked for, and with every other sheet of the plan that opens.
   const setupAsked = useRef(0);
   const setUpSafeReturn = useCallback((item: TripPlanItem) => {
@@ -469,7 +484,7 @@ export function TripPlanSection({
         applyOutdated(result);
       }
       reconcileEdit(result, loadedFor.current !== scope);
-      loadedFor.current = scope;
+      loadedFor.current = scope; setReadOf(scope);
       setRefreshFailed(false);
       setAccessDenied(false);
       setReadFailed(false);
@@ -563,11 +578,11 @@ export function TripPlanSection({
       if (nodeHandle == null) return;
       warnedItemRef.current.measureLayout(
         nodeHandle,
-        (_x, y) => { pageScrollRef.current?.scrollTo({ y: Math.max(0, y - 16), animated: true }); },
+        (_x, y) => { pageScrollRef.current?.scrollTo({ y: Math.max(0, y - topRoom), animated: true }); },
         () => {},
       );
     }, 120);
-  }, [items, pageScrollRef]);
+  }, [items, pageScrollRef, topRoom]);
 
   // The stops after a confirmed write. A refresh may have withheld one meanwhile: that stays until the next read.
   const afterWrite = useCallback((updater: (prev: TripPlanItem[]) => TripPlanItem[]) => {
@@ -658,59 +673,63 @@ export function TripPlanSection({
           },
         ]}
       >
-        <RefreshCw size={11} color={color.onInk} />
+        <RefreshCw size={16} strokeWidth={2.4} color={brand.paper} />
         <Text style={ps.updatedToastText}>Plan updated</Text>
       </Animated.View>
 
       {/* Header */}
       <View style={ps.head}>
-        <Text style={ps.title}>Trip Plan</Text>
+        <Text accessibilityRole="header" style={ps.title}>Trip Plan</Text>
         <View style={{ flex: 1 }} />
-        {!accessDenied && hasContent && (
-          <ViewToggle mode={viewMode} onChange={handleViewModeChange} />
-        )}
         {!accessDenied && (
           <>
-            <Pressable accessibilityRole="button" accessibilityLabel="Refresh trip plan" style={ps.refreshBtn} onPress={load} hitSlop={8}>
-              <RotateCcw size={15} color={color.mute} />
+            <Pressable accessibilityRole="button" accessibilityLabel="Refresh trip plan" style={({ pressed }) => [ps.round, pressed && ps.pressed]} onPress={load}>
+              <RotateCcw size={19} strokeWidth={2.3} color={brand.ink} />
             </Pressable>
             {isOwner && (
-              <Pressable accessibilityRole="button" accessibilityLabel="Trip plan settings" style={ps.settingsBtn} onPress={() => setSettingsOpen(true)} hitSlop={8}>
-                <Settings2 size={15} color={color.mute} />
-              </Pressable>
-            )}
-            {hasContent && (
-              <Pressable accessibilityRole="button" style={ps.routeBtn} onPress={() => setRouteBuilderOpen(true)} hitSlop={8}>
-                <Route size={14} color={color.deep} />
-                <Text style={ps.routeBtnText}>Route</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Trip plan settings" style={({ pressed }) => [ps.round, pressed && ps.pressed]} onPress={() => setSettingsOpen(true)}>
+                <Settings2 size={19} strokeWidth={2.3} color={brand.ink} />
               </Pressable>
             )}
             {canEdit && (
-              <Pressable accessibilityRole="button" style={ps.addBtn} onPress={() => openAdd(null)}>
-                <Plus size={15} color={color.onInk} />
+              <Pressable accessibilityRole="button" style={({ pressed }) => [ps.addBtn, pressed && ps.pressed]} onPress={() => openAdd(null)}>
+                <Plus size={20} strokeWidth={2.6} color={brand.paper} />
                 <Text style={ps.addBtnText}>Add</Text>
               </Pressable>
             )}
           </>
         )}
       </View>
+      {!accessDenied && hasContent && (
+        <View style={ps.ways}>
+          <ViewToggle mode={viewMode} onChange={handleViewModeChange} />
+          <Pressable accessibilityRole="button" style={({ pressed }) => [ps.routeBtn, pressed && ps.pressed]} onPress={() => setRouteBuilderOpen(true)}>
+            <Route size={18} strokeWidth={2.3} color={brand.ink} />
+            <Text style={ps.routeBtnText}>Route</Text>
+          </Pressable>
+        </View>
+      )}
 
-      {!loading && !accessDenied && incomplete && <Text style={[ps.readOnlyText, { flex: 0, marginHorizontal: space.lg, marginBottom: space.sm }]} testID="trip-plan-incomplete">We could not check everything that was shared with you. A plan may be missing, or be shown only as “Private plan”.</Text>}{/* Read-only notice for members without edit permission */}
+      {!loading && !accessDenied && incomplete && <Text style={ps.note} testID="trip-plan-incomplete">We could not check everything that was shared with you. A plan may be missing, or be shown only as “Private plan”.</Text>}
+      {/* Read-only notice for members without edit permission */}
       {!loading && !accessDenied && !canEdit && !isOwner && items.length > 0 && (
         <View style={ps.readOnlyBanner}>
-          <Lock size={12} color={color.mute} />
+          <Lock size={18} strokeWidth={2.2} color={brand.ink} />
           <Text style={ps.readOnlyText}>Only the organizer can edit this plan</Text>
         </View>
       )}
 
       {/* Warning summary banner */}
       {!loading && !accessDenied && warnCount > 0 && (
-        <Pressable accessibilityRole="button" style={ps.warnBanner} onPress={handleNeedsAttention}>
-          <AlertTriangle size={12} color="#8B5E00" />
-          <Text style={ps.warnBannerText}>
-            {warnCount} item{warnCount !== 1 ? 's' : ''} need{warnCount === 1 ? 's' : ''} attention
-          </Text>
-          <Text style={ps.warnBannerLink}>Jump to first →</Text>
+        <Pressable accessibilityRole="button" style={({ pressed }) => [ps.warnBanner, pressed && ps.pressed]} onPress={handleNeedsAttention}>
+          <AlertTriangle size={24} strokeWidth={2.2} color={brand.ink} />
+          <View style={ps.warnWords}>
+            <Text style={planCard.title}>
+              {warnCount} item{warnCount !== 1 ? 's' : ''} need{warnCount === 1 ? 's' : ''} attention
+            </Text>
+            <Text style={ps.warnLink}>Jump to first</Text>
+          </View>
+          <ArrowRight size={22} strokeWidth={2.4} color={brand.ink} />
         </Pressable>
       )}
 
@@ -727,13 +746,10 @@ export function TripPlanSection({
           {warnCount > 0 && (
             <View style={wf.row}>
               <Pressable
-                accessibilityRole="button" accessibilityState={{ selected: showWarningsOnly }} style={[wf.chip, showWarningsOnly && wf.chipActive]}
+                accessibilityRole="button" accessibilityState={{ selected: showWarningsOnly }} aria-pressed={showWarningsOnly} style={({ pressed }) => [wf.chip, showWarningsOnly && wf.chipActive, pressed && ps.pressed]}
                 onPress={() => setShowWarningsOnly((v) => !v)}
               >
-                <AlertTriangle
-                  size={11}
-                  color={showWarningsOnly ? '#8B5E00' : color.mute}
-                />
+                <AlertTriangle size={17} strokeWidth={2.3} color={showWarningsOnly ? brand.accent : brand.ink} />
                 <Text style={[wf.chipText, showWarningsOnly && wf.chipTextActive]}>
                   Warnings ({warnCount})
                 </Text>
@@ -743,31 +759,32 @@ export function TripPlanSection({
         </>
       )}
 
-      {loading && <ActivityIndicator color={color.signal} style={{ marginVertical: space.lg }} />}
+      {loading && <><CardWaiting label="Reading the trip plan" /><CardWaiting /></>}
 
       {/* The trip owner/creator is always a member — never show the members-only
           gate for them, even if the server response briefly looked denied. */}
       {!loading && accessDenied && !isOwner && (isPendingInvite ? <PendingInviteView /> : <PlanLockedView />)}
 
       {!loading && refreshFailed && (
-        <Text accessibilityRole="alert" style={ps.emptyBody}>Could not refresh the trip plan. Showing the last available plan.</Text>
+        <Text accessibilityRole="alert" style={ps.note}>Could not refresh the trip plan. Showing the last available plan.</Text>
       )}
       {!loading && readFailed && (
-        <Text accessibilityRole="alert" style={ps.emptyBody}>Could not load the trip plan. Use Refresh trip plan to try again.</Text>
+        <View style={ps.outage}>
+          <RotateCcw size={24} strokeWidth={2.2} color={brand.ink} />
+          <Text accessibilityRole="alert" style={ps.outageText}>Could not load the trip plan. Use Refresh trip plan to try again.</Text>
+        </View>
       )}
       {!loading && !accessDenied && !readFailed && items.length === 0 && (
-        <View style={ps.empty}>
-          <Text style={ps.emptyTitle}>No plans yet.</Text>
-          <Text style={ps.emptyBody}>
-            {canEdit
-              ? 'Add places, meetups, or activities to build your day-by-day itinerary.'
-              : 'The organizer hasn\'t added any items yet.'}
-          </Text>
-          {canEdit && (
-            <Pressable accessibilityRole="button" style={ps.emptyBtn} onPress={() => openAdd(null)}>
-              <Text style={ps.emptyBtnText}>Add your first item</Text>
-            </Pressable>
-          )}
+        <View style={ps.emptyRoom}>
+          <CityPhoto scene="coast" shade="even" width={900} height={640} style={ps.empty}>
+            <Text accessibilityRole="header" style={ps.emptyTitle}>No plans yet.</Text>
+            <Text style={ps.emptyBody}>
+              {canEdit
+                ? 'Add places, meetups, or activities to build your day-by-day itinerary.'
+                : 'The organizer hasn\'t added any items yet.'}
+            </Text>
+            {canEdit && <PlanButton icon={Plus} label="Add your first item" onPress={() => openAdd(null)} style={ps.emptyBtn} />}
+          </CityPhoto>
         </View>
       )}
 
@@ -776,7 +793,7 @@ export function TripPlanSection({
           buckets={visibleBuckets}
           categoryFiltered={activeCat !== 'all'}
           onOrderUncertain={refreshOrder}
-          tripStartDate={tripStartDate}
+          tripStartDate={tripStartDate} timezone={timezone}
           tripId={tripId}
           currentUserId={currentUserId}
           isOwner={isOwner}
@@ -793,12 +810,7 @@ export function TripPlanSection({
 
       {!loading && !accessDenied && hasContent && viewMode === 'map' && (
         map.failed ? (
-          <View style={ps.empty}>
-            <Text accessibilityRole="alert" style={ps.emptyBody}>Could not load the shared map.</Text>
-            <Pressable accessibilityRole="button" style={ps.emptyBtn} onPress={map.retry}>
-              <Text style={ps.emptyBtnText}>Retry map</Text>
-            </Pressable>
-          </View>
+          <PlanOutage alert title="Could not load the shared map." onRetry={map.retry} retryLabel="Retry map" />
         ) : (
           <ItineraryMapView
             items={visibleMapStops(tripId, map.rows, filteredItems)}
@@ -938,68 +950,73 @@ export function TripPlanSection({
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const ps = StyleSheet.create({
-  wrap:           { marginTop: space.lg },
-  head:           { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', paddingHorizontal: space.lg, marginBottom: space.sm, gap: 8 },
-  title:          { ...t.title, color: color.ink, fontSize: 20 },
-  refreshBtn:     { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md },
-  settingsBtn:    { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md },
-  routeBtn:       { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderColor: color.deep, borderRadius: radius.md, paddingHorizontal: 8, paddingVertical: 5 },
-  routeBtnText:   { ...t.small, color: color.deep, fontWeight: '600' },
-  addBtn:         { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: color.deep, borderRadius: radius.md, paddingHorizontal: 10, paddingVertical: 6 },
-  addBtnText:     { ...t.small, color: color.onInk, fontWeight: '700' },
-  readOnlyBanner: { flexDirection: 'row', alignItems: 'center', gap: 6, marginHorizontal: space.lg, marginBottom: space.sm, paddingHorizontal: space.md, paddingVertical: 8, backgroundColor: color.haze, borderRadius: radius.md },
-  readOnlyText:   { ...t.small, color: color.muteStrong, flex: 1 },
-  warnBanner:     { flexDirection: 'row', alignItems: 'center', gap: 6, marginHorizontal: space.lg, marginBottom: space.sm, backgroundColor: '#FFFBEB', borderRadius: radius.md, borderWidth: 1, borderColor: '#F5D77B', paddingHorizontal: space.md, paddingVertical: 8 },
-  warnBannerText: { ...t.small, color: '#8B5E00', fontWeight: '600' as const, flex: 1 },
-  warnBannerLink: { ...t.small, color: '#F59E0B', fontWeight: '700' as const },
-  updatedToast:     { position: 'absolute', top: -4, alignSelf: 'center', zIndex: 50, flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: color.deep, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 6 },
-  updatedToastText: { ...t.small, color: color.onInk, fontWeight: '700' },
-  empty:      { padding: space.lg, alignItems: 'center', gap: 8, paddingVertical: 40 },
-  emptyTitle: { ...t.title, fontSize: 18, color: color.ink },
-  emptyBody:  { ...t.body, color: color.mute, textAlign: 'center', maxWidth: 280, lineHeight: 22 },
-  emptyBtn:   { marginTop: 8, backgroundColor: color.deep, borderRadius: radius.md, paddingHorizontal: 20, paddingVertical: 10 },
-  emptyBtnText:{ ...t.body, color: '#fff', fontWeight: '700' },
+  wrap:           { marginTop: 24 },
+  // Breaks into two lines where the name and the buttons do not fit beside each other.
+  head:           { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', paddingHorizontal: SIDE, gap: 8 },
+  title:          { ...voice.section, color: brand.ink },
+  pressed:        { opacity: 0.8, transform: [{ scale: 0.975 }] },
+  round:          { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.soft },
+  addBtn:         { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, borderRadius: 22, paddingLeft: 14, paddingRight: 18, backgroundColor: brand.ink },
+  addBtnText:     { ...voice.button, color: brand.paper },
+  ways:           { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: SIDE, marginTop: 14 },
+  routeBtn:       { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 52, borderRadius: 26, paddingHorizontal: 18, backgroundColor: brand.soft },
+  routeBtnText:   { ...voice.button, color: brand.ink },
+  note:           { ...planCard.body, color: brand.secondary, marginHorizontal: SIDE, marginTop: 14 },
+  readOnlyBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: SIDE, marginTop: 14 },
+  readOnlyText:   { ...planCard.body, color: brand.secondary, flex: 1 },
+  warnBanner:     { flexDirection: 'row', alignItems: 'center', gap: 14, marginHorizontal: SIDE, marginTop: 16, minHeight: 72, borderRadius: corner.tile, paddingHorizontal: 18, paddingVertical: 14, backgroundColor: brand.tint },
+  warnWords:      { flex: 1 },
+  warnLink:       { ...voice.button, fontSize: 15, color: brand.ink, textDecorationLine: 'underline', marginTop: 3 },
+  updatedToast:     { position: 'absolute', top: -8, alignSelf: 'center', zIndex: 50, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: brand.ink, borderRadius: 22, paddingHorizontal: 18, paddingVertical: 11 },
+  updatedToastText: { ...voice.button, fontSize: 15, color: brand.paper },
+  outage:     { flexDirection: 'row', gap: 14, marginHorizontal: SIDE, marginTop: 16, borderRadius: corner.tile, padding: 20, backgroundColor: brand.soft },
+  outageText: { ...planCard.body, flex: 1 },
+  emptyRoom:  { paddingHorizontal: SIDE, marginTop: 16 },
+  empty:      { borderRadius: corner.card, minHeight: 300, justifyContent: 'flex-end', paddingHorizontal: 22, paddingTop: 72, paddingBottom: 24 },
+  emptyTitle: { ...displayText(38), color: brand.paper },
+  emptyBody:  { ...planCard.body, color: brand.paper, marginTop: 10, maxWidth: 420 },
+  emptyBtn:   { marginTop: 18, minHeight: 54, borderRadius: 27 },
 });
 
 const vt = StyleSheet.create({
-  wrap:         { flexDirection: 'row', backgroundColor: color.haze, borderRadius: radius.md, padding: 2 },
-  btn:          { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },
-  btnActive:    { backgroundColor: color.deep },
-  btnText:      { ...t.small, color: color.muteStrong, fontWeight: '600', fontSize: 11 },
-  btnTextActive:{ color: '#fff' },
+  wrap:         { flexGrow: 1, flexDirection: 'row', backgroundColor: brand.soft, borderRadius: 26, padding: 4 },
+  btn:          { flexGrow: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 44, paddingHorizontal: 12, borderRadius: 22 },
+  btnActive:    { backgroundColor: brand.ink },
+  btnText:      { ...voice.button, fontSize: 15, color: brand.ink },
+  btnTextActive:{ color: brand.paper },
 });
 
 const dc = StyleSheet.create({
-  scroll: { marginBottom: 4 },
-  strip:  { paddingHorizontal: space.lg, gap: 6, paddingVertical: 4 },
-  chip:   { borderRadius: 20, borderWidth: 1, borderColor: color.haze, backgroundColor: '#fff', paddingHorizontal: 12, paddingVertical: 5, flexDirection: 'row', alignItems: 'center', gap: 4 },
-  chipActive:     { backgroundColor: color.deep, borderColor: color.deep },
-  chipText:       { ...t.small, color: color.mute, fontWeight: '600' },
-  chipTextActive: { color: '#fff' },
-  dot:            { width: dot.s5, height: dot.s5, borderRadius: dot.s5 / 2, backgroundColor: color.signal },
-  dotActive:      { backgroundColor: '#fff' },
+  scroll: { marginTop: 18 },
+  strip:  { paddingHorizontal: SIDE, gap: 8 },
+  day:    { minWidth: 82, minHeight: 68, borderRadius: 20, backgroundColor: brand.soft, paddingHorizontal: 16, paddingVertical: 12, justifyContent: 'center' },
+  dayOn:  { backgroundColor: brand.ink },
+  name:   { fontSize: 18, lineHeight: 22, fontWeight: '800', letterSpacing: -0.45, color: brand.ink, fontVariant: ['tabular-nums'] },
+  nameOn: { color: brand.paper },
+  under:  { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 19 },
+  date:   { fontSize: 14, lineHeight: 19, fontWeight: '600', letterSpacing: -0.1, color: brand.secondary, fontVariant: ['tabular-nums'] },
+  dateOn: { color: brand.onInk },
+  dot:    { width: dot.s8, height: dot.s8, borderRadius: dot.s8 / 2, backgroundColor: brand.orange },
 });
 
 const cc = StyleSheet.create({
-  scroll: { marginBottom: 8 },
-  strip:  { paddingHorizontal: space.lg, gap: 6, paddingVertical: 2 },
-  chip:   { borderRadius: 12, borderWidth: 1, borderColor: color.haze, backgroundColor: '#fff', paddingHorizontal: 10, paddingVertical: 3 },
-  chipActive:     { backgroundColor: '#EEF4FF', borderColor: color.deep },
-  chipText:       { ...t.small, color: color.mute, fontSize: 11 },
-  chipTextActive: { color: color.deep, fontWeight: '600' },
+  scroll: { marginTop: 8, marginBottom: 12 },
+  strip:  { paddingHorizontal: SIDE - 10, gap: 2 },
+  chip:   { minHeight: 46, justifyContent: 'center', paddingHorizontal: 10 },
+  chipText:   { ...voice.button, color: brand.secondary },
+  chipTextOn: { color: brand.ink, fontWeight: '800' },
+  bar:    { height: 3, borderRadius: 1.5, marginTop: 4, backgroundColor: 'transparent' },
+  barOn:  { backgroundColor: brand.orange },
 });
 
 const lk = StyleSheet.create({
-  wrap:    { padding: space.lg, alignItems: 'center', gap: 8, paddingVertical: 36 },
-  iconWrap:{ width: avatar.s48, height: avatar.s48, borderRadius: avatar.s48 / 2, backgroundColor: color.haze, alignItems: 'center', justifyContent: 'center' },
-  title:   { ...t.title, fontSize: 16, color: color.ink },
-  body:    { ...t.body, color: color.mute, textAlign: 'center', maxWidth: 260, lineHeight: 22 },
+  body:    { ...planCard.body, marginTop: 8 },
 });
 
 const wf = StyleSheet.create({
-  row:          { paddingHorizontal: space.lg, marginBottom: 8, flexDirection: 'row' },
-  chip:         { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 12, borderWidth: 1, borderColor: '#F5D77B', backgroundColor: '#FFFBEB', paddingHorizontal: 10, paddingVertical: 4 },
-  chipActive:   { backgroundColor: '#F59E0B', borderColor: '#D97706' },
-  chipText:     { ...t.small, color: '#8B5E00', fontWeight: '600' as const, fontSize: 11 },
-  chipTextActive: { color: '#fff' },
+  row:          { paddingHorizontal: SIDE, marginBottom: 14, flexDirection: 'row' },
+  chip:         { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, borderRadius: 22, paddingHorizontal: 16, backgroundColor: brand.tint },
+  chipActive:   { backgroundColor: brand.ink },
+  chipText:     { ...voice.button, fontSize: 15, color: brand.ink },
+  chipTextActive: { color: brand.paper },
 });

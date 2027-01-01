@@ -1,9 +1,9 @@
 import { meetingChanged } from "../../lib/meetingChanged.ts";
 import { useMediaSurfaceActivity } from "../../hooks/useMediaSurfaceActivity.ts";
 import { InterruptedRoamActions } from "../roam/InterruptedRoamActions.tsx";
-import { HoldNotice, lapsedHold, partyState } from "../roam/HoldNotice.tsx";
+import { HoldNotice, lapsedHold, partyWords } from "../roam/HoldNotice.tsx";
 import React, { useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { Pressable, StyleSheet, Text as PlainText, View, type TextProps } from "react-native";
 import { uuid } from "expo-modules-core";
 import { getTripInvitableUsers, type FriendUser } from "../../services/friends.ts"; import { primaryIdentityText } from "../../lib/displayIdentity.ts";
 import {
@@ -17,9 +17,29 @@ import {
   type TripOutingChoice,
   type TripPartyReview,
 } from "../../services/roamOutings.ts";
-import { Button, DeadlineButton } from "../sharedMoments/RoamOutingsPanel.tsx"; import { errorCopy } from "../../lib/errorCopy.ts";
+import { DeadlineButton } from "../sharedMoments/RoamOutingsPanel.tsx"; import { brand, voice } from "../../theme/brand.ts"; import { tripCard } from "./shared/tripLook.tsx"; import { errorCopy } from "../../lib/errorCopy.ts";
 import { dayTime } from "../../lib/dateTime/dayTime.ts";
 
+/** The words of the panel, in the print of the trip. */
+function Text(props: TextProps) {
+  return <PlainText {...props} style={[s.text, props.style]} />;
+}
+
+function Button({ label, run, disabled = false, main = false }: { label: string; run: () => void; disabled?: boolean; main?: boolean }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      disabled={disabled}
+      onPress={run}
+      style={({ pressed }) => [s.button, main && s.main, disabled && { opacity: 0.5 }, pressed && s.pressed]}
+    >
+      <PlainText style={[s.buttonText, main && s.mainText]}>{label}</PlainText>
+    </Pressable>
+  );
+}
+
+/** Why no party came of a request, for the four outcomes below. */
+const REFUSED: Record<string, string> = { joining_closed: "The outing takes nobody else any more.", party_unavailable: "The outing cannot take a party of this size.", full: "The outing is full.", waitlist: "There were not enough free places for your party." };
 // Match 4384. These request outcomes never created a party. Unknown receipts
 // and admitted parties (including a later withdrawal) keep their reservation.
 function refusedReview(link: TripPartyReview) {
@@ -180,9 +200,11 @@ export function TripRoamPanel({
     });
   }
   return (
-    <View>
+    <View style={s.wrap}>
       <InterruptedRoamActions />
+      <Text accessibilityRole="header" style={s.heading}>Roam outings</Text>
       <Button
+        main
         label="Review Roam outings for this trip"
         run={() => void refresh()}
         disabled={busy}
@@ -232,10 +254,10 @@ export function TripRoamPanel({
           trip, viewer, c.stop, c.outing, c.version, c.checkpoint, existing?.id, selected,
         ]);
         return (
-          <View key={c.stop + c.outing}>
+          <View key={c.stop + c.outing} style={s.outing}>
+            <Text style={s.title}>{c.title}</Text>
             <Text>
-              {c.title} · {c.activity} · {c.meeting} ·{" "}
-              {dayTime(c.starts_at)}
+              {c.activity}, {c.meeting}, {dayTime(c.starts_at)}
             </Text>
             {earlier && (
               <Text>
@@ -259,8 +281,8 @@ export function TripRoamPanel({
             )}
             {editable && draftChange === key && (
               <>
-                <Text>Previous group · {existing.attendees.map(travelerName).join(", ")}</Text>
-                <Text>New group · {selected.map(travelerName).join(", ")}</Text>
+                <Text>Previous group: {existing.attendees.map(travelerName).join(", ")}</Text>
+                <Text>New group: {selected.map(travelerName).join(", ")}</Text>
                 <Text>
                   This replaces the draft and withdraws coordinator permission.
                   Everyone must confirm again.
@@ -283,26 +305,25 @@ export function TripRoamPanel({
         );
       })}
       {links.map((l) => (
-        <View key={l.id}>
+        <View key={l.id} style={s.outing}>
+          <Text style={s.title}>{l.title}</Text>
           <Text>
-            {l.title} · {l.meeting}. Meet by{" "}
-            {dayTime(l.meetUntil)}.
+            {l.meeting}. Meet by {dayTime(l.meetUntil)}.
           </Text>
           <Text>
             {l.attendees
               .map(travelerName)
-              .join(", ")}{" "}
-            · {l.consentCount} of {l.attendees.length} confirmed.
+              .join(", ")}
+            . {l.consentCount} of {l.attendees.length} confirmed.
           </Text>
           {refusedReview(l) ? (
             <Text>
-              Request receipt: {l.receipt?.outcome}. No places were reserved.
+              {REFUSED[l.receipt?.outcome ?? ""] ?? "The outing did not take this request."} No places were reserved.
               A new proposal needs everyone’s confirmation.
             </Text>
           ) : l.receipt && (
             <Text>
-              Request receipt: {l.receipt.outcome}. Current booking:{" "}
-              {partyState(withdrawalHold(l))}.{" "}
+              Your request was sent. It is now {partyWords(withdrawalHold(l))}.{" "}
               {l.wholePartyApproved ? "Whole party approved." : ""}
             </Text>
           )}
@@ -477,3 +498,16 @@ export function TripRoamPanel({
     </View>
   );
 }
+
+const s = StyleSheet.create({
+  wrap: { ...tripCard.wrap, marginHorizontal: 0, paddingHorizontal: 20, paddingVertical: 20, gap: 10 },
+  heading: { ...voice.section, color: brand.ink },
+  outing: { marginTop: 6, padding: 18, gap: 8, borderRadius: 20, backgroundColor: brand.paper },
+  title: { ...voice.card, color: brand.ink },
+  text: tripCard.body,
+  button: { ...tripCard.button, borderWidth: 1.5, borderColor: brand.ink },
+  buttonText: tripCard.buttonText,
+  main: { minHeight: 50, borderRadius: 25, backgroundColor: brand.ink },
+  mainText: { color: brand.paper },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.975 }] },
+});

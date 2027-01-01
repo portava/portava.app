@@ -4,9 +4,9 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, ActivityIndicator } from 'react-native';
-import { Compass, Plus, Check } from 'lucide-react-native';
-import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
-import { fmtDur, REC_EMOJI, safetyColors } from './layoverFormat.ts'; import { routingTermsExist } from '../../lib/layoverRoutedMap.ts';
+import { BedDouble, Check, Landmark, MapPin, Moon, Plus, ShoppingBag, Ticket, Users, UtensilsCrossed, type LucideIcon } from 'lucide-react-native';
+import { brand, corner, voice } from '../../theme/brand.ts'; import { avatar } from '../../theme/tokens.ts'; import { lay, press } from './layoverKit.tsx'; import { webState } from '../../lib/spokenOnWeb.ts';
+import { fmtDur, inSentences, safetyColors } from './layoverFormat.ts'; import { routingTermsExist } from '../../lib/layoverRoutedMap.ts';
 import type { LayoverLandsideSuppression, LayoverRecommendation } from '../../services/layover.ts'; import { typicalExperienceLine, typicalExperienceA11y } from './layoverExperienceFacts.ts'; import { LayoverActivityTimingNote } from './LayoverTimingEvidenceCard.tsx'; // census L75 — one line: :41-92 are cited by line
 
 interface Props {
@@ -32,6 +32,11 @@ interface Props {
 
 type Filter = 'all' | 'inside' | 'outside';
 
+const REC_ICON: Record<string, LucideIcon> = {
+  food: UtensilsCrossed, activity: Ticket, rest: BedDouble, meetup: Users,
+  nightlife: Moon, shopping: ShoppingBag, culture: Landmark,
+};
+
 export function LayoverRecsSection({
   recs, loading, error, onRetry, canPlan, addedRecIds, addingRecId, onAddToPlan, landsideSuppression = null,
 }: Props) {
@@ -45,10 +50,7 @@ export function LayoverRecsSection({
 
   return (
     <View style={styles.card}>
-      <View style={styles.headRow}>
-        <Compass size={18} color={color.ink} />
-        <Text style={styles.heading}>What you can actually do</Text>
-      </View>
+      <Text accessibilityRole="header" style={lay.chapter}>What you can actually do</Text>
 
       {/* The chips filter a list. With no list they filter nothing, and
           offering them next to a failure suggests the failure is a filtering
@@ -56,8 +58,8 @@ export function LayoverRecsSection({
       {!error && (
       <View style={styles.filterRow}>
         {(['all', 'inside', 'outside'] as Filter[]).map((f) => (
-          <Pressable accessibilityRole="button" accessibilityState={{ selected: filter === f }} key={f} style={[styles.filterChip, filter === f && styles.filterChipActive]} onPress={() => setFilter(f)}>
-            <Text style={[styles.filterText, filter === f && styles.filterTextActive]}>
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: filter === f }} {...webState({ selected: filter === f })} key={f} style={press(lay.chip, lay.soft, filter === f && lay.chipOn)} onPress={() => setFilter(f)}>
+            <Text style={[lay.chipText, filter === f && lay.chipTextOn]}>
               {f === 'all' ? 'All' : f === 'inside' ? 'In airport' : 'Out in the city'}
             </Text>
           </Pressable>
@@ -76,7 +78,7 @@ export function LayoverRecsSection({
         </Text>
       )}
 
-      {loading && <ActivityIndicator color={color.deep} style={{ marginVertical: space.lg }} />}{!error && <RecsSnapshotNotice pairing={pairing} loading={loading} onRetry={onRetry} />}
+      {loading && <ActivityIndicator color={brand.ink} style={styles.wait} />}{!error && <RecsSnapshotNotice pairing={pairing} loading={loading} onRetry={onRetry} />}
 
       {/* THE REFUSAL, IN THE SERVER'S OWN WORDS. Not "nothing fits" — that is a
           finished answer about a city, and this is the absence of one. */}
@@ -84,13 +86,13 @@ export function LayoverRecsSection({
         <View style={styles.errorBox} testID="layover-recs-error">
           <Text style={styles.errorText}>{error}</Text>
           <Pressable
-            style={styles.retryBtn}
+            style={press(lay.button, lay.start)}
             onPress={onRetry}
             accessibilityRole="button"
             accessibilityLabel="Retry loading layover ideas"
             testID="layover-recs-retry"
           >
-            <Text style={styles.retryText}>Try again</Text>
+            <Text style={lay.buttonText}>Try again</Text>
           </Pressable>
         </View>
       )}
@@ -98,24 +100,24 @@ export function LayoverRecsSection({
       {!loading && !error && filtered.length === 0 && (
         <Text style={styles.empty}>
           {filter === 'outside'
-            ? 'Nothing outside fits this window — the buffers win this time.'
+            ? 'Nothing outside the airport fits into the time you have.'
             : 'No recommendations yet for this layover.'}
         </Text>
       )}
 
       {!loading && !error && filtered.map((rec, idx) => {
         const sc = safetyColors(rec.safetyRating);
-        const recId = rec.id ?? null;
+        const recId = rec.id ?? null, Kind = REC_ICON[rec.recType] ?? MapPin;
         const added = recId ? addedRecIds.has(recId) : false;
         // census L75 — the §9 ExperiencePrimitive for the card's KIND, or null
         // when there is nothing honest to say. Never the card's own time there.
         const typical = typicalExperienceLine(rec.experience);
         return (
           <View key={recId ?? `${rec.title}-${idx}`} style={styles.recRow}>
-            <Text style={styles.emoji}>{REC_EMOJI[rec.recType] ?? '📍'}</Text>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.recTitle} numberOfLines={1}>{rec.title}</Text>
-              {rec.description ? <Text style={styles.recDesc} numberOfLines={2}>{rec.description}</Text> : null}
+            <Kind size={30} strokeWidth={2} color={brand.ink} style={styles.kind} />
+            <View style={styles.words}>
+              <Text style={styles.recTitle} numberOfLines={3}>{rec.title}</Text>
+              {rec.description ? <Text style={lay.quiet} numberOfLines={3}>{rec.description}</Text> : null}
               <View style={styles.recMeta}>
                 <View style={[styles.safetyBadge, { backgroundColor: sc.bg }]}>
                   <Text style={[styles.safetyText, { color: sc.fg }]}>{rec.safetyLabel}</Text>
@@ -140,21 +142,21 @@ export function LayoverRecsSection({
                   {typical}
                 </Text>
               ) : null}
-              <LayoverActivityTimingNote routing={rec.routing} />{rec.available === false ? <Text style={styles.warning} testID={`layover-rec-unavailable-${idx}`}>Unavailable — {rec.statusExplanation ?? 'This idea is not available right now.'}</Text> : rec.routing?.band === 'BLOCKED' ? <Text style={styles.warning}>Unavailable — {rec.routing.reason ?? rec.warningReason ?? 'This route does not fit the return deadline.'}</Text> : rec.warningReason ? <Text style={styles.warning}>{rec.warningReason}</Text> : null}
+              <LayoverActivityTimingNote routing={rec.routing} />{rec.available === false ? <Text style={styles.warning} testID={`layover-rec-unavailable-${idx}`}>Unavailable. {rec.statusExplanation ?? 'This idea is not available right now.'}</Text> : rec.routing?.band === 'BLOCKED' ? <Text style={styles.warning}>Unavailable. {inSentences(rec.routing.reason ?? rec.warningReason ?? 'This route does not fit the return deadline.')}</Text> : rec.warningReason ? <Text style={styles.warning}>{inSentences(rec.warningReason)}</Text> : null}
             </View>
             {canPlan && recId && rec.safetyRating !== 'not_recommended' && rec.routing?.band !== 'BLOCKED' && !pairing.expired && (
               added ? (
-                <View style={styles.addedBadge} testID={`layover-rec-added-${idx}`}><Check size={15} color={color.success} /></View>
+                <View style={styles.addedBadge} testID={`layover-rec-added-${idx}`}><Check size={22} strokeWidth={2.6} color={brand.ink} /></View>
               ) : rec.available === false ? null /* census L38/L50/L97: the server served this card as unavailable (BLOCKED, STALE, EXPIRED, SUPERSEDED) and refuses its add; never offer it */ : (
                 <Pressable accessibilityRole="button" accessibilityState={{ busy: addingRecId === recId }}
-                  style={styles.addBtn} hitSlop={5}
+                  style={press(styles.addBtn)}
                   disabled={addingRecId === recId}
                   onPress={() => { holdRecommendationSnapshot(recId, rec.snapshotId); onAddToPlan(recId); }}
                   accessibilityLabel={`Add ${rec.title} to plan`}
                 >
                   {addingRecId === recId
-                    ? <ActivityIndicator size="small" color={color.deep} />
-                    : <Plus size={16} color={color.deep} />}
+                    ? <ActivityIndicator size="small" color={brand.paper} />
+                    : <Plus size={24} strokeWidth={2.4} color={brand.paper} />}
                 </Pressable>
               )
             )}
@@ -166,33 +168,27 @@ export function LayoverRecsSection({
 }
 
 const styles = StyleSheet.create({
-  card:      { backgroundColor: color.paperRaised, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, padding: space.lg, gap: space.sm },
-  headRow:   { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  heading:   { ...t.heading, color: color.ink },
-  filterRow: { flexDirection: 'row', gap: space.sm },
-  filterChip:{ borderWidth: 1, borderColor: color.haze, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: color.paper },
-  filterChipActive: { backgroundColor: color.ink, borderColor: color.ink },
-  filterText:{ ...t.small, color: color.mute },
-  filterTextActive: { color: color.onInk },
-  empty:     { ...t.small, color: color.mute, marginTop: space.sm },
-  errorBox:  { backgroundColor: color.paper, borderRadius: radius.md, padding: space.md, gap: space.sm, marginTop: space.sm },
-  errorText: { ...t.small, color: color.mute },
-  retryBtn:  { alignSelf: 'flex-start', borderWidth: 1, borderColor: color.deep, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 6 },
-  retryText: { ...t.small, fontWeight: '700', color: color.deep },
+  // A chapter of the page. Every idea is a panel of its own, with what it costs in time in large print.
+  card:      { gap: 12 },
+  filterRow: { ...lay.row, marginBottom: 4 },
+  wait:      { alignSelf: 'flex-start', marginVertical: 16 },
+  empty:     lay.body,
+  errorBox:  { ...lay.tint, gap: 14 },
+  errorText: lay.lead,
 
-  recRow:    { flexDirection: 'row', gap: space.md, paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: color.haze, alignItems: 'flex-start' },
-  emoji:     { fontSize: 22, marginTop: 2 },
-  recTitle:  { ...t.bodyStrong, color: color.ink },
-  recDesc:   { ...t.small, color: color.mute, marginTop: 2 },
-  recMeta:   { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: 6, flexWrap: 'wrap' },
-  safetyBadge: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
-  safetyText:{ ...t.stamp },
-  metaStamp: { ...t.stamp, color: color.mute },
-  typical:   { ...t.small, color: color.mute, marginTop: 4 },
-  warning:   { ...t.small, color: color.warn, marginTop: 4 },
+  recRow:    { flexDirection: 'row', gap: 14, alignItems: 'flex-start', borderRadius: corner.card, padding: 18, backgroundColor: brand.soft },
+  kind:      { marginTop: 2, flexShrink: 0 },
+  words:     { flex: 1, minWidth: 0, gap: 5 },
+  recTitle:  { ...voice.card, color: brand.ink },
+  recMeta:   { flexDirection: 'row', alignItems: 'center', columnGap: 12, rowGap: 6, marginTop: 5, flexWrap: 'wrap' },
+  safetyBadge: { borderRadius: 14, paddingHorizontal: 11, paddingVertical: 5 },
+  safetyText:{ fontSize: 14, lineHeight: 18, fontWeight: '800', letterSpacing: -0.2 },
+  metaStamp: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.ink, fontVariant: ['tabular-nums'], flexShrink: 1 },
+  typical:   lay.quiet,
+  warning:   lay.warn,
 
-  addBtn:    { width: avatar.s34, height: avatar.s34, borderRadius: avatar.s34 / 2, borderWidth: 1.5, borderColor: color.deep, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
-  addedBadge:{ width: avatar.s34, height: avatar.s34, borderRadius: avatar.s34 / 2, backgroundColor: 'rgba(46,125,91,0.12)', alignItems: 'center', justifyContent: 'center', marginTop: 4 },
+  addBtn:    { width: avatar.s48, height: avatar.s48, borderRadius: avatar.s48 / 2, backgroundColor: brand.ink, alignItems: 'center', justifyContent: 'center' },
+  addedBadge:{ width: avatar.s48, height: avatar.s48, borderRadius: avatar.s48 / 2, backgroundColor: brand.paper, alignItems: 'center', justifyContent: 'center' },
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -258,13 +254,13 @@ function RecsSnapshotNotice({ pairing, loading, onRetry }: { pairing: RecsSnapsh
         </Text>
         {!loading && (
           <Pressable
-            style={styles.retryBtn}
+            style={press(lay.button, lay.start)}
             onPress={onRetry}
             accessibilityRole="button"
             accessibilityLabel="Reload layover ideas"
             testID="layover-recs-reload"
           >
-            <Text style={styles.retryText}>Reload ideas</Text>
+            <Text style={lay.buttonText}>Reload ideas</Text>
           </Pressable>
         )}
       </View>

@@ -52,7 +52,9 @@ afterEach(async () => {
 });
 
 const question = () => document.querySelector<HTMLElement>('[data-testid="web-alert"]');
-const press = (label: string) => act(async () => { document.querySelector<HTMLElement>(`[aria-label="${label}"]`)!.click(); });
+// A choice says after its name what it does, so its label only begins with the name.
+const named = (label: string) => document.querySelector<HTMLElement>(`[aria-label^="${label}"]`)!;
+const press = (label: string) => act(async () => { named(label).click(); });
 const ok = () => act(async () => { question()!.querySelector<HTMLElement>('[role="button"]')!.click(); });
 const settle = (ms = 0) => act(async () => { await new Promise((done) => { setTimeout(done, ms); }); });
 function Page() {
@@ -69,7 +71,7 @@ async function start(contact = false) {
 
 it.each([
   ['a running session', 409, 'conflict', 'Session already activeYou already have an active Safe Return session. Cancel or confirm that one before starting a new one.OK'],
-  ['a refusal', 500, 'db_error', 'ErrorCould not confirm setup. Check Safe Return before trying again.OK'],
+  ['a refusal', 500, 'db_error', 'There was a problemCould not confirm setup. Check Safe Return before trying again.OK'],
 ])('%s is told over the sheet, which stays', async (_what, status, error, said) => {
   created = { status, body: { error } };
   await start();
@@ -89,6 +91,21 @@ it('nobody chosen to alert: that is asked for', async () => {
   await ok();
 });
 
+it('a choice says in a browser what it does and whether it is made', async () => {
+  await act(async () => { root.render(<Page />); });
+  await settle();
+  expect(named('Notify me only').getAttribute('aria-checked')).toBe('true');
+  const circle = named('Alert Trusted Circle');
+  expect(circle.getAttribute('aria-checked')).toBe('false');
+  expect(circle.getAttribute('aria-label')).toBe('Alert Trusted Circle, Your selected contacts are notified if you miss the check-in.');
+  await press('Alert Trusted Circle');
+  expect(named('Alert Trusted Circle').getAttribute('aria-checked')).toBe('true');
+  expect(named('Notify me only').getAttribute('aria-checked')).toBe('false');
+  expect(named('Bea').getAttribute('aria-checked')).toBe('false');
+  await press('Bea');
+  expect(named('Bea').getAttribute('aria-checked')).toBe('true');
+});
+
 it.each([
   ['were not saved', ['trusted_contacts_not_saved'], true],
   ['CONTROL: were saved', [], false],
@@ -99,6 +116,6 @@ it.each([
   expect(started).toEqual(['timer']);
   expect(document.querySelector('[aria-label="Start Safe Return"]')).toBeNull();
   if (!told) { expect(question()).toBeNull(); return; }
-  expect(question()!.textContent).toBe('Your contacts were NOT savedYour Safe Return timer is running, but we could not save your trusted contacts. They will not be alerted if you miss your check-in — please add them again.OK');
+  expect(question()!.textContent).toBe('Your contacts were NOT savedYour Safe Return timer is running, but we could not save your trusted contacts. They will not be alerted if you miss your check-in. Please add them again.OK');
   await ok();
 });

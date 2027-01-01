@@ -94,6 +94,7 @@ jest.mock('../../src/components/interaction/UserNameButton', () => {
 // NOTE: displayIdentity may import native modules via the locale utils.
 jest.mock('../../src/lib/displayIdentity', () => ({
   secondaryIdentityText: () => null,
+  primaryIdentityText: (who: { name?: string | null; handle?: string | null }, fallback: string) => who.name ?? who.handle ?? fallback,
 }));
 
 // ── Typed mock refs ────────────────────────────────────────────────────────────
@@ -197,7 +198,7 @@ describe('ActivityCenter — sharedHeader scroll-with-content', () => {
     await render(<ActivityCenter />);
 
     await waitFor(() => {
-      const titles = screen.getAllByText('Activity Center');
+      const titles = screen.getAllByRole('header', { name: 'Activity Center' });
       expect(titles).toHaveLength(1);
     });
   });
@@ -213,7 +214,7 @@ describe('ActivityCenter — sharedHeader scroll-with-content', () => {
     fireEvent.press(screen.getByText('Requests'));
 
     await waitFor(() => {
-      const titles = screen.getAllByText('Activity Center');
+      const titles = screen.getAllByRole('header', { name: 'Activity Center' });
       expect(titles).toHaveLength(1);
     });
   });
@@ -228,7 +229,7 @@ describe('ActivityCenter — sharedHeader scroll-with-content', () => {
     fireEvent.press(screen.getByText('Requests'));
 
     await waitFor(() => {
-      const titles = screen.getAllByText('Activity Center');
+      const titles = screen.getAllByRole('header', { name: 'Activity Center' });
       expect(titles).toHaveLength(1);
     });
 
@@ -246,7 +247,7 @@ describe('ActivityCenter — sharedHeader scroll-with-content', () => {
     fireEvent.press(screen.getByText('Requests'));
 
     await waitFor(() => {
-      const titles = screen.getAllByText('Activity Center');
+      const titles = screen.getAllByRole('header', { name: 'Activity Center' });
       expect(titles).toHaveLength(1);
     });
   });
@@ -264,7 +265,7 @@ describe('ActivityCenter — sharedHeader scroll-with-content', () => {
     fireEvent.press(screen.getByText('Requests'));
 
     await waitFor(() => {
-      const titles = screen.getAllByText('Activity Center');
+      const titles = screen.getAllByRole('header', { name: 'Activity Center' });
       expect(titles).toHaveLength(1);
     });
 
@@ -272,7 +273,7 @@ describe('ActivityCenter — sharedHeader scroll-with-content', () => {
     fireEvent.press(screen.getByText('All'));
 
     await waitFor(() => {
-      const titles = screen.getAllByText('Activity Center');
+      const titles = screen.getAllByRole('header', { name: 'Activity Center' });
       expect(titles).toHaveLength(1);
     });
   });

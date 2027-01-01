@@ -5,13 +5,17 @@
  */
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import {
-  View, Text, StyleSheet, Pressable, TextInput, Switch, ActivityIndicator,
+  View, Text, StyleSheet, Pressable, ActivityIndicator,
 } from 'react-native';
 import {
-  ArrowDown, ArrowUp, ListChecks, Plane, Plus, Trash2, X,
+  ArrowDown, ArrowUp, Plane, Plus, Trash2, X,
 } from 'lucide-react-native';
-import { color, space, radius, type as t, icon } from '../../theme/tokens.ts';
-import { fmtClock, fmtDur } from './layoverFormat.ts';
+import { brand, corner, voice } from '../../theme/brand.ts'; import { webState } from '../../lib/spokenOnWeb.ts';
+import { avatar, color } from '../../theme/tokens.ts';
+import { FieldInput } from '../ui/formKit.tsx';
+import { SettingsSwitch } from '../settings/SettingsUI.tsx';
+import { lay, press } from './layoverKit.tsx';
+import { fmtClock, fmtDur, inSentences } from './layoverFormat.ts';
 import { describePlanFit, type PlanFitTone } from './layoverConstraintFacts.ts';
 import {
   addPlanStop, deletePlanStop, reorderPlanStops,
@@ -31,10 +35,10 @@ interface Props {
 /** The meter's fill, per answer. ONE green: `fits`. */
 const FIT_TONE_FG: Record<PlanFitTone, string> = {
   fits: color.success,
-  unconfirmed: color.warn,
-  unknown: color.mute,
-  over: color.signal,
-  blocked: color.signal,
+  unconfirmed: brand.orange,
+  unknown: '#85858D',
+  over: brand.orange,
+  blocked: brand.orange,
 };
 
 const DUR_CHOICES = [30, 45, 60, 90, 120];
@@ -138,10 +142,9 @@ function LayoverPlanEditor({
 
   return (
     <View style={styles.card}>
-      <View style={styles.headRow}>
-        <ListChecks size={18} color={color.ink} />
-        <Text style={styles.heading}>Your mini-plan</Text>
-        {busy && <ActivityIndicator size="small" color={color.deep} />}
+      <View style={lay.head}>
+        <Text accessibilityRole="header" style={[lay.chapter, styles.heading]}>Your mini-plan</Text>
+        {busy && <ActivityIndicator size="small" color={brand.ink} />}
       </View>
 
       {/* Fit meter. FIVE answers, and one green. Three are the clock's — the
@@ -159,108 +162,115 @@ function LayoverPlanEditor({
               testID={`layover-plan-fit-${fit.tone}`}
             />
           </View>
-          <Text style={styles.fitText} testID="layover-plan-fit-text">{fit.text}</Text>
+          <Text style={lay.lead} testID="layover-plan-fit-text">{fit.text}</Text>
           {fit.reasons.map((r) => (
-            <Text key={r.code} style={styles.fitText} testID={`layover-plan-fit-reason-${r.code}`}>·  {r.sentence}</Text>
+            <Text key={r.code} style={lay.quiet} testID={`layover-plan-fit-reason-${r.code}`}>{inSentences(r.sentence)}</Text>
           ))}
         </View>
       )}
 
       {stops.length === 0 && (
-        <Text style={styles.empty}>
+        <Text style={lay.body}>
           No stops yet. Add one below or tap “Add to plan” on a recommendation.
         </Text>
       )}
 
-      {stops.map((s, i) => (
-        <View key={s.id} style={styles.stopRow}>
-          <View style={styles.orderCol}>
-            <Text style={styles.orderNum}>{i + 1}</Text>
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.stopTitle} numberOfLines={1}>{s.title}</Text>
-            <View style={styles.stopMeta}>
-              <Text style={styles.metaStamp}>{fmtDur(s.durationMin)}</Text>
-              {!s.insideAirport && s.travelMin > 0 && (
-                <Text style={styles.metaStamp}>+{s.travelMin}m travel</Text>
-              )}
-              {s.insideAirport && <Text style={[styles.metaStamp, { color: color.deep }]}>in airport</Text>}
-              {s.locationLabel ? <Text style={styles.metaStamp} numberOfLines={1}>{s.locationLabel}</Text> : null}
-            </View>
-          </View>
-          {canEdit && (
-            <View style={styles.stopActions}>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Move ${s.title} up`} hitSlop={{ top: 14, bottom: 14, left: 22, right: 6 }} disabled={i === 0} onPress={() => handleMove(i, -1)}>
-                <ArrowUp size={16} color={i === 0 ? color.haze : color.mute} />
-              </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Move ${s.title} down`} hitSlop={{ top: 14, bottom: 14, left: 6, right: 6 }} disabled={i === stops.length - 1} onPress={() => handleMove(i, 1)}>
-                <ArrowDown size={16} color={i === stops.length - 1 ? color.haze : color.mute} />
-              </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${s.title}`} hitSlop={{ top: 14, bottom: 14, left: 6, right: 22 }} onPress={() => handleDelete(s.id)}>
-                <Trash2 size={16} color={color.signalDim} />
-              </Pressable>
-            </View>
-          )}
-        </View>
-      ))}
-
-      {/* Hard terminal row — always the last line of any plan */}
+      {/* The way through the plan, in the order it is walked: how long the way to a stop takes, and how long one stays. */}
       {stops.length > 0 && (
-        <View style={styles.terminalRow}>
-          <Plane size={14} color={color.signal} />
-          <Text style={styles.terminalText}>
-            Back at {`the airport`} by <Text style={styles.terminalTime}>{fmtClock(planFit.backByTime, timezone)}</Text> — no exceptions
-          </Text>
+        <View>
+          {stops.map((s, i) => (
+            <View key={s.id} style={styles.stopRow}>
+              <View style={styles.rail}>
+                <View style={[styles.railLine, i === 0 && styles.railFirst]} />
+                <View style={[styles.node, s.insideAirport && styles.nodeInside]}>
+                  <Text style={[styles.nodeText, s.insideAirport && styles.nodeTextInside]}>{i + 1}</Text>
+                </View>
+              </View>
+              <View style={styles.stop}>
+                {!s.insideAirport && s.travelMin > 0 && (
+                  <Text style={styles.travel}>+{s.travelMin}m travel</Text>
+                )}
+                <Text style={styles.stopTitle} numberOfLines={3}>{s.title}</Text>
+                {s.locationLabel ? <Text style={lay.quiet} numberOfLines={2}>{s.locationLabel}</Text> : null}
+                {s.insideAirport && <Text style={lay.quiet}>in airport</Text>}
+                <View style={styles.stopFoot}>
+                  <View style={styles.stopMeta}>
+                    <Text style={styles.stay}>{fmtDur(s.durationMin)}</Text>
+                  </View>
+                  {canEdit && (
+                    <View style={styles.stopActions}>
+                      <Pressable accessibilityRole="button" accessibilityLabel={`Move ${s.title} up`} accessibilityState={{ disabled: i === 0 }} style={press(styles.act, i === 0 && styles.actOff)} disabled={i === 0} onPress={() => handleMove(i, -1)}>
+                        <ArrowUp size={20} strokeWidth={2.3} color={brand.ink} />
+                      </Pressable>
+                      <Pressable accessibilityRole="button" accessibilityLabel={`Move ${s.title} down`} accessibilityState={{ disabled: i === stops.length - 1 }} style={press(styles.act, i === stops.length - 1 && styles.actOff)} disabled={i === stops.length - 1} onPress={() => handleMove(i, 1)}>
+                        <ArrowDown size={20} strokeWidth={2.3} color={brand.ink} />
+                      </Pressable>
+                      <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${s.title}`} style={press(styles.act)} onPress={() => handleDelete(s.id)}>
+                        <Trash2 size={20} strokeWidth={2.2} color={brand.ink} />
+                      </Pressable>
+                    </View>
+                  )}
+                </View>
+              </View>
+            </View>
+          ))}
+
+          {/* Hard terminal row — always the last line of any plan */}
+          <View style={styles.terminalRow}>
+            <Plane size={26} strokeWidth={2.3} color={brand.ink} />
+            <Text style={styles.terminalText}>
+              Back at the airport by <Text style={styles.terminalTime}>{fmtClock(planFit.backByTime, timezone).replace(/\s/g, '\u00a0')}</Text>. No exceptions.
+            </Text>
+          </View>
         </View>
       )}
 
       {/* Add stop */}
       {canEdit && !adding && (
-        <Pressable accessibilityRole="button" style={styles.addBtn} onPress={() => updateDraft(() => setAdding(true))}>
-          <Plus size={15} color={color.deep} />
-          <Text style={styles.addBtnText}>Add a stop</Text>
+        <Pressable accessibilityRole="button" style={press(lay.second, lay.soft)} onPress={() => updateDraft(() => setAdding(true))}>
+          <Plus size={20} strokeWidth={2.4} color={brand.ink} />
+          <Text style={lay.secondText}>Add a stop</Text>
         </Pressable>
       )}
 
       {canEdit && adding && (
         <View style={styles.form}>
           <View style={styles.formHead}>
-            <Text style={styles.formTitle}>New stop</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close" hitSlop={{ top: 17, bottom: 11, left: 16, right: 12 }} onPress={() => updateDraft(() => setAdding(false))}><X size={16} color={color.mute} /></Pressable>
+            <Text style={lay.title}>New stop</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close" style={press(styles.act)} onPress={() => updateDraft(() => setAdding(false))}><X size={20} strokeWidth={2.4} color={brand.ink} /></Pressable>
           </View>
-          <TextInput
+          <FieldInput
             style={styles.input}
             placeholder="e.g. Ramen at the old market" accessibilityLabel="New stop"
-            placeholderTextColor={color.mute}
             value={title}
             onChangeText={(value) => updateDraft(() => setTitle(value))}
           />
-          <Text style={styles.formLabel}>How long there?</Text>
-          <View style={styles.chipRow}>
+          <Text style={lay.label}>How long there?</Text>
+          <View style={lay.row}>
             {DUR_CHOICES.map((d) => (
-              <Pressable accessibilityRole="button" accessibilityState={{ selected: durationMin === d }} key={d} style={[styles.chip, durationMin === d && styles.chipActive]} onPress={() => updateDraft(() => setDurationMin(d))}>
-                <Text style={[styles.chipText, durationMin === d && styles.chipTextActive]}>{fmtDur(d)}</Text>
+              <Pressable accessibilityRole="button" accessibilityState={{ selected: durationMin === d }} {...webState({ selected: durationMin === d })} key={d} style={press(lay.chip, durationMin === d && lay.chipOn)} onPress={() => updateDraft(() => setDurationMin(d))}>
+                <Text style={[lay.chipText, durationMin === d && lay.chipTextOn]}>{fmtDur(d)}</Text>
               </Pressable>
             ))}
           </View>
           {!insideAirport && (
             <>
-              <Text style={styles.formLabel}>Travel time (one way)</Text>
-              <View style={styles.chipRow}>
+              <Text style={lay.label}>Travel time (one way)</Text>
+              <View style={lay.row}>
                 {TRAVEL_CHOICES.map((d) => (
-                  <Pressable accessibilityRole="button" accessibilityState={{ selected: travelMin === d }} key={d} style={[styles.chip, travelMin === d && styles.chipActive]} onPress={() => updateDraft(() => setTravelMin(d))}>
-                    <Text style={[styles.chipText, travelMin === d && styles.chipTextActive]}>{`${d}m`}</Text>
+                  <Pressable accessibilityRole="button" accessibilityState={{ selected: travelMin === d }} {...webState({ selected: travelMin === d })} key={d} style={press(lay.chip, travelMin === d && lay.chipOn)} onPress={() => updateDraft(() => setTravelMin(d))}>
+                    <Text style={[lay.chipText, travelMin === d && lay.chipTextOn]}>{`${d}m`}</Text>
                   </Pressable>
                 ))}
               </View>
             </>
           )}
           <View style={styles.switchRow}>
-            <Text style={styles.formLabel}>Inside the airport</Text>
-            <Switch accessibilityLabel="Inside the airport" value={insideAirport} onValueChange={(value) => updateDraft(() => setInsideAirport(value))} trackColor={{ true: color.deep, false: color.haze }} />
+            <Text style={lay.label}>Inside the airport</Text>
+            <SettingsSwitch accessibilityLabel="Inside the airport" value={insideAirport} onValueChange={(value) => updateDraft(() => setInsideAirport(value))} />
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Add to plan" accessibilityState={{ busy }} style={[styles.saveBtn, busy && { opacity: 0.6 }]} onPress={handleAdd} disabled={busy}>
-            <Text style={styles.saveBtnText}>Add to plan</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Add to plan" accessibilityState={{ busy }} style={press(lay.button, busy && lay.off)} onPress={handleAdd} disabled={busy}>
+            <Text style={lay.buttonText}>Add to plan</Text>
           </Pressable>
         </View>
       )}
@@ -269,42 +279,38 @@ function LayoverPlanEditor({
 }
 
 const styles = StyleSheet.create({
-  card:      { backgroundColor: color.paperRaised, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, padding: space.lg, gap: space.sm },
-  headRow:   { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  heading:   { ...t.heading, color: color.ink, flex: 1 },
-  empty:     { ...t.small, color: color.mute },
+  // A chapter of the page: it stands on the white itself, and only the form is a panel.
+  card:      { gap: 16 },
+  heading:   { flex: 1 },
 
-  fitBox:    { gap: 6 },
-  fitTrack:  { height: 6, borderRadius: 3, backgroundColor: color.haze, overflow: 'hidden' },
-  fitFill:   { height: 6, borderRadius: 3 },
-  fitText:   { ...t.small, color: color.mute },
+  fitBox:    { gap: 9 },
+  fitTrack:  { height: 12, borderRadius: 6, backgroundColor: '#E6E7EB', overflow: 'hidden' },
+  fitFill:   { height: 12, borderRadius: 6 },
 
-  stopRow:   { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
-  orderCol:  { width: icon.s26, height: icon.s26, borderRadius: icon.s26 / 2, backgroundColor: color.paper, alignItems: 'center', justifyContent: 'center' },
-  orderNum:  { ...t.stamp, color: color.mute },
-  stopTitle: { ...t.bodyStrong, color: color.ink },
-  stopMeta:  { flexDirection: 'row', gap: space.sm, marginTop: 2, flexWrap: 'wrap' },
-  metaStamp: { ...t.stamp, color: color.mute },
-  stopActions: { flexDirection: 'row', gap: space.md, alignItems: 'center' },
+  stopRow:   { flexDirection: 'row', gap: 14 },
+  rail:      { width: avatar.s44, alignItems: 'center' },
+  railLine:  { position: 'absolute', top: 0, bottom: 0, width: 3, backgroundColor: '#DCDDE3' },
+  railFirst: { top: 20 },
+  node:      { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: brand.ink, alignItems: 'center', justifyContent: 'center' },
+  nodeInside:{ backgroundColor: brand.soft },
+  nodeText:  { fontSize: 18, lineHeight: 22, fontWeight: '900', letterSpacing: -0.5, color: brand.paper },
+  nodeTextInside: { color: brand.ink },
+  stop:      { flex: 1, minWidth: 0, gap: 2, paddingTop: 9, paddingBottom: 22 },
+  travel:    { fontSize: 15, lineHeight: 20, fontWeight: '600', letterSpacing: -0.2, color: '#5D5D64', fontVariant: ['tabular-nums'] },
+  stopTitle: { ...voice.card, color: brand.ink },
+  stopFoot:  { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 4 },
+  stopMeta:  { flexDirection: 'row', alignItems: 'baseline', gap: 8, flexShrink: 1 },
+  stay:      { ...voice.section, color: brand.ink, fontVariant: ['tabular-nums'] },
+  stopActions: { flexDirection: 'row', gap: 6 },
+  act:       { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.soft },
+  actOff:    { opacity: 0.35 },
 
-  terminalRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: 'rgba(255,77,46,0.08)', borderRadius: radius.md, padding: space.md },
-  terminalText:{ ...t.small, color: color.ink, flex: 1 },
-  terminalTime:{ fontWeight: '800', color: color.signalDim },
+  terminalRow: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: brand.orange, borderRadius: corner.ticket, paddingHorizontal: 18, paddingVertical: 16 },
+  terminalText:{ ...voice.card, fontSize: 19, lineHeight: 24, color: brand.ink, flex: 1 },
+  terminalTime:{ fontWeight: '900' },
 
-  addBtn:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1, borderColor: color.deep, borderStyle: 'dashed', borderRadius: radius.md, paddingVertical: space.md },
-  addBtnText:{ ...t.bodyStrong, color: color.deep },
-
-  form:      { backgroundColor: color.paper, borderRadius: radius.md, padding: space.md, gap: space.sm },
-  formHead:  { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  formTitle: { ...t.bodyStrong, color: color.ink },
-  input:     { backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, padding: space.md, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },
-  formLabel: { ...t.stamp, color: color.mute, marginTop: 4 },
-  chipRow:   { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  chip:      { borderWidth: 1, borderColor: color.haze, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: color.paperRaised },
-  chipActive:{ backgroundColor: color.ink, borderColor: color.ink },
-  chipText:  { ...t.small, color: color.mute },
-  chipTextActive: { color: color.onInk },
-  switchRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  saveBtn:   { backgroundColor: color.ink, borderRadius: radius.md, paddingVertical: space.md, alignItems: 'center', marginTop: 4 },
-  saveBtnText: { ...t.bodyStrong, color: color.onInk },
+  form:      { ...lay.panel, gap: 14 },
+  formHead:  lay.head,
+  input:     { backgroundColor: brand.paper },
+  switchRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12, minHeight: 44 },
 });

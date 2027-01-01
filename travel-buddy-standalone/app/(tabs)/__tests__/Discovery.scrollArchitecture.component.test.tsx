@@ -6,21 +6,22 @@
  * ForYouTab as a `listHeaderComponent` prop so the header scrolls with the list.
  * The STANDALONE fork does NOT do this — app/(tabs)/discovery.tsx renders a
  * fixed chrome layout: a search entry bar, a header row (Compass icon +
- * "Discover" title + DestinationBar), then a content area containing the active
+ * "All of {city}" title + DestinationBar), then a content area containing the active
  * tab (ForYouTab / DiscoveryCategoryTab) with floating chrome (tab bar + filter
  * panel) overlaid on top. ForYouTab receives NO `listHeaderComponent` prop.
  *
  * This test pins the standalone's ACTUAL contract:
  *   1. ForYouTab renders (the default active tab) and receives NO
  *      listHeaderComponent prop (the header is fixed chrome, not in-list).
- *   2. The "Discover" title renders in the tree as fixed header chrome.
+ *   2. The "All of" title renders in the tree as fixed header chrome.
  *   3. The tab content area is a distinct sibling below the header chrome.
  *
  * Run with: pnpm --dir travel-buddy-standalone test -- --watchAll=false
  */
 
 import React from 'react';
-import { render, act } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
+import { act, fireEvent, render, within } from '@testing-library/react-native';
 
 // ── Safe-area ─────────────────────────────────────────────────────────────────
 jest.mock('react-native-safe-area-context', () => ({
@@ -151,7 +152,8 @@ jest.mock('../../../src/components/discovery/ForYouTab', () => ({
   ForYouTab: (props: Record<string, any>) => {
     capturedForYouProps = props;
     forYouRendered = true;
-    return null;
+    const { View } = require('react-native');
+    return <View testID="stub-for-you">{props.strips || null}</View>;
   },
 }));
 
@@ -205,37 +207,36 @@ describe('DiscoveryHub screen — header/tab architecture (standalone)', () => {
     expect('listHeaderComponent' in (capturedForYouProps as Record<string, any>)).toBe(false);
   });
 
-  it('"Discover" title renders as fixed header chrome in the main tree', async () => {
-    // ForYouTab is stubbed to null, so the only place "Discover" can appear is
-    // the fixed header row rendered by discovery.tsx itself.
+  it('the "All of" title renders as fixed header chrome in the main tree', async () => {
+    // The ForYouTab stub draws only the rows it is handed, so the only place
+    // "All of" can appear is the header rendered by discovery.tsx itself.
     const view = await render(<DiscoveryHub />);
     await act(async () => {});
 
-    expect(view.getByText('Discover')).toBeTruthy();
+    expect(view.getByText('All of')).toBeTruthy();
   });
 
-  it('the tab content area is a distinct sibling below the fixed header chrome', async () => {
-    const { toJSON } = await render(<DiscoveryHub />);
+  it('the tab content area is a distinct sibling under the floating header chrome, and is told its height', async () => {
+    const view = await render(<DiscoveryHub />);
     await act(async () => {});
 
-    const tree = toJSON() as any;
-    const rootChildren: any[] = Array.isArray(tree?.children) ? tree.children : [];
+    // The content fills the page and the chrome floats over it, so that the
+    // headline can go up with the list. Confirm the header is still NOT folded
+    // into the tab list (the mobile architecture this fork diverges from): the
+    // tab is drawn beside the chrome, not in it, and gets the title in no prop.
+    const chrome = view.getByTestId('discovery-chrome');
+    expect(StyleSheet.flatten(chrome.props.style).position).toBe('absolute');
+    expect(within(chrome).getByText('All of')).toBeTruthy();
+    expect(within(chrome).queryByTestId('stub-for-you')).toBeNull();
+    expect(view.getByTestId('stub-for-you')).toBeTruthy();
+    expect(within(view.getByTestId('stub-for-you')).queryByText('All of')).toBeNull();
+    // It comes before the feed, which has no end: a keyboard would else never reach the city, the search and the tabs.
+    const drawn = JSON.stringify(view.toJSON());
+    expect(drawn.indexOf('"discovery-chrome"')).toBeLessThan(drawn.indexOf('"stub-for-you"'));
 
-    // The standalone root View lays out: search entry bar, header row, then the
-    // content area — all as fixed (non-absolute) chrome siblings. Confirm there
-    // is MORE than one non-overlay sibling, i.e. the header is NOT folded into
-    // the tab list (which is the mobile architecture this fork diverges from).
-    let nonOverlaySiblings = 0;
-    for (const child of rootChildren) {
-      if (!child || typeof child !== 'object') continue;
-      if (child.type === 'RCTModalHostView' || child.type === 'Modal') continue;
-      const style = child?.props?.style ?? {};
-      const flat = Array.isArray(style)
-        ? Object.assign({}, ...style.map((s: any) => (s && typeof s === 'object' ? s : {})))
-        : style;
-      if (flat.position !== 'absolute') nonOverlaySiblings += 1;
-    }
-
-    expect(nonOverlaySiblings).toBeGreaterThan(1);
+    // What floats over the list has to be kept free at its top.
+    fireEvent(chrome, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 451 } } });
+    await act(async () => {});
+    expect(capturedForYouProps?.listTopInset).toBe(451);
   });
 });

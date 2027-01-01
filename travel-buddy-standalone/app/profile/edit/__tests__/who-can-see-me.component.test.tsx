@@ -6,7 +6,7 @@
  * Run with: pnpm test:component
  */
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 import { router } from 'expo-router';
 import WhoCanSeeMeScreen from '../who-can-see-me.tsx';
@@ -23,19 +23,22 @@ jest.mock('../../../../src/hooks/useBottomInset', () => ({ PlainBottomFiller: ()
 // NOTE: intentional stub — a signed-in person.
 jest.mock('../../../../src/context/SessionContext', () => ({ useSession: () => ({ isAuthed: true, configured: true, userId: 'me' }) }));
 
-const mockTrips = jest.fn(); const mockEventPage = jest.fn(); const mockWatchers = jest.fn();
+const mockTrips = jest.fn(); const mockEventPage = jest.fn(); const mockWatchers = jest.fn(); const mockSettings = jest.fn(); const mockPause = jest.fn();
 jest.mock('../../../../src/lib/supabase', () => ({ ...jest.requireActual('../../../../src/lib/supabase'), isSupabaseConfigured: true }));
 jest.mock('../../../../src/services/trips', () => ({ ...jest.requireActual('../../../../src/services/trips'), listMyTrips: () => mockTrips() }));
 jest.mock('../../../../src/services/apiToken', () => ({ ...jest.requireActual('../../../../src/services/apiToken'), freshToken: async () => 'tok' }));
 jest.mock('../../../../src/services/circle', () => ({
   ...jest.requireActual('../../../../src/services/circle'),
-  getCircleSettings: async () => ({ ok: true, data: { globalEnabled: true } }),
+  getCircleSettings: () => mockSettings(),
+  pauseAllCircleSharing: () => mockPause(),
   getWhoCanSeeMe: (...a: unknown[]) => mockWatchers(...a),
 }));
 
 const realFetch = global.fetch;
 afterEach(() => { global.fetch = realFetch; });
 beforeEach(() => {
+  mockSettings.mockReset().mockResolvedValue({ ok: true, data: { globalEnabled: true, isPaused: false } });
+  mockPause.mockReset().mockResolvedValue({ ok: true, data: { globalEnabled: true, isPaused: true } });
   mockTrips.mockReset().mockResolvedValue([
     { id: 't1', title: 'Da Nang weekend', destinationCity: 'Da Nang', endDate: null }, { id: 't2', title: 'Over', endDate: '2020-01-01' },
   ]);
@@ -100,5 +103,49 @@ it('an event that is not open any more is listed with who sees the person there,
   expect(mockWatchers.mock.calls).toEqual([['event', 'e9']]);
   await fireEvent.press(screen.getByLabelText(`Turn off sharing for ${CLOSED.title}`));
   expect(alert).toHaveBeenLastCalledWith('Turn off for this event?', 'You will stop appearing to the others in this event. You cannot turn it back on while the event is not open to you.', expect.anything());
+  alert.mockRestore();
+});
+
+it('a circle that could not be read is never "no co-travelers can see you", and can be asked again', async () => {
+  mockWatchers.mockImplementation(async (type: string) => (type === 'trip' ? { ok: false, error: 'boom', status: 500 } : { ok: true, data: { members: [] } }));
+  await render(<WhoCanSeeMeScreen />);
+  expect(await screen.findByText('Could not check who can see you in this trip.')).toBeTruthy();
+  expect(screen.getByText('We could not check everyone who can see your status.')).toBeTruthy();
+  expect(screen.queryByText('No co-travelers can see your status right now.')).toBeNull();
+  expect(screen.queryByText('No co-travelers can see you in this trip yet.')).toBeNull();
+  expect(screen.getByText('No co-travelers can see you in this event yet.')).toBeTruthy();
+  mockWatchers.mockResolvedValue({ ok: true, data: { members: [] } });
+  await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('No co-travelers can see your status right now.')).toBeTruthy();
+});
+
+it('names nobody as seeing the person once all sharing is paused', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  await render(<WhoCanSeeMeScreen />);
+  // Ana is in the trip and in the event, and is one person.
+  expect(await screen.findByText('1 co-traveler can currently see your status.')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Pause all sharing' }));
+  mockSettings.mockResolvedValue({ ok: true, data: { globalEnabled: true, isPaused: true } });
+  mockWatchers.mockResolvedValue({ ok: true, data: { members: [] } });
+  const pause = (alert.mock.calls[0]![2] as { text: string; onPress?: () => unknown }[]).find((button) => button.text === 'Pause sharing')!;
+  await act(async () => { await pause.onPress!(); });
+  expect(mockPause).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('All sharing paused. No co-traveler can see you right now.')).toBeTruthy();
+  expect(screen.queryByText('Ana')).toBeNull();
+  expect(screen.queryByText(/can currently see your status/)).toBeNull();
+  alert.mockRestore();
+});
+
+it('a pause that failed leaves the page as it was', async () => {
+  mockPause.mockResolvedValue({ ok: false, error: 'down' });
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  await render(<WhoCanSeeMeScreen />);
+  await screen.findByText('Beach walk');
+  await fireEvent.press(screen.getByRole('button', { name: 'Pause all sharing' }));
+  const pause = (alert.mock.calls[0]![2] as { text: string; onPress?: () => unknown }[]).find((button) => button.text === 'Pause sharing')!;
+  await act(async () => { await pause.onPress!(); });
+  expect(alert).toHaveBeenLastCalledWith('There was a problem', 'Could not pause sharing. Try again.');
+  expect(screen.queryByText('All sharing paused. No co-traveler can see you right now.')).toBeNull();
+  expect(screen.getByText('1 co-traveler can currently see your status.')).toBeTruthy();
   alert.mockRestore();
 });

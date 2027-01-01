@@ -4,25 +4,12 @@
  * Never displays exact GPS coordinates.
  */
 import React, { useState } from 'react'; import { showAlert } from '../../lib/showAlert.ts';
-import {
-  View, Text, Pressable, StyleSheet, ActivityIndicator,
-} from 'react-native';
-import { MapPin, CheckCircle2, Clock, Navigation, Info } from 'lucide-react-native';
+import { View, Text, StyleSheet } from 'react-native';
+import { CheckCircle2, Clock, Navigation, Info } from 'lucide-react-native';
 import { getCurrentGps } from '../../services/location.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { brand, corner } from '../../theme/brand.ts'; import { color } from '../../theme/tokens.ts';
+import { SheetButton } from '../ui/SheetParts.tsx'; import { ArrivalMark, PlaceLines } from './planForm.tsx';
 import { checkIn, type GeofenceData, type AttendanceStatus } from '../../services/geofence.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
-
-// ── Status display ─────────────────────────────────────────────────────────────
-
-const STATUS_CONFIG: Record<AttendanceStatus, { label: string; color: string; bg: string }> = {
-  not_checked_in: { label: 'Not checked in',      color: color.mute,    bg: color.haze },
-  on_the_way:     { label: 'On the way',           color: '#B07000',     bg: '#FFF8E7' },
-  nearby:         { label: 'Nearby',               color: color.deep,    bg: '#E2EDF0' },
-  arrived:        { label: 'Arrived ✓',            color: color.success, bg: '#E3F1EA' },
-  late:           { label: 'Arrived (late)',        color: '#B07000',     bg: '#FFF8E7' },
-  no_show:        { label: 'No-show',              color: color.signal,  bg: '#FDEAEA' },
-  left:           { label: 'Left',                 color: color.mute,    bg: color.haze },
-};
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
@@ -77,7 +64,7 @@ export function PlanCheckInView({
         );
       }
     } catch (e: any) {
-      showAlert('Error', errorCopy(e, 'Check-in failed'));
+      showAlert('There was a problem', errorCopy(e, 'Check-in failed'));
     } finally {
       setLoading(false);
     }
@@ -87,8 +74,6 @@ export function PlanCheckInView({
   if (!isAcceptedMember) {
     return <PublicPreviewCard geofence={geofence} />;
   }
-
-  const cfg = STATUS_CONFIG[localStatus] ?? STATUS_CONFIG.not_checked_in;
 
   // Window info
   const now = new Date();
@@ -100,82 +85,61 @@ export function PlanCheckInView({
     <View style={s.wrap}>
       {/* Location label */}
       {geofence.exactLocationRevealed ? (
-        <View style={s.locationCard}>
-          <MapPin size={16} color={color.deep} />
-          <View style={{ flex: 1 }}>
-            <Text style={s.locationLabel}>Meetup location</Text>
-            <Text style={s.locationValue}>{geofence.locationLabel ?? geofence.locationName ?? 'Location shared'}</Text>
-            {geofence.city && <Text style={s.locationSub}>{geofence.neighborhood ? `${geofence.neighborhood}, ` : ''}{geofence.city}</Text>}
-          </View>
-        </View>
+        <PlaceLines
+          name={geofence.locationLabel ?? geofence.locationName ?? 'Location shared'}
+          detail={geofence.city ? `${geofence.neighborhood ? `${geofence.neighborhood}, ` : ''}${geofence.city}` : null}
+        />
       ) : (
-        <View style={s.hiddenCard}>
-          <Info size={15} color={color.mute} />
-          <Text style={s.hiddenText}>{geofence.locationLabel ?? 'Exact meetup revealed after acceptance'}</Text>
+        <View style={s.line}>
+          <Info size={22} strokeWidth={2.1} color={brand.ink} />
+          <Text style={s.hidden}>{geofence.locationLabel ?? 'Exact meetup revealed after acceptance'}</Text>
         </View>
       )}
 
       {/* My arrival status */}
-      <View style={s.statusRow}>
-        <Text style={s.statusHeading}>Your status</Text>
-        <View style={[s.statusChip, { backgroundColor: cfg.bg }]}>
-          <Text style={[s.statusText, { color: cfg.color }]}>{cfg.label}</Text>
-        </View>
+      <View style={s.status}>
+        <Text style={s.quiet}>Your status</Text>
+        <ArrivalMark status={localStatus} />
       </View>
 
       {/* Check-in window info */}
       {geofence.checkInRequired && (
-        <View style={s.windowRow}>
-          <Clock size={13} color={color.mute} />
+        <View style={s.line}>
+          <Clock size={18} strokeWidth={2.2} color={brand.secondary} />
           {windowClosed ? (
-            <Text style={s.windowText}>Check-in window has closed</Text>
+            <Text style={s.quiet}>Check-in window has closed</Text>
           ) : !windowOpen ? (
-            <Text style={s.windowText}>
-              Check-in opens {geofence.checkInWindowStart ? new Date(geofence.checkInWindowStart).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'soon'}
+            <Text style={s.quiet}>
+              Check-in opens {geofence.checkInWindowStart ? new Date(geofence.checkInWindowStart).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'soon'}
             </Text>
           ) : geofence.checkInWindowEnd ? (
-            <Text style={s.windowText}>
-              Check-in closes at {new Date(geofence.checkInWindowEnd).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            <Text style={s.quiet}>
+              Check-in closes at {new Date(geofence.checkInWindowEnd).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
             </Text>
           ) : (
-            <Text style={s.windowText}>Check-in is open</Text>
+            <Text style={s.quiet}>Check-in is open</Text>
           )}
         </View>
       )}
 
       {/* Check-in button */}
       {geofence.checkInRequired && !hasCheckedIn && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={windowClosed ? 'Check-in closed' : !windowOpen ? 'Check-in not open yet' : 'Check in now'}
-          accessibilityState={{ busy: Boolean(loading) }}
-          style={[s.checkInBtn, (!canCheckIn || loading) && s.checkInBtnDim]}
-          onPress={canCheckIn ? handleCheckIn : undefined}
-          disabled={!canCheckIn || loading}
-        >
-          {loading ? (
-            <ActivityIndicator color="#fff" size="small" />
-          ) : (
-            <>
-              <Navigation size={16} color="#fff" />
-              <Text style={s.checkInBtnText}>
-                {windowClosed ? 'Check-in closed' : !windowOpen ? 'Check-in not open yet' : 'Check in now'}
-              </Text>
-            </>
-          )}
-        </Pressable>
+        <SheetButton
+          icon={Navigation} label={windowClosed ? 'Check-in closed' : !windowOpen ? 'Check-in not open yet' : 'Check in now'}
+          busy={loading} disabled={!canCheckIn || loading} onPress={() => { if (canCheckIn) void handleCheckIn(); }}
+        />
       )}
 
       {hasCheckedIn && (
-        <View style={s.arrivedRow}>
-          <CheckCircle2 size={18} color={color.success} />
-          <Text style={s.arrivedText}>You're checked in! See you there.</Text>
+        <View style={s.line}>
+          <CheckCircle2 size={24} strokeWidth={2.3} color={color.success} />
+          <Text style={s.arrived}>You're checked in! See you there.</Text>
         </View>
       )}
 
       {/* Peer arrival status (if host allows it) */}
       {geofence.arrivalStatusVisible && (
-        <Text style={s.peerNote}>Arrival statuses are visible to all accepted members (no map pins).</Text>
+        <Text style={s.quiet}>Arrival statuses are visible to all accepted members (no map pins).</Text>
       )}
     </View>
   );
@@ -191,12 +155,8 @@ function PublicPreviewCard({ geofence }: { geofence: GeofenceData }) {
     geofence.city ?? 'General area';
 
   return (
-    <View style={s.publicCard}>
-      <MapPin size={16} color={color.mute} />
-      <View style={{ flex: 1 }}>
-        <Text style={s.publicLabel}>{previewText}</Text>
-        <Text style={s.publicSub}>{geofence.exactRevealLabel ?? 'Exact meetup revealed after acceptance'}</Text>
-      </View>
+    <View style={s.wrap}>
+      <PlaceLines name={previewText} detail={geofence.exactRevealLabel ?? 'Exact meetup revealed after acceptance'} />
     </View>
   );
 }
@@ -204,26 +164,10 @@ function PublicPreviewCard({ geofence }: { geofence: GeofenceData }) {
 // ── Styles ────────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  wrap:          { gap: 10, padding: space.md, backgroundColor: '#F8F7F4', borderRadius: radius.md },
-  locationCard:  { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: '#E2EDF0', borderRadius: radius.sm, padding: 12 },
-  locationLabel: { ...t.small, color: color.deep, fontWeight: '700' },
-  locationValue: { ...t.body, color: color.ink, fontWeight: '600', marginTop: 2 },
-  locationSub:   { ...t.small, color: color.mute, marginTop: 1 },
-  hiddenCard:    { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: color.haze, borderRadius: radius.sm, padding: 12 },
-  hiddenText:    { ...t.small, color: color.mute, flex: 1, lineHeight: 18 },
-  statusRow:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  statusHeading: { ...t.small, color: color.mute, fontWeight: '600' },
-  statusChip:    { borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4 },
-  statusText:    { ...t.small, fontWeight: '700' },
-  windowRow:     { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  windowText:    { ...t.small, color: color.mute },
-  checkInBtn:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: color.deep, borderRadius: radius.md, padding: 13 },
-  checkInBtnDim: { opacity: 0.5 },
-  checkInBtnText:{ ...t.body, color: '#fff', fontWeight: '700' },
-  arrivedRow:    { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  arrivedText:   { ...t.body, color: color.success, fontWeight: '600' },
-  peerNote:      { ...t.small, color: color.mute, lineHeight: 16 },
-  publicCard:    { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: color.haze, borderRadius: radius.sm, padding: 12 },
-  publicLabel:   { ...t.body, color: color.ink, fontWeight: '600' },
-  publicSub:     { ...t.small, color: color.mute, marginTop: 2 },
+  wrap: { gap: 16, padding: 20, borderRadius: corner.tile, backgroundColor: brand.soft },
+  line: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  hidden: { flex: 1, fontSize: 17, lineHeight: 23, fontWeight: '600', letterSpacing: -0.3, color: brand.ink },
+  status: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  quiet: { flexShrink: 1, fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary },
+  arrived: { flex: 1, fontSize: 19, lineHeight: 24, fontWeight: '800', letterSpacing: -0.5, color: brand.ink },
 });

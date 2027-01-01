@@ -12,16 +12,16 @@ const question = (keep: () => void, go: () => void) => [
 
 it('CONTROL: this is web, where Alert.alert shows nothing', () => {
   expect(Platform.OS).toBe('web');
-  Alert.alert('Error', 'Not today');
+  Alert.alert('There was a problem', 'Not today');
   expect(says).not.toHaveBeenCalled();
 });
 
 it('a notice is told once, and its only button is pressed', () => {
   const ok = jest.fn();
-  showAlert('Error', 'Not today');
+  showAlert('There was a problem', 'Not today');
   showAlert('Done');
   showAlert('Read this', undefined, [{ text: 'OK', onPress: ok }]);
-  expect(says.mock.calls).toEqual([['Error\nNot today'], ['Done'], ['Read this']]);
+  expect(says.mock.calls).toEqual([['There was a problem\nNot today'], ['Done'], ['Read this']]);
   expect(ok).toHaveBeenCalledTimes(1);
 });
 

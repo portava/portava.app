@@ -10,7 +10,7 @@ export const PP = {
   paperShadow:  '#EBEBE8',
   ink:          '#1C1C1A',
   inkLight:     '#4A4A48',
-  inkMuted:     '#828280',
+  inkMuted:     '#68686F', // 5.5:1 on paper; #828280 reached 3.9:1
   inkFaint:     'rgba(28,28,26,0.06)',
   seal:         '#D32F2F',
   sealLight:    '#FCEEED',

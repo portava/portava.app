@@ -31,13 +31,13 @@ import { AppHeader, OVERLAY_HEADER_HEIGHT } from '../AppHeader.tsx';
 
 type Node = { type?: string; props?: Record<string, any>; children?: Array<Node | string> | null };
 
-/** The header's bar: the host View styled at the bar's height in a row. */
+/** The header's bar: the host View styled at the bar's height in a row. In the flow of a page it may grow with the text, so there it is a least height. */
 function bar(): Node {
   const found: Node[] = [];
   const visit = (n: Node | string | null | undefined) => {
     if (!n || typeof n !== 'object') return;
     const st = StyleSheet.flatten(n.props?.style) ?? {};
-    if (st.height === OVERLAY_HEADER_HEIGHT && st.flexDirection === 'row') found.push(n);
+    if ((st.height ?? st.minHeight) === OVERLAY_HEADER_HEIGHT && st.flexDirection === 'row') found.push(n);
     for (const c of n.children ?? []) visit(c);
   };
   visit((screen as any).root);

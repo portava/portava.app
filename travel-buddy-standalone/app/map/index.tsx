@@ -29,8 +29,8 @@ import { useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { router } from 'expo-router'; import { RouteBackButton, returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { AlertTriangle } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { MapPin, X as XIcon } from 'lucide-react-native';
-import { color, space, radius, type as t, icon, avatar, maxTextScale } from '../../src/theme/tokens.ts';
+import { Stamp, Users, X as XIcon } from 'lucide-react-native'; import { MapGate, gate } from '../../src/components/map/MapGate.tsx'; import { MAP_BUTTON, MAP_COLUMN, MAP_EDGE, MAP_GAP, mapInk, mapLook } from '../../src/components/map/mapLook.ts'; import { brand } from '../../src/theme/brand.ts'; import { mapChrome } from '../../src/theme/mapChrome.ts';
+import { space, radius, avatar, maxTextScale } from '../../src/theme/tokens.ts';
 import { MapTopControls } from '../../src/components/map/MapTopControls.tsx';
 import { MapFloatingControls } from '../../src/components/map/MapFloatingControls.tsx';
 import { pruneBaseMapRegions } from '../../src/features/map/cache/offlineBaseMap.ts';
@@ -49,7 +49,7 @@ import {
 import type { MapEntity, ToggleableEntityType, PassportCountryPayload } from '../../src/types/mapTypes.ts';
 import { objectOf, placeCardPayload } from '../../src/types/mapCardPayloads.ts';
 import { MAP_LAYER_CONFIG, TOGGLEABLE_LAYERS, KIND_TO_ENTITY_TYPE, mapObjectsToEntities, compassQuestionAbout } from '../../src/types/mapTypes.ts';
-import { MapCarousel } from '../../src/components/map/MapCarousel.tsx'; import { isProjectedPlaceEntity } from '../../src/components/map/EntityMarkers.tsx'; import { LIVE_PULSE_HEIGHT, PIN_ACTIONS_HEIGHT, MAP_STATUS_ROOM, mapBottomLayout, shelfParts, TIME_MACHINE_HEIGHT } from '../../src/components/map/mapBottomLayout.ts'; import { fromMapObject, fromPlace, hiddenNow, leaveHidden, NOTHING_HIDDEN, savedChoices, useHiddenChoices, type HiddenSets } from '../../src/services/hiddenChoices.ts';
+import { MapCarousel } from '../../src/components/map/MapCarousel.tsx'; import { placesOnMap } from '../../src/components/discovery/mapPlacesLine.ts'; import { isProjectedPlaceEntity } from '../../src/components/map/EntityMarkers.tsx'; import { LIVE_PULSE_HEIGHT, PIN_ACTIONS_HEIGHT, MAP_STATUS_ROOM, mapBottomLayout, shelfParts, TIME_MACHINE_HEIGHT } from '../../src/components/map/mapBottomLayout.ts'; import { fromMapObject, fromPlace, hiddenNow, leaveHidden, NOTHING_HIDDEN, savedChoices, useHiddenChoices, type HiddenSets } from '../../src/services/hiddenChoices.ts';
 import type { MapCarouselRef } from '../../src/components/map/MapCarousel.tsx';
 import { MapStoreProvider, useMapStore, deriveMapCapabilities } from '../../src/stores/mapStore.tsx';
 import {
@@ -191,6 +191,7 @@ import { buildTemporalView } from '../../src/features/map/time/temporalView.ts';
 import { useTemporalEntities } from '../../src/hooks/useTemporalEntities.ts';
 import type { DiscoveryMapViewProps } from '../../src/components/discovery/DiscoveryMapView.tsx';
 import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx'; import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { spokenValue } from '../../src/lib/spokenValue.ts';
+import { webState } from '../../src/lib/spokenOnWeb.ts';
 
 // ── Lazy-load native map component only on native ─────────────────────────────
 // This avoids importing MapLibre on web where it would crash.
@@ -557,63 +558,13 @@ function blockMapObject(obj: MapObject): void {
 
 function WebPlaceholder() {
   return (
-    <View style={p.root}>
-      <View style={p.iconCircle}>
-        <MapPin size={28} color={color.mute} />
-      </View>
-      <Text style={p.title}>Full-screen map is not available in the browser</Text>
-      <Text style={p.body}>
-        Open the Rumazi app on your phone to explore the interactive map.
-      </Text>
-      <Pressable accessibilityRole="button" style={p.backBtn} onPress={() => returnToPreviousScreen('/(tabs)/discovery')}>
-        <Text style={p.backBtnText}>Go back</Text>
+    <MapGate lead="The full map is in the" accent="app" text="Open the Rumazi app on your phone to explore the interactive map.">
+      <Pressable accessibilityRole="button" style={({ pressed }) => [gate.main, pressed && gate.pressed]} onPress={() => returnToPreviousScreen('/(tabs)/discovery')}>
+        <Text style={gate.mainText}>Go back</Text>
       </Pressable>
-    </View>
+    </MapGate>
   );
 }
-
-const p = StyleSheet.create({
-  root: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.md,
-    paddingHorizontal: space.xxl,
-    backgroundColor: color.paper,
-  },
-  iconCircle: {
-    width: avatar.s64,
-    height: avatar.s64,
-    borderRadius: avatar.s64 / 2,
-    backgroundColor: color.haze,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: space.xs,
-  },
-  title: {
-    ...t.title,
-    fontSize: 17,
-    color: color.ink,
-    textAlign: 'center',
-  },
-  body: {
-    ...t.body,
-    color: color.mute,
-    textAlign: 'center',
-    maxWidth: 300,
-  },
-  backBtn: {
-    marginTop: space.md,
-    paddingHorizontal: space.xl,
-    paddingVertical: space.md,
-    backgroundColor: color.signal,
-    borderRadius: radius.md,
-  },
-  backBtnText: {
-    ...t.bodyStrong,
-    color: '#fff',
-  },
-});
 
 // ── Permission prompt ─────────────────────────────────────────────────────────
 
@@ -670,73 +621,19 @@ function PermissionPrompt({ onBrowse }: { onBrowse: () => void }) {
   }
 
   return (
-    <View style={pp.root}><View style={{ position: 'absolute', top: insets.top, left: space.lg }}><RouteBackButton fallback="/(tabs)/discovery" /></View>
-      <View style={pp.iconCircle}>
-        <MapPin size={28} color={color.signal} />
-      </View>
-      <Text style={pp.title} accessibilityRole="header">Explore the map</Text>
-      <Text style={pp.body}>To see your position, allow location access in Settings. You can also browse and search without it.</Text>
-      {!!error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={pp.body}>{error}</Text>}
-      <Pressable style={pp.btn} onPress={openSettings} accessibilityRole="button"
+    <MapGate lead="Explore the" accent="map" text="To see your position, allow location access in Settings. You can also browse and search without it."
+      top={insets.top} bottom={insets.bottom} back={<RouteBackButton fallback="/(tabs)/discovery" />}>
+      {!!error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={gate.alert}>{error}</Text>}
+      <Pressable style={({ pressed }) => [gate.main, pressed && gate.pressed]} onPress={openSettings} accessibilityRole="button"
         accessibilityLabel="Open location settings" accessibilityState={{ busy: opening || !!isLoading }} disabled={opening || isLoading}>
-        <Text style={pp.btnText}>Open location settings</Text>
+        <Text style={gate.mainText}>Open location settings</Text>
       </Pressable>
-      <Pressable style={pp.skip} onPress={onBrowse} accessibilityRole="button" hitSlop={8}>
-        <Text style={pp.skipText}>Browse without location</Text>
+      <Pressable style={({ pressed }) => [gate.second, pressed && gate.pressed]} onPress={onBrowse} accessibilityRole="button">
+        <Text style={gate.secondText}>Browse without location</Text>
       </Pressable>
-    </View>
+    </MapGate>
   );
 }
-
-const pp = StyleSheet.create({
-  root: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.md,
-    paddingHorizontal: space.xxl,
-    backgroundColor: color.paper,
-  },
-  iconCircle: {
-    width: avatar.s64,
-    height: avatar.s64,
-    borderRadius: avatar.s64 / 2,
-    backgroundColor: color.signal + '18',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: space.xs,
-  },
-  title: {
-    ...t.title,
-    fontSize: 17,
-    color: color.ink,
-    textAlign: 'center',
-  },
-  body: {
-    ...t.body,
-    color: color.mute,
-    textAlign: 'center',
-    maxWidth: 300,
-  },
-  btn: {
-    marginTop: space.sm,
-    paddingHorizontal: space.xl,
-    paddingVertical: space.md,
-    backgroundColor: color.signal,
-    borderRadius: radius.md,
-  },
-  btnText: {
-    ...t.bodyStrong,
-    color: '#fff',
-  },
-  skip: {
-    paddingVertical: space.sm,
-  },
-  skipText: {
-    ...t.small,
-    color: color.mute,
-  },
-});
 
 // ── Main screen ───────────────────────────────────────────────────────────────
 
@@ -1135,9 +1032,9 @@ function FullScreenMapScreenInner() {
     entities: defaultEntities,
     objects: defaultObjects,
     liveEnrichment,
-    staleness,
+    staleness, loading: entitiesLoading,
     source: entitiesSource,
-    stage: entitiesStage, error: entitiesError, unreadLayers, refresh: refreshEntities,
+    stage: entitiesStage, error: entitiesError, unreadLayers, placesUnread, refresh: refreshEntities,
   } = useMapEntities({
     enabledLayers: mode === 'passport' ? [] : enabledLayers,
     city: mode === 'passport' ? null : area.city,
@@ -1269,7 +1166,7 @@ function FullScreenMapScreenInner() {
       // real, and drawing them beats refusing them.
       if (res.ok && (res.data?.refusal?.coverage === 'nothing' || isPartialEmpty(res.data?.refusal, res.data?.places))) { setPlacesPartial(false); // §80: a partial with no places is not a zero-results map either
         setPlaces([]);
-        setPlacesError('Could not read nearby places — this is not a statement about what is here.');
+        setPlacesError('Could not read nearby places. This does not mean that there are none.');
       } else if (res.ok && Array.isArray(res.data?.places)) {
         setPlaces(res.data.places); setPlacesAnswered(known); setPlacesPartial(res.data.refusal?.coverage === 'partial');
         setPlacesError(null);
@@ -1992,7 +1889,7 @@ function FullScreenMapScreenInner() {
 
   // What stays free between the controls at the top and the buttons for a chosen pin; the same sum as `bottom` below. Refs, because a drawn pin keeps the handler it was drawn with.
   const pinRoomTop = mapNoticeTop(insets.top), pinShelf = mapBottomLayout({
-    windowHeight, safeBottom: insets.bottom, controlsBottom: mapTopControlsBottom(insets.top), buttonsBottom: pinRoomTop, noticesBottom: pinRoomTop,
+    windowHeight, safeBottom: insets.bottom, controlsBottom: mapTopControlsBottom(insets.top), buttonsBottom: mapButtonsBottom(insets.top), noticesBottom: pinRoomTop,
     bar: isFlagEnabled('map_search_enabled') ? barHeight : 0, detent: previewDetent, shelfHeight: 0,
   }).shelf, pinRoomBottom = pinShelf === null ? 0 : windowHeight - pinShelf - shelfSizes.pinActions;
   useEffect(() => { pinRoom.current = { top: pinRoomTop, bottom: pinRoomBottom, height: windowHeight }; }, [pinRoomTop, pinRoomBottom, windowHeight]);
@@ -2732,13 +2629,20 @@ function FullScreenMapScreenInner() {
   const barCompact = (previewDetent !== 'collapsed' || windowHeight < 700) && !asking;
   // The lines below the controls: how many stand there before the one about what was not read, which is only away while another hour is chosen.
   const placesAreFew = legacyPlacesActive && placesPartial && places.length > 0 && !choosing;
-  const noticesAbove = mode === 'passport' || mode === 'circle' ? 3 : Number(showCityLocationBanner) + Number(placesAreFew);
+  const modeRung = Number(showCityLocationBanner) + Number(placesAreFew), noticesAbove = modeRung + Number(mode === 'passport' || mode === 'circle');
   const mapUnread = !choosing && (!!entitiesError || !!unreadLayers?.length || layoverPins.unread); const readMapAgain = () => { if (layoverPins.unread) void layoverPins.refresh(); if (entitiesError || unreadLayers?.length) refreshEntities(); };
+  // What the open cards are told of it. While they have nothing else to show and nothing at all was read, the card says it with its own button, and the notice above would only say it again.
+  const chooseCity = worldView && !liveCamera && !mode && compassOverrideEntities === null ? () => setCityOpen(true) : undefined, partlyRead = !entitiesError && (!unreadLayers?.length || enabledLayers.some((l) => !unreadLayers.includes(l)));
+  const searched = compassOverrideEntities !== null, retryOnCard = mapUnread && mode !== 'passport' && !atTemporalOffset && !searched ? readMapAgain : undefined;
+  const cardSaysIt = !!retryOnCard && !chooseCity && !partlyRead && !(legacyPlacesActive && (placesLoading || placesError || placesEmpty)) && shownEntities.length === 0 && previewDetent !== 'collapsed' && !asking, unreadRung = Number(mapUnread && !cardSaysIt), nothingRead = (entitiesLoading || (!!retryOnCard && !partlyRead)) && shownEntities.length === 0 && defaultObjects.length === 0 && legacyPlaces.length === 0 && !searched; // not yet, or not at all: then "0" would say that nothing is here
+  const noticesBottom = mapNoticeTop(insets.top) + noticeRung * (noticesAbove + unreadRung + Number(!!area.notFound) + Number(!!staleness));
   const bottom = mapBottomLayout({
-    windowHeight, safeBottom: insets.bottom, controlsBottom: mapTopControlsBottom(insets.top), buttonsBottom: mapNoticeTop(insets.top),
-    noticesBottom: mapNoticeTop(insets.top) + noticeRung * (noticesAbove + Number(mapUnread) + Number(!!area.notFound) + Number(!!staleness)),
+    windowHeight, safeBottom: insets.bottom, controlsBottom: mapTopControlsBottom(insets.top), buttonsBottom: mapButtonsBottom(insets.top),
+    noticesBottom,
     bar: isFlagEnabled('map_search_enabled') ? barHeight : 0, detent: previewDetent, shelfHeight,
   });
+  // On a small phone "+N more nearby" lay behind the line that says what is missing, and neither could be read. It is back when the cards are closed.
+  const moreFits = bottom.shelf !== null && windowHeight - bottom.shelf - MAP_BUTTON >= noticesBottom;
   const onShelf = shelfParts({
     room: bottom.shelfRoom, chips: shelfSizes.chips, pinActions: selectedObject ? shelfSizes.pinActions : null, timeMachine: machine.capabilities.TIME_MACHINE ? shelfSizes.timeMachine : null,
     livePulse: pulseItems.length > 0 && !compassQuery && !selectedObject ? shelfSizes.livePulse : null,
@@ -2747,9 +2651,9 @@ function FullScreenMapScreenInner() {
     const height = Math.round(e.nativeEvent.layout.height);
     setShelfSizes((sizes) => (sizes[part] === height ? sizes : { ...sizes, [part]: height }));
   };
-
+  const projectedCount = shownEntities.filter(isProjectedPlaceEntity).length; // "0 places" only where they were read: another hour never brings any, and a search says what it found itself
+  const placesKnown = placesOnMap({ asked: placesWanted && !chooseCity && !atTemporalOffset, brings: projectedPlacesActive && !searched, count: projectedCount + legacyPlaces.length, loading: !searched && (entitiesLoading || gatewayVerdictPending), failed: !searched && (!partlyRead || placesUnread), own: legacyPlacesActive ? { loading: placesLoading, failed: !!placesError } : null });
   const MapComponent = DiscoveryMapView!;
-
   return (
     <View style={s.root}><FrontStatusBar style="light" />
       {/* Full-screen map — externalCameraRef wires MapTopControls' recenter
@@ -2757,7 +2661,7 @@ function FullScreenMapScreenInner() {
           Entity layers (Buddies, Events, Gems, Trips, Friends) are injected
           via entities/enabledEntityLayers props. */}
       <MapComponent
-        places={legacyPlaces} projectedPlaces={shownEntities.filter(isProjectedPlaceEntity).length}
+        places={legacyPlaces} projectedPlaces={projectedCount} placesAsked={placesKnown !== 'off'} placesLoading={placesKnown === 'loading'} placesError={placesKnown === 'failed' ? 'Places did not load' : null} narrow={windowWidth < 360 * fontScale}
         onSelectPlace={handleSelectPlace}
         fallbackLat={cameraCenter?.lat ?? fallbackLat}
         fallbackLng={cameraCenter?.lng ?? fallbackLng}
@@ -2777,7 +2681,7 @@ function FullScreenMapScreenInner() {
         // Gated inside DiscoveryMapView on the SDK's userInteraction flag, so a
         // programmatic easeTo (recenter, carousel, focus) never lands here.
         onUserPan={() => { area.leave(); dispatchMapEvent({ type: 'USER_PANNED' }); }} onRecenter={area.goToMe /* its own button */}
-        filterRowOffset={mapTopControlsBottom(insets.top) /* the free space starts under MapTopControls' card, not under the chips: at chips + 8 the All / Picks / Venues row drew at 180pt, behind the card (166–218pt) */} topInset={mapTopControlsBottom(insets.top) /* and the map's legend and travelers buttons with it: with no topInset they sat at 14 / 58pt, behind the status bar and MapHeader */}
+        filterRowOffset={mapTopControlsBottom(insets.top) /* the All / Picks / Venues row stands under the chips, at the left */} topInset={mapTopControlsBottom(insets.top) + MAP_BUTTON + MAP_GAP /* and the map's legend and travelers buttons under Recenter, in the column at the right: with no topInset they sat behind the status bar and MapHeader */}
         onLongPressMap={choosing ? undefined : handleMapLongPress}
       />
 
@@ -2785,7 +2689,7 @@ function FullScreenMapScreenInner() {
       <MapHeader
         topInset={insets.top}
         city={area.name /* the chosen city, that of the link, or the place the map opened on: whichever is on the screen */}
-        onMenuPress={() => returnToPreviousScreen('/(tabs)/discovery')}
+        besideBack // no menu here: it went back, as "Back" (MapTopControls) does, which now stands beside this field
         onCityPress={() => setCityOpen(true)}
         onSearchPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'SEARCH' })}
         onLayersPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'LAYERS' })}
@@ -2797,7 +2701,7 @@ function FullScreenMapScreenInner() {
       <MapFilterChips
         topInset={mapHeaderStackOffset(insets.top)}
         active={homeFilter}
-        counts={chipCounts}
+        counts={chipCounts} loading={nothingRead} besideFilters
         onSelect={setHomeFilter}
       />
 
@@ -2810,7 +2714,7 @@ function FullScreenMapScreenInner() {
         fallbackLng={fallbackLng}
         // The header owns the city name now; showing it twice is noise.
         title={null}
-        topInset={mapHeaderStackOffset(insets.top) + MAP_FILTER_CHIPS_HEIGHT}
+        topInset={mapTopControlsBottom(insets.top)} backTop={insets.top} filtersTop={mapHeaderStackOffset(insets.top)}
         onFiltersPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'FILTERS' })}
         // §30 RECENTER — return camera control to the machine (FOLLOW_USER).
         // The button's own easeTo does the move; this records the intent.
@@ -2831,7 +2735,7 @@ function FullScreenMapScreenInner() {
           sees immediate feedback even before the carousel area appears. */}
       {legacyPlacesActive && placesLoading ? (
         <View style={s.placesLoadingOverlay} pointerEvents="none">
-          <ActivityIndicator size="small" color="#fff" />
+          <ActivityIndicator size="small" color={mapInk.words} />
         </View>
       ) : null}
 
@@ -2846,12 +2750,13 @@ function FullScreenMapScreenInner() {
         compassResults={compassOverrideEntities !== null}
         activeIndex={activeIndex}
         onIndexChange={(index) => { area.goElsewhere(); handleCarouselIndexChange(index); }}
-        onFiltersPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'FILTERS' })} onChooseCity={worldView && !liveCamera && !mode && compassOverrideEntities === null ? () => setCityOpen(true) : undefined} mapPartlyRead={!entitiesError && (!unreadLayers?.length || enabledLayers.some((l) => !unreadLayers.includes(l)))} onMapRetry={mapUnread && mode !== 'passport' && !atTemporalOffset && compassOverrideEntities === null ? readMapAgain : undefined}
+        onFiltersPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'FILTERS' })} onChooseCity={chooseCity} mapPartlyRead={partlyRead} onMapRetry={retryOnCard}
         onBeforeNavigate={() => { pushedToDetailRef.current = true; }}
         passportLoading={mode === 'passport' ? passportLoading : undefined}
         passportError={mode === 'passport' ? passportError : undefined}
         onPassportRetry={mode === 'passport' ? handlePassportRetry : undefined}
-        placesLoading={legacyPlacesActive ? placesLoading : undefined}
+        // Before the first answer nothing is known, and "No results nearby" would be an answer. With every layer off, nothing is asked.
+        placesLoading={legacyPlacesActive ? placesLoading : entitiesLoading && mode !== 'passport' && enabledLayers.length > 0 && !atTemporalOffset && compassOverrideEntities === null && !worldView}
         placesError={legacyPlacesActive ? placesError : undefined}
         placesEmpty={legacyPlacesActive ? placesEmpty : undefined}
         onPlacesRetry={legacyPlacesActive ? handlePlacesRetry : undefined}
@@ -2865,21 +2770,21 @@ function FullScreenMapScreenInner() {
           city/destination coords are available so the map still renders. Every notice here hangs under the floating header stack (mapNoticeTop — what the traveller saw before is there). */}
       {showCityLocationBanner ? (
         <View style={[s.cityBanner, { top: mapNoticeTop(insets.top) }]} pointerEvents="none">
-          <AlertTriangle size={12} color="#fff" />
+          <AlertTriangle size={17} color={mapInk.accent} strokeWidth={2.3} />
           <Text style={s.cityBannerText} numberOfLines={2} maxFontSizeMultiplier={maxTextScale.control}>
-            Using city location — enable location for better results
+            Using city location. Turn on location for better results
           </Text>
         </View>
       ) : null}
-      {placesAreFew ? (<View style={[s.cityBanner, { top: mapNoticeTop(insets.top) + (showCityLocationBanner ? noticeRung : 0) }]} pointerEvents="none" testID="map-places-partial"><AlertTriangle size={12} color="#fff" /><Text style={s.cityBannerText} numberOfLines={2} maxFontSizeMultiplier={maxTextScale.control}>{listPartialNotice('places')}</Text></View>) : null}{area.notFound ? (<View style={[s.cityBanner, { top: mapNoticeTop(insets.top) + noticeRung * (noticesAbove + Number(mapUnread)) }]} pointerEvents="none" testID="map-city-not-found" accessibilityLiveRegion="polite"><AlertTriangle size={12} color="#fff" /><Text style={[s.cityBannerText, { flexShrink: 1 }]} numberOfLines={fontScale > 1.15 ? 2 : 1} maxFontSizeMultiplier={maxTextScale.control}>{area.notFound}</Text></View>) : null}
+      {placesAreFew ? (<View style={[s.cityBanner, { top: mapNoticeTop(insets.top) + (showCityLocationBanner ? noticeRung : 0) }]} pointerEvents="none" testID="map-places-partial"><AlertTriangle size={17} color={mapInk.accent} strokeWidth={2.3} /><Text style={s.cityBannerText} numberOfLines={2} maxFontSizeMultiplier={maxTextScale.control}>{listPartialNotice('places')}</Text></View>) : null}{area.notFound ? (<View style={[s.cityBanner, { top: mapNoticeTop(insets.top) + noticeRung * (noticesAbove + unreadRung) }]} pointerEvents="none" testID="map-city-not-found" accessibilityLiveRegion="polite"><AlertTriangle size={17} color={mapInk.accent} strokeWidth={2.3} /><Text style={s.cityBannerText} numberOfLines={2} maxFontSizeMultiplier={maxTextScale.control}>{area.notFound}</Text></View>) : null}
       {/* Passport mode banner */}
       {mode === 'passport' ? (
-        <View style={[s.modeBanner, { top: mapNoticeTop(insets.top) + 2 * noticeRung }]} pointerEvents="none">
-          <Text style={s.modeBannerText} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.control}>🗺 Passport map · your travel stamps</Text>
+        <View style={[s.cityBanner, { top: mapNoticeTop(insets.top) + modeRung * noticeRung }]} pointerEvents="none">
+          <Stamp size={17} color={mapInk.accent} strokeWidth={2.3} /><Text style={s.cityBannerText} numberOfLines={2} maxFontSizeMultiplier={maxTextScale.control}>Passport map · your travel stamps</Text>
         </View>
       ) : mode === 'circle' ? (
-        <View style={[s.modeBanner, { top: mapNoticeTop(insets.top) + 2 * noticeRung }]} pointerEvents="none">
-          <Text style={s.modeBannerText} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.control}>👥 Circle map · friends nearby</Text>
+        <View style={[s.cityBanner, { top: mapNoticeTop(insets.top) + modeRung * noticeRung }]} pointerEvents="none">
+          <Users size={17} color={mapInk.accent} strokeWidth={2.3} /><Text style={s.cityBannerText} numberOfLines={2} maxFontSizeMultiplier={maxTextScale.control}>Circle map · friends nearby</Text>
         </View>
       ) : null}
 
@@ -2899,7 +2804,7 @@ function FullScreenMapScreenInner() {
                 onPress={handleCompassClear}
                 hitSlop={{ top: 14, bottom: 12, left: 13, right: 13 }}
               >
-                <XIcon size={12} color="#fff" />
+                <XIcon size={16} color={mapInk.words} strokeWidth={2.5} />
               </Pressable>
             </View>
           ) : null}
@@ -2967,7 +2872,7 @@ function FullScreenMapScreenInner() {
                 Objects hidden by collision. Rendered because the alternative is a
                 silent truncation: the user sees a sparse map and has no way to know
                 anything was withheld, which reads as "there is nothing here". */}
-            {hiddenByCollision > 0 ? (
+            {hiddenByCollision > 0 && moreFits ? (
               <Pressable
                 style={s2.moreChip}
                 onPress={() => {
@@ -2990,7 +2895,7 @@ function FullScreenMapScreenInner() {
                   }
                 }}
                 accessibilityRole="button"
-                accessibilityLabel={`${hiddenByCollision} more nearby — zoom in to see them`}
+                accessibilityLabel={`${hiddenByCollision} more nearby. Zoom in to see them`}
               >
                 <Text style={s2.moreChipText}>+{hiddenByCollision} more nearby</Text>
               </Pressable>
@@ -3109,10 +3014,10 @@ function FullScreenMapScreenInner() {
           rehydrate() has already downgraded each object's freshness, so nothing
           on screen is claiming to be live — this says WHY it looks quiet. */}
       {staleness && !choosing && previewDetent !== 'full' ? ( // the last line of the notices: at insets.top + 116 it lay behind the controls' card, and nobody could read it
-        <View style={[s.cityBanner, { top: mapNoticeTop(insets.top) + noticeRung * (noticesAbove + Number(mapUnread) + Number(!!area.notFound)) }]} pointerEvents="none" testID="map-saved-data">
+        <View style={[s.cityBanner, { top: mapNoticeTop(insets.top) + noticeRung * (noticesAbove + unreadRung + Number(!!area.notFound)) }]} pointerEvents="none" testID="map-saved-data">
           <Text style={s.cityBannerText} numberOfLines={2} maxFontSizeMultiplier={maxTextScale.control}>{staleness.label} · showing saved data</Text>
         </View>
-      ) : null}{atTemporalOffset || choosing || previewDetent === 'full' /* the open card lies there */ ? null : <MapUnreadNotice failed={!!entitiesError} layers={unreadLayers} layovers={layoverPins.unread} onRetry={readMapAgain} top={mapNoticeTop(insets.top) + noticeRung * noticesAbove} />}
+      ) : null}{atTemporalOffset || choosing || cardSaysIt || previewDetent === 'full' /* the open card lies there */ ? null : <MapUnreadNotice failed={!!entitiesError} layers={unreadLayers} layovers={layoverPins.unread} onRetry={readMapAgain} top={mapNoticeTop(insets.top) + noticeRung * noticesAbove} />}
 
       {/* ── §8 Live Place sheet ─────────────────────────────────────────────
           Replaces the legacy preview card for objects whose contract says they
@@ -3391,7 +3296,7 @@ function FullScreenMapScreenInner() {
                   disabled={locateStarting}
                   onPress={() => setLocateTtlMinutes(opt.minutes)}
                   accessibilityRole="button"
-                  accessibilityState={{ selected }}
+                  accessibilityState={{ selected }} {...webState({ selected })}
                   accessibilityLabel={opt.accessibilityLabel}
                 >
                   <Text style={[s2.ttlChipText, selected && s2.ttlChipTextSelected]}>
@@ -3534,104 +3439,50 @@ function FullScreenMapScreenInner() {
 
 /** Styles for the surfaces added by the Map spec integration. */
 const s2 = StyleSheet.create({
-  intentChip: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    marginBottom: 8,
-    borderRadius: 999,
-    backgroundColor: 'rgba(10,61,74,0.92)',
-  },
-  intentChipText: {
-    color: '#FAF9F6',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  moreChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 999,
-    backgroundColor: 'rgba(14,18,22,0.92)',
-  },
-  moreChipText: {
-    color: '#FAF9F6',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  altChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 999,
-    backgroundColor: 'rgba(23,28,34,0.94)',
-  },
-  altChipText: {
-    color: '#FAF9F6',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  optimizeChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 999,
-    backgroundColor: 'rgba(10,61,74,0.94)',
-  },
-  optimizeChipText: {
-    color: '#FAF9F6',
-    fontSize: 13,
-    fontWeight: '700',
-  },
+  // The pills of the map (mapLook): dark, and orange with ink for the one that does most.
+  intentChip: { ...mapLook.pill, alignSelf: 'flex-start', marginLeft: MAP_EDGE, marginBottom: 6, maxWidth: '92%' },
+  intentChipText: { ...mapLook.pillText, flexShrink: 1 },
+  moreChip: mapLook.pill,
+  moreChipText: mapLook.pillText,
+  altChip: mapLook.pill,
+  altChipText: { ...mapLook.pillText, flexShrink: 1 },
+  optimizeChip: { ...mapLook.pill, ...mapLook.pillMain },
+  optimizeChipText: { ...mapLook.pillText, ...mapLook.pillMainText },
   ttlChooser: { // a panel that asks for an answer, in front of the card of nearby places (10) and the zoom buttons (20)
     position: 'absolute', zIndex: 25,
     alignSelf: 'center',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 18,
-    backgroundColor: 'rgba(11,16,23,0.94)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(250,249,246,0.14)',
+    width: '92%',
+    maxWidth: 420,
+    gap: 16,
+    padding: 20,
+    borderRadius: 28,
+    backgroundColor: mapChrome.surface,
+    borderWidth: 1,
+    borderColor: mapChrome.hairlineStrong,
+    ...mapChrome.float,
   },
-  ttlChooserTitle: {
-    color: '#FAF9F6',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  ttlChooserRow: {
-    flexDirection: 'row',
-    gap: 6,
-  },
+  ttlChooserTitle: { fontSize: 21, lineHeight: 25, fontWeight: '800', letterSpacing: -0.75, color: mapInk.words },
+  ttlChooserRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   ttlChip: {
-    minWidth: 44,
+    minWidth: 64,
+    minHeight: 44,
+    flexGrow: 1,
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
     borderRadius: 999,
-    backgroundColor: 'rgba(19,26,36,0.96)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(250,249,246,0.14)',
+    backgroundColor: mapChrome.surfaceInset,
   },
-  ttlChipSelected: {
-    backgroundColor: 'rgba(10,61,74,0.96)',
-    borderColor: 'rgba(84,183,209,0.85)',
-  },
-  ttlChipText: {
-    color: 'rgba(250,249,246,0.72)',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  ttlChipTextSelected: {
-    color: '#FAF9F6',
-  },
-  ttlStart: {
-    marginTop: 2,
-  },
+  ttlChipSelected: { backgroundColor: mapInk.words },
+  ttlChipText: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: mapInk.words },
+  ttlChipTextSelected: { color: brand.ink },
+  ttlStart: { minHeight: 54 },
 });
 
 const s = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: '#13213A',
+    backgroundColor: mapChrome.surfaceDeep,
   },
   // Bottom carousel strip — floats above safe area, below top controls.
   carousel: {
@@ -3654,107 +3505,63 @@ const s = StyleSheet.create({
     right: 0,
     gap: space.xs,
   },
-  // City-location banner — shown when location denied but city coords available
+  // A line that says something about the map: beside the column at the right, not across it. As tall as its rung allows.
   cityBanner: {
+    ...mapLook.notice,
     position: 'absolute',
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.xs,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    paddingVertical: 6,
-    paddingHorizontal: space.md,
+    left: MAP_EDGE,
+    maxWidth: 420,
+    marginRight: MAP_COLUMN,
+    minHeight: 34,
     zIndex: 15,
   },
-  cityBannerText: {
-    color: '#fff',
-    fontSize: 11,
-    fontWeight: '500',
-  },
-  // Mode context banner (passport / circle)
-  modeBanner: {
-    position: 'absolute',
-    alignSelf: 'center',
-    zIndex: 15,
-    backgroundColor: 'rgba(10,61,74,0.82)',
-    borderRadius: radius.pill,
-    paddingHorizontal: space.md,
-    paddingVertical: 5,
-  },
-  modeBannerText: {
-    color: '#fff',
-    fontSize: 11,
-    fontWeight: '600',
-  },
+  cityBannerText: { ...mapLook.noticeText, flexShrink: 1 },
+  noticeAction: { flexShrink: 0, fontWeight: '800', color: mapInk.accent },
   // Places loading indicator — small spinner centered over the map
   placesLoadingOverlay: {
     position: 'absolute',
     top: '50%' as any,
     alignSelf: 'center',
     zIndex: 12,
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    backgroundColor: mapChrome.surface,
     borderRadius: radius.pill,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
+    padding: 13,
+    ...mapChrome.float,
   },
-  // Active filter label chip
-  filterLabel: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'center',
-    backgroundColor: 'rgba(10,61,74,0.92)',
-    borderRadius: radius.pill,
-    paddingHorizontal: space.md,
-    paddingVertical: 6,
-    gap: space.xs,
-    marginBottom: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
-    elevation: 4,
-  },
-  filterLabelText: {
-    color: '#fff',
-    fontSize: 12,
-    fontWeight: '600',
-    maxWidth: 260,
-  },
+  // What the map shows an answer to, while it does
+  filterLabel: { ...mapLook.pill, marginHorizontal: MAP_EDGE, alignSelf: 'flex-start', paddingRight: 6, marginBottom: 2 },
+  filterLabelText: { ...mapLook.pillText, flexShrink: 1 },
   filterClearBtn: {
-    width: icon.s18, height: icon.s18,
-    borderRadius: icon.s18 / 2,
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    width: avatar.s32, height: avatar.s32,
+    borderRadius: avatar.s32 / 2,
+    backgroundColor: mapChrome.surfaceInset,
     alignItems: 'center',
     justifyContent: 'center',
   },
 });
 
-/** One notice strip's height (paddingVertical 6 around an 11pt line, or around two once larger text needs them): the partial-results notice drops one rung under the
- *  city-location banner, and the passport / circle pill two. */
-const mapNoticeRung = (fontScale: number) => (fontScale > 1.15 ? 12 + 2 * Math.ceil(14 * Math.min(fontScale, maxTextScale.control)) : 26);
+/** One notice's height, with two lines of 13pt words in it and a gap below it: the next notice drops one rung. */
+const mapNoticeRung = (fontScale: number) => 14 + 2 + 2 * Math.ceil(17 * Math.min(Math.max(fontScale, 1), maxTextScale.control)) + 6;
 
-/**
- * Where the map's notices start: under the whole floating stack — MapHeader, the filter chips, and MapTopControls'
- * card (its space.sm drop plus a 44pt button row in space.xs padding) — with a space.sm gap. At a fixed top 0 / 26 /
- * 52 the "Using city location" banner sat behind the status bar and the Dynamic Island, and the passport / circle pill
- * under the map header (zIndex 30), so the traveller could read neither. DiscoveryMapView's own controls (filter row, legend and travelers buttons) now hang under the card too, so the notices start under the lowest of them.
- */
-function mapNoticeTop(safeAreaTop: number): number {
-  return mapTopControlsBottom(safeAreaTop) + DISCOVERY_TRAVELERS_BTN_TOP + avatar.s36 + space.sm;
-}
-
-/** The bottom of the floating stack: MapHeader, the filter chips, and MapTopControls' card (its space.sm drop plus a 44pt
- *  button row in space.xs padding). DiscoveryMapView's filter row is placed from here (its filterRowOffset). */
+/** The end of what stands across the whole width at the top: the field with the city, and the row of filter chips under
+ *  it. DiscoveryMapView's row All / Picks / Venues begins from here, at the left, and the column of round buttons at the
+ *  right. */
 function mapTopControlsBottom(safeAreaTop: number): number {
-  return mapHeaderStackOffset(safeAreaTop) + MAP_FILTER_CHIPS_HEIGHT + space.sm + avatar.s44 + 2 * space.xs;
+  return mapHeaderStackOffset(safeAreaTop) + MAP_FILTER_CHIPS_HEIGHT;
 }
 
-/** DiscoveryMapView's controls hang from the topInset /map gives it (mapTopControlsBottom): the All / Picks / Venues row
- *  and the legend button 14pt below it, the travelers button 58pt below it (s.travelersBtn), avatar.s36 tall — the
- *  lowest of them. They are always rendered, so the notices always clear them. */
-const DISCOVERY_TRAVELERS_BTN_TOP = 58;
+/** Where the map's notices start: under the row All / Picks / Venues, beside the column at the right. At a fixed top 0 / 26 /
+ *  52 the "Using city location" banner sat behind the status bar and the Dynamic Island, and the passport / circle pill
+ *  under the map header (zIndex 30), so the traveller could read neither. */
+function mapNoticeTop(safeAreaTop: number): number {
+  return mapTopControlsBottom(safeAreaTop) + MAP_GAP + MAP_BUTTON + MAP_GAP;
+}
+
+/** The end of the lowest round button at the top right: Recenter, then DiscoveryMapView's legend and travelers. They are
+ *  always rendered, so the zoom buttons below always clear them. */
+function mapButtonsBottom(safeAreaTop: number): number {
+  return mapTopControlsBottom(safeAreaTop) + 3 * (MAP_GAP + MAP_BUTTON);
+}
 
 /** A layer that was not read must not look like a layer with nothing in it. */
 function MapUnreadNotice({ failed, layers, layovers, onRetry, top }: {
@@ -3763,15 +3570,15 @@ function MapUnreadNotice({ failed, layers, layovers, onRetry, top }: {
   onRetry: () => void;
   top: number;
 }) {
-  const { fontScale } = useWindowDimensions(); if (!failed && !layers?.length && !layovers) return null;
+  if (!failed && !layers?.length && !layovers) return null;
   return (
     <View style={[s.cityBanner, { top }]} testID="map-unread-notice" accessibilityLiveRegion="polite">
-      <AlertTriangle size={12} color="#fff" />
-      <Text style={[s.cityBannerText, { flexShrink: 1 }]} numberOfLines={fontScale > 1.15 ? 2 : 1} maxFontSizeMultiplier={maxTextScale.control}>
+      <AlertTriangle size={17} color={mapInk.accent} strokeWidth={2.3} />
+      <Text style={s.cityBannerText} numberOfLines={2} maxFontSizeMultiplier={maxTextScale.control}>
         {failed ? 'The map could not be updated.' : `Not loaded: ${[...(layers ?? []).map((l) => MAP_LAYER_CONFIG[l].label), ...(layovers ? ['Layovers'] : [])].join(', ')}.`}
       </Text>
       <Pressable accessibilityRole="button" accessibilityLabel="Try loading the map again" onPress={onRetry} hitSlop={16}>
-        <Text style={[s.cityBannerText, { textDecorationLine: 'underline' }]} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.control}>Try again</Text>
+        <Text style={[s.cityBannerText, s.noticeAction]} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.control}>Try again</Text>
       </Pressable>
     </View>
   );

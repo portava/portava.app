@@ -200,8 +200,8 @@ export const MIN_PRECISION_FOR_PLACE_USE: PrivacyClass = 'approximate';
  * somebody to do the thing they just did would be the menu blaming them for the
  * shell's own missing projection.
  */
-const NO_PLACE_TO_SAVE = 'No place here to save — just a spot on the map';
-const NO_PLACE_FOR_TRIP = 'No place here to put on a trip — just a spot on the map';
+const NO_PLACE_TO_SAVE = 'No place here to save, just a spot on the map';
+const NO_PLACE_FOR_TRIP = 'No place here to put on a trip, just a spot on the map';
 
 /**
  * "Add to Trip" carries one bar `save` does not: a detail surface to hand off
@@ -534,7 +534,7 @@ function resolveOne(
       if (cls && !meetsPrecision(cls, MIN_PRECISION_FOR_PINNING)) {
         return disabledItem(
           action,
-          'This area is approximate — long-press an exact spot to meet',
+          'This area is approximate. Long-press an exact spot to meet',
         );
       }
       return enabledItem(action);
@@ -549,7 +549,7 @@ function resolveOne(
       if (cls && !meetsPrecision(cls, MIN_PRECISION_FOR_PINNING)) {
         return disabledItem(
           action,
-          'This area is approximate — long-press an exact spot for a checkpoint',
+          'This area is approximate. Long-press an exact spot for a checkpoint',
         );
       }
       return enabledItem(action);
@@ -558,14 +558,14 @@ function resolveOne(
     case 'save':
       if (!obj) return disabledItem(action, NO_PLACE_TO_SAVE);
       if (cls && !meetsPrecision(cls, MIN_PRECISION_FOR_PLACE_USE)) {
-        return disabledItem(action, 'This shows people, not a place — there is nothing to save');
+        return disabledItem(action, 'This shows people, not a place. There is nothing to save');
       }
       return enabledItem(action);
 
     case 'add_to_trip':
       if (!obj) return disabledItem(action, NO_PLACE_FOR_TRIP);
       if (cls && !meetsPrecision(cls, MIN_PRECISION_FOR_PLACE_USE)) {
-        return disabledItem(action, 'This shows people, not a place — it cannot go on a trip');
+        return disabledItem(action, 'This shows people, not a place. It cannot go on a trip');
       }
       // The privacy floor first, then the handoff: an aggregate WITH a page is
       // still refused for the §23 reason, which is the more permanent of the two.
@@ -594,7 +594,7 @@ function resolveOne(
         return disabledItem(action, 'You can only share your own location, never someone else’s');
       }
       if (cls && !meetsPrecision(cls, MIN_PRECISION_FOR_PLACE_USE)) {
-        return disabledItem(action, 'This area is aggregated — sharing it would point at people');
+        return disabledItem(action, 'This area is aggregated. Sharing it would point at people');
       }
       return disabledItem(action, 'Location sharing is not permitted here');
     }

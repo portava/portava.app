@@ -94,5 +94,5 @@ export function lifecycleLabel(l: TripLifecycleRead): string {
   const words = l.lifecycle.toLowerCase().replace(/_/g, ' ');
   const head = words.charAt(0).toUpperCase() + words.slice(1);
   if (l.unread.length === 0) return head;
-  return `${head} — ${l.unread.length} fact${l.unread.length === 1 ? '' : 's'} could not be read`;
+  return `${head}. ${l.unread.length} fact${l.unread.length === 1 ? '' : 's'} could not be read`;
 }

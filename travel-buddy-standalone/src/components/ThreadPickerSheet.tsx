@@ -6,10 +6,14 @@
  * post ShareSheet uses) and answers the chosen thread's id.
  */
 import React, { useEffect, useLayoutEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native'; import { Modal } from './ui/Modal.tsx';
-import { X } from 'lucide-react-native';
+import { FlatList, Pressable, StyleSheet } from 'react-native';
+import { MessageCircle } from 'lucide-react-native';
+import { Modal } from './ui/Modal.tsx';
+import { Avatar } from './ui/Avatar.tsx';
+import { SheetEnd, SheetHandle, SheetHeader, SheetMessage, SheetRow, SheetSkeleton, sheetLook } from './ui/SheetParts.tsx';
 import { getMyThreads, type ThreadSummary } from '../services/messaging.ts';
-import { color, radius, space, type as t } from '../theme/tokens.ts'; import { ChatsNotLoaded } from './ChatsNotLoaded.tsx';
+import { avatar } from '../theme/tokens.ts';
+import { ChatsNotLoaded } from './ChatsNotLoaded.tsx';
 
 interface Props {
   visible: boolean;
@@ -52,42 +56,37 @@ export function ThreadPickerSheet({ visible, title, onCancel, onPick }: Props) {
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
-      <Pressable accessible={false} style={s.backdrop} onPress={onCancel}>
-        <Pressable accessible={false} style={s.sheet} onPress={() => {}}>
-          <View style={s.head}>
-            <Text style={s.title}>{title}</Text>
-            <Pressable onPress={onCancel} hitSlop={12} accessibilityRole="button" accessibilityLabel="Cancel">
-              <X size={20} color={color.ink} />
-            </Pressable>
-          </View>
+      <Pressable accessible={false} style={sheetLook.scrimAround} onPress={onCancel}>
+        <Pressable accessible={false} style={sheetLook.page} onPress={() => {}}>
+          <SheetHandle />
+          <SheetHeader title={title} onClose={onCancel} closeLabel="Cancel" />
           {(failed || someMissing) && (
             <ChatsNotLoaded text={failed && !threads?.length ? 'Your chats could not be loaded. Check your connection and try again.' : undefined} onRetry={() => { if (!threads?.length) setThreads(null); setAttempt((n) => n + 1); }} />
           )}
-          {threads === null ? (
-            <ActivityIndicator color={color.signal} style={{ marginVertical: space.xl }} />
-          ) : threads.length === 0 ? failed || someMissing ? null : (
-            <Text style={s.empty}>You have no chats yet. Start one from Messages, then share here.</Text>
-          ) : (
-            <FlatList
-              data={threads}
-              keyExtractor={(th) => th.id}
-              style={{ maxHeight: 420 }}
-              renderItem={({ item }) => {
-                const { name, kind } = threadPickerLabel(item);
-                return (
-                  <Pressable
-                    style={({ pressed }) => [s.row, pressed && { opacity: 0.7 }]}
-                    onPress={() => onPick(item.id)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Share to ${name}`} accessibilityValue={{ text: kind }}
-                  >
-                    <Text style={s.rowName} numberOfLines={1}>{name}</Text>
-                    <Text style={s.rowSub} numberOfLines={1}>{kind}</Text>
-                  </Pressable>
-                );
-              }}
-            />
-          )}
+          {threads === null ? <SheetSkeleton rows={4} face={avatar.s56} label="Loading your chats" />
+            : threads.length === 0 ? failed || someMissing ? null : (
+              <SheetMessage icon={MessageCircle} title="You have no chats yet." text="Start one from Messages, then share here." />
+            ) : (
+              <FlatList
+                data={threads}
+                keyExtractor={(th) => th.id}
+                style={s.list}
+                showsVerticalScrollIndicator={false}
+                renderItem={({ item }) => {
+                  const { name, kind } = threadPickerLabel(item);
+                  const isDirect = item.threadType === 'direct';
+                  return (
+                    <SheetRow
+                      mark={<Avatar uri={isDirect ? item.otherMembers?.[0]?.avatarUrl : null} name={name} kind={item.threadType === 'trip' ? 'trip' : item.threadType === 'circle' ? 'circle' : 'person'} size={avatar.s56} />}
+                      label={name} sub={kind} labelLines={1}
+                      onPress={() => onPick(item.id)}
+                      accessibilityLabel={`Share to ${name}`} accessibilityValue={{ text: kind }}
+                    />
+                  );
+                }}
+              />
+            )}
+          <SheetEnd />
         </Pressable>
       </Pressable>
     </Modal>
@@ -95,15 +94,5 @@ export function ThreadPickerSheet({ visible, title, onCancel, onPick }: Props) {
 }
 
 const s = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  sheet: {
-    backgroundColor: color.paperRaised, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg,
-    padding: space.lg, paddingBottom: space.xl * 2,
-  },
-  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.md },
-  title: { ...t.bodyStrong, color: color.ink },
-  empty: { ...t.body, color: color.mute, marginVertical: space.lg },
-  row: { paddingVertical: space.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.haze },
-  rowName: { ...t.bodyStrong, color: color.ink },
-  rowSub: { ...t.small, color: color.mute, marginTop: 2 },
+  list: { flexGrow: 0, maxHeight: 460 },
 });

@@ -63,7 +63,7 @@ describe('CompassLive', () => {
     const view = await render(<CompassLive />);
     await waitFor(() => expect(view.getByTestId('live-active')).toBeTruthy());
 
-    expect(view.getByText(/LIVE · CEBU CITY/)).toBeTruthy();
+    expect(view.getByText(/Live in Cebu City/)).toBeTruthy();
     expect(view.getByText(/Now: Basilica visit/)).toBeTruthy();
     expect(view.getByText(/Next: Lechon lunch/)).toBeTruthy();
     expect(view.getByText(/~42 min/)).toBeTruthy();

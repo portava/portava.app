@@ -205,7 +205,7 @@ export function useGlobalSearchSuggestions(
     actionSuggestions: preferGateway ? gatewayActions : [],
     loading: preferGateway ? gateway.loading : legacy.loading,
     source: preferGateway ? 'gateway' : 'legacy',
-    refused: preferGateway ? gateway.refusal?.coverage === 'nothing' : legacy.refused, incomplete: preferGateway ? gateway.refusal?.coverage === 'partial' : legacy.incomplete,
+    refused: preferGateway ? gateway.refusal?.coverage === 'nothing' || !!gateway.failed : legacy.refused, incomplete: preferGateway ? gateway.refusal?.coverage === 'partial' : legacy.incomplete,
     recordPick,
   };
 }

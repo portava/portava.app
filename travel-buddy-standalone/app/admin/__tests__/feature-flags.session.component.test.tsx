@@ -161,7 +161,7 @@ it('withdraws rows and history on a server refusal while the role context is sta
   await press('View history for fixture-alpha');
   expect(await screen.findByTestId('feature-flags-error')).toBeTruthy();
   expect(screen.queryByText('Private fixture-alpha')).toBeNull();
-  expect(screen.queryByText('Change History')).toBeNull();
+  expect(screen.queryByText('Change history')).toBeNull();
 });
 
 it.each([401,403])('retires private data even on an empty HTTP %i denial', async status => {
@@ -173,7 +173,7 @@ it.each([401,403])('retires private data even on an empty HTTP %i denial', async
   await press('View history for fixture-alpha');
   await waitFor(() => expect(screen.queryByText('Private fixture-alpha')).toBeNull());
   expect(screen.getByTestId('feature-flags-error')).toBeTruthy();
-  expect(screen.queryByText('Change History')).toBeNull();
+  expect(screen.queryByText('Change history')).toBeNull();
 });
 
 it('does not call the patch route after access is withdrawn during the token read', async () => {

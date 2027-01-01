@@ -22,7 +22,9 @@ import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import { Sparkles } from 'lucide-react-native';
 import { AiSuggestionRow } from '../components/AiSuggestionRow.tsx';
 import type { AiWritingProposal } from './aiWriting.ts';
-import { color, space, radius, type as t, icon as iconToken } from '../../../theme/tokens.ts';
+import { field } from '../../../components/ui/formKit.tsx';
+import { space, icon as iconToken } from '../../../theme/tokens.ts';
+import { brand, voice } from '../../../theme/brand.ts';
 
 export interface AiWritingAssistProps {
   /** The opt-in AI proposals mapped from the gateway (empty ⇒ nothing shows). */
@@ -65,17 +67,17 @@ function AiWritingAssistBase({
   return (
     <View style={styles.wrap} testID={testID ?? 'ai-writing-assist'}>
       <View style={styles.headingRow}>
-        <Sparkles size={iconToken.s14} color={color.signal} />
+        <Sparkles size={iconToken.s22} strokeWidth={2.2} color={brand.orange} />
         <Text style={styles.heading} accessibilityRole="header">
           {heading}
         </Text>
-        <Text style={styles.provenance}> · you can edit before using</Text>
       </View>
+      <Text style={field.hint}>You can edit before using</Text>
 
       {loading && visible.length === 0 ? (
         <View style={styles.loadingRow} accessibilityLiveRegion="polite">
-          <ActivityIndicator size="small" color={color.signal} />
-          <Text style={styles.loadingText}>Drafting a suggestion…</Text>
+          <ActivityIndicator size="small" color={brand.ink} />
+          <Text style={field.hint}>Drafting a suggestion…</Text>
         </View>
       ) : null}
 
@@ -94,38 +96,8 @@ function AiWritingAssistBase({
 export const AiWritingAssist = React.memo(AiWritingAssistBase);
 
 const styles = StyleSheet.create({
-  wrap: {
-    gap: space.sm,
-    marginTop: space.sm,
-    padding: space.sm,
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: color.haze,
-    backgroundColor: color.paper,
-  },
-  headingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.xs,
-  },
-  heading: {
-    ...t.stamp,
-    color: color.signal,
-  },
-  provenance: {
-    ...t.stamp,
-    color: color.mute,
-    flexShrink: 1,
-  },
-  loadingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.sm,
-  },
-  loadingText: {
-    ...t.small,
-    color: color.mute,
-  },
+  wrap: { gap: space.sm, marginTop: space.md },
+  headingRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  heading: { ...voice.card, flexShrink: 1, color: brand.ink },
+  loadingRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 44 },
 });

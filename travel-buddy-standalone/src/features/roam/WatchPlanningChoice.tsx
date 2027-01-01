@@ -1,8 +1,8 @@
 import { watchTrips } from "../../services/roamOutings.ts";
 import React, { useState } from "react";
-import { Text } from "react-native"; import { Modal, useDraftDismiss } from "../../components/ui/Modal.tsx"; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../../components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../components/ui/FormScrollView.tsx';
-import { TextBox } from "../../components/ui/TextBox.tsx";
-import { SmallButton } from '../../components/ui/SmallButton.tsx';
+import { Text, View } from "react-native"; import { Modal, useDraftDismiss } from "../../components/ui/Modal.tsx"; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../../components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../components/ui/FormScrollView.tsx';
+import { MapPin } from "lucide-react-native";
+import { FieldInput, field } from "../../components/ui/formKit.tsx"; import { RoamButton, RoamNotice, roam } from "./roamLook.tsx"; import { displayText, brand } from "../../theme/brand.ts";
 export function WatchPlanningChoice({
   city,
   select,
@@ -24,16 +24,20 @@ export function WatchPlanningChoice({
       await select(chosen, trip);
       setOpen(false);
     } catch {
-      setError("The city preference could not be confirmed.");
+      setError(chosen ? "We could not confirm this city. Please try again." : "We could not confirm that planning has stopped. Please try again.");
     } finally {
       setBusy(false);
     }
   }
   return (
     <>
-      <SmallButton
+      <RoamButton
+        tone="ink"
+        wide={false}
+        icon={MapPin}
+        style={{ alignSelf: "auto", minHeight: 44, marginTop: 4 }}
         label={city ? `Planning · ${city}` : "Plan for a city"}
-        onPress={() => {
+        run={() => {
           setTrips([]);
           setValue(city ?? "");
           setError("");
@@ -46,44 +50,50 @@ export function WatchPlanningChoice({
         animationType="slide"
         presentationStyle="pageSheet"
       ><ClockRoom sheet ground="#fff" />
-        <FormScrollView sheetTop={insets.top} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 24, gap: 16 }}>
-          <Text>Choose the city for your For You feed</Text>
-          <SmallButton
+        <FormScrollView sheetTop={insets.top} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[roam.body, { paddingHorizontal: 20, paddingTop: 30 }]}>
+          <Text accessibilityRole="header" style={{ ...displayText(32), color: brand.ink, marginBottom: 6 }}>Choose the city for your For You feed</Text>
+          <RoamButton
+            wide
             label="Choose one of my trips"
-            onPress={() => {
+            run={() => {
               void watchTrips()
                 .then((v) => setTrips(v.trips))
-                .catch(() => setError("Trips unavailable."));
+                .catch(() => setError("Your trips could not be loaded. Please try again."));
             }}
           />
           {trips.map((t) => (
-            <SmallButton
+            <RoamButton
               key={t.id}
+              tone="ink"
               disabled={busy}
               label={t.title + " · " + t.city}
-              onPress={() => void apply(t.city, t.id)}
+              run={() => void apply(t.city, t.id)}
             />
           ))}
-          <TextBox
-            label="Planning city"
-            value={value}
-            onChangeText={setValue}
-            maxLength={120}
-          />
-          <SmallButton
+          <View style={{ gap: 8 }}>
+            <Text style={field.label}>Planning city</Text>
+            <FieldInput draft accessibilityLabel="Planning city"
+              value={value}
+              onChangeText={setValue}
+              maxLength={120}
+            />
+          </View>
+          <RoamButton
+            tone="main"
             label="Use this city for 15 minutes"
             disabled={busy || !value.trim()}
-            onPress={() => void apply(value.trim())}
+            run={() => void apply(value.trim())}
           />
           {!!city && (
-            <SmallButton
-              label="Clear planning city"
+            <RoamButton
+              wide
+              label="Stop planning for this city"
               disabled={busy}
-              onPress={() => void apply(null)}
+              run={() => void apply(null)}
             />
           )}
           <CloseChoice disabled={busy} onClose={() => setOpen(false)} />
-          {!!error && <Text accessibilityLiveRegion="polite">{error}</Text>}
+          {!!error && <RoamNotice><Text style={roam.strong} accessibilityLiveRegion="polite">{error}</Text></RoamNotice>}
         </FormScrollView>
       </Modal>
     </>
@@ -92,5 +102,5 @@ export function WatchPlanningChoice({
 
 function CloseChoice({ disabled, onClose }: { disabled: boolean; onClose: () => void }) {
   const dismiss = useDraftDismiss();
-  return <SmallButton label="Close" disabled={disabled} onPress={() => dismiss(onClose)} />;
+  return <RoamButton wide label="Close" disabled={disabled} run={() => dismiss(onClose)} />;
 }

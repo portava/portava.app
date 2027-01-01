@@ -403,7 +403,7 @@ export interface UseMapEntitiesResult {
    * On the legacy path it names each layer whose reader threw. Without a login
    * there are no own trips and no circle, so those two are not named there.
    */
-  unreadLayers: ToggleableEntityType[];
+  unreadLayers: ToggleableEntityType[]; /** Places were asked for with the layers, and the answer does not name them as read. */ placesUnread: boolean;
 }
 
 export function useMapEntities(opts: {
@@ -564,7 +564,7 @@ export function useMapEntities(opts: {
     useState<UseMapEntitiesResult['liveEnrichment']>(null);
   const [stage, setStage] = useState<LoadingStage>('cached_geography');
   const [staleness, setStaleness] = useState<Staleness | null>(null);
-  const [unreadLayers, setUnreadLayers] = useState<ToggleableEntityType[]>([]);
+  const [unreadLayers, setUnreadLayers] = useState<ToggleableEntityType[]>([]), [placesUnread, setPlacesUnread] = useState(false);
 
   const hasLoaded = useRef(false);
 
@@ -731,7 +731,7 @@ export function useMapEntities(opts: {
       setEntities([]);
       // No layer is enabled, so no layer went unread. Leaving a stale list here
       // would keep warning about a layer the user has since switched off.
-      setUnreadLayers([]); setError(null); paintedRef.current = null; loadedScopeRef.current = null;
+      setUnreadLayers([]); setPlacesUnread(false); setError(null); paintedRef.current = null; loadedScopeRef.current = null;
       return;
     }
 
@@ -884,7 +884,7 @@ export function useMapEntities(opts: {
       // 'mixed' is unreachable now that the gateway serves every layer this
       // hook can show: when it answers, no per-layer fetcher runs at all.
       setSource(usedGateway ? 'gateway' : 'legacy');
-      setUnreadLayers(unread);
+      setUnreadLayers(unread); setPlacesUnread(places && usedGateway && !gatewaySources.includes(GATEWAY_SOURCE_FOR_OPTIONAL_LAYER.relevant_places));
       setLiveEnrichment(enrichment);
       setError(null);
       hasLoaded.current = true;
@@ -1016,7 +1016,7 @@ export function useMapEntities(opts: {
     liveEnrichment,
     stage,
     staleness,
-    unreadLayers,
+    unreadLayers, placesUnread,
   };
 }
 

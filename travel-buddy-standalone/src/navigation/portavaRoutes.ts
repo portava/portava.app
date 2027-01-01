@@ -1558,6 +1558,15 @@ export const PORTAVA_ROUTES: PortavaRouteDefinition[] = [
     featureFlag: 'rent_buddy_enabled',
   },
   {
+    key: 'rab-radar',
+    path: '(rent-a-buddy)/radar',
+    title: 'Buddies free now',
+    parent: 'rab-home',
+    icon: null,
+    requiresAuth: true,
+    featureFlag: 'rent_buddy_enabled',
+  },
+  {
     key: 'rab-match-quiz',
     path: '(rent-a-buddy)/match-quiz',
     title: 'Buddy Match Quiz',
@@ -2232,7 +2241,7 @@ export const PORTAVA_ROUTES: PortavaRouteDefinition[] = [
   {
     key: 'intel-quick-signal',
     path: 'intel/quick-signal',
-    title: 'Quick Signal',
+    title: 'What is it like right now?',
     parent: null,
     icon: 'Radio',
     requiresAuth: true,
@@ -2251,7 +2260,7 @@ export const PORTAVA_ROUTES: PortavaRouteDefinition[] = [
   {
     key: 'intel-moment',
     path: 'intel/moment',
-    title: 'Structured Moment',
+    title: 'Share what you saw',
     parent: null,
     icon: 'Sparkles',
     requiresAuth: true,

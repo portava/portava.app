@@ -2,13 +2,22 @@
 import React from 'react';
 import { render, fireEvent } from '@testing-library/react-native';
 
+// NOTE: exhaustive by design — a reader of a working app. Without a backend the page is a preview, and shows no city sections at all.
+jest.mock('../../../src/context/SessionContext', () => ({
+  ...jest.requireActual('../../../src/context/SessionContext'),
+  useSession: () => ({ configured: true, isAuthed: false, userId: null }),
+}));
+
 // ── Reanimated ────────────────────────────────────────────────────────────────
 jest.mock('react-native-reanimated', () => {
   const RN = jest.requireActual('react-native');
   return {
     __esModule: true,
-    default: { View: RN.View, ScrollView: RN.ScrollView },
+    default: { View: RN.View, ScrollView: RN.ScrollView, createAnimatedComponent: (component: unknown) => component },
     useAnimatedStyle: () => ({}),
+    // The moving top of Pulse has one frame callback. Here it never runs.
+    useSharedValue: (v: unknown) => ({ value: v, get: () => v, set: () => {} }),
+    useFrameCallback: () => ({ setActive: () => {}, isActive: false, callbackId: 0 }),
     useAnimatedReaction: () => {},
     interpolate: (_v: number, _in: number[], out: number[]) => out[0],
     makeMutable: (v: number) => ({ value: v }),
@@ -217,7 +226,7 @@ it('opens Trips and Events from the landing page even when there are no live car
   const Pulse = require('../index.tsx').default;
   const { router } = require('expo-router');
   const screen = await render(<Pulse />);
-  await fireEvent.press(screen.getByText('Trips and plans'));
+  await fireEvent.press(screen.getByText('My trips'));
   expect(router.push).toHaveBeenCalledWith('/(tabs)/trips');
   await fireEvent.press(screen.getByText('Events'));
   expect(router.push).toHaveBeenCalledWith('/(tabs)/events');
@@ -263,18 +272,19 @@ it('opens the city picker, recovers city events and returns from the Layover she
     const view = await render(<Pulse />);
     await fireEvent.press(view.getByLabelText('Change city'));
     expect(mockOpenCityPicker).toHaveBeenCalled();
-    await fireEvent.press(view.getByText('City events unavailable · Retry'));
+    expect(view.getByText('City events are not loading')).toBeTruthy();
+    await fireEvent.press(view.getByText('Try again'));
     expect(mockRefreshCity).toHaveBeenCalled();
     useCityPulse.mockImplementation(base);
     await view.rerender(<Pulse />);
-    expect(view.queryByText('City events unavailable · Retry')).toBeNull();
-    await fireEvent.press(view.getByText('Layover Mode'));
+    expect(view.queryByText('City events are not loading')).toBeNull();
+    await fireEvent.press(view.getByText('Layover'));
     const sheet = LayoverModeSheet.mock.lastCall[0];
     expect(sheet).toMatchObject({ visible: true, initialCity: 'Cebu City' });
     const { act } = require('@testing-library/react-native');
     await act(async () => { sheet.onClose(); });
     expect(LayoverModeSheet.mock.lastCall[0].visible).toBe(false);
-    expect(view.getByText('Trips and plans')).toBeTruthy();
+    expect(view.getByText('My trips')).toBeTruthy();
   } finally {
     useCityPulse.mockImplementation(base);
   }

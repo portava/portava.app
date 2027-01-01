@@ -19,7 +19,7 @@
  * (native share sheet + captured card); Copy Link uses expo-clipboard.
  */
 import React, { useCallback, useState } from 'react';
-import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native'; import { Modal } from '../../components/ui/Modal.tsx';
+import { View, Text, Pressable, ScrollView, StyleSheet, useWindowDimensions } from 'react-native'; import { Modal } from '../../components/ui/Modal.tsx';
 import * as Clipboard from 'expo-clipboard';
 import {
   X,
@@ -30,13 +30,18 @@ import {
   Check,
   UserPlus,
   Sparkles,
-  MapPin,
+  type LucideIcon,
 } from 'lucide-react-native';
-import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
-import { CachedImage } from '../../components/CachedImage.tsx'; import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
-import { VerifiedStamp } from '../../components/ui/VerifiedStamp.tsx'; import { primaryIdentityText } from '../../lib/displayIdentity.ts';
+import { brand, corner, voice } from '../../theme/brand.ts';
+import { avatar } from '../../theme/tokens.ts';
+import { SheetEnd } from '../../components/ui/SheetParts.tsx';
+import { SettingsButton } from '../../components/settings/SettingsUI.tsx';
+import { PassportSecurityPattern } from '../../components/passport/PassportSecurityPattern.tsx';
+import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
+import { primaryIdentityText } from '../../lib/displayIdentity.ts';
 import { PassportShareCard } from '../../components/PassportShareCard.tsx';
 import { usePassportShare } from '../../hooks/usePassportShare.ts';
+import { Pass } from './pass.tsx';
 import { PassportQrCode } from './PassportQrCode.tsx';
 import {
   buildQrPayload,
@@ -126,98 +131,66 @@ export function PassportQrSheet({
     onClose();
   }, [initialPanel, onClose]);
 
+  // The pass is as wide as the sheet allows, and its code as large as a camera likes it.
+  const { width: windowWidth } = useWindowDimensions();
+  const pass = Math.min(windowWidth, 480) - 32;
+  const code = Math.min(272, pass - 48);
+  const name = primaryIdentityText({ name: projection.firstName, handle: projection.handle });
+  const portrait = avatarImageUri(projection.avatarUrl);
+
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
       <View style={s.backdrop}>
         <Pressable style={s.backdropFill} onPress={close} accessibilityRole="button" accessibilityLabel="Dismiss" />
         <View style={s.sheet}>
+          <PassportSecurityPattern color="#3C3C43" size={460} />
           {/* Header */}
           <View style={s.header}>
-            <Text style={s.title}>Share Passport</Text>
-            <Pressable onPress={close} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close">
-              <X size={icon.s20} color={color.mute} />
+            <Text accessibilityRole="header" style={s.title}>Share Passport</Text>
+            <Pressable onPress={close} hitSlop={8} accessibilityRole="button" accessibilityLabel="Close" style={({ pressed }) => [s.close, pressed && s.pressed]}>
+              <X size={22} color={brand.paper} strokeWidth={2.3} />
             </Pressable>
           </View>
 
           <ScrollView contentContainerStyle={s.body} showsVerticalScrollIndicator={false}>
             {/* Minimal projection preview (§25 — nothing beyond these fields) */}
-            <View style={s.preview}>
-              <View style={s.avatarWrap}>
-                {avatarImageUri(projection.avatarUrl) ? (
-                  <CachedImage source={{ uri: avatarImageUri(projection.avatarUrl) ?? undefined }} style={s.avatar} fallbackLabel="" />
-                ) : (
-                  <View style={[s.avatar, s.avatarPlaceholder]}>
-                    <Text style={s.avatarEmoji}>✈️</Text>
-                  </View>
-                )}
-              </View>
-              <View style={s.nameRow}>
-                <Text style={s.firstName} numberOfLines={1}>
-                  {primaryIdentityText({ name: projection.firstName, handle: projection.handle })}
-                </Text>
-                {projection.verified ? <VerifiedStamp size="md" /> : null}
-              </View>
-              {projection.firstName && projection.handle ? <Text style={s.handle}>@{projection.handle}</Text> : null}
-              {projection.homeCountry ? (
-                <View style={s.homeRow}>
-                  <MapPin size={icon.s14} color={color.mute} />
-                  <Text style={s.homeText}>{projection.homeCountry}</Text>
+            <Pass
+              width={pass} ground={brand.ink} name={name} verified={projection.verified} home={projection.homeCountry} portrait={portrait}
+              handle={projection.firstName && projection.handle ? `@${projection.handle}` : null}
+              words={projection.interests.slice(0, 5)}
+              // Follow / Connect — what a scanner is offered (§25). Not on one's own passport: there they led nowhere.
+              head={onFollow || onConnect ? (
+                <View style={s.previewActions}>
+                  {onFollow ? <SettingsButton tone="ink" icon={UserPlus} label="Follow" onPress={onFollow} style={s.previewButton} /> : null}
+                  {onConnect ? <SettingsButton tone="paper" icon={Sparkles} label="Connect" onPress={onConnect} style={s.previewButton} /> : null}
                 </View>
               ) : null}
-              {projection.interests.length > 0 ? (
-                <View style={s.interests}>
-                  {projection.interests.slice(0, 5).map((it) => (
-                    <View key={it} style={s.interestPill}>
-                      <Text style={s.interestText}>{it}</Text>
-                    </View>
-                  ))}
+            >
+              {/* Panel. The code keeps a white ground on every side: without it a camera finds no edge. */}
+              {panel === 'qr' ? (
+                <View style={s.code}>
+                  {payload ? <PassportQrCode value={payload} size={code} /> : null}
+                  <Text style={s.caption}>
+                    Scan to open this passport. Scanning always respects the owner&apos;s privacy settings.
+                  </Text>
                 </View>
-              ) : null}
-
-              {/* Follow / Connect — what a scanner is offered (§25). Not on one's own passport: there they led nowhere. */}
-              {onFollow || onConnect ? <View style={s.previewActions}>
-                {onFollow ? <Pressable style={[s.previewBtn, s.followBtn]} onPress={onFollow} accessibilityRole="button" accessibilityLabel="Follow">
-                  <UserPlus size={icon.s16} color={color.paper} />
-                  <Text style={s.followText}>Follow</Text>
-                </Pressable> : null}
-                {onConnect ? <Pressable style={[s.previewBtn, s.connectBtn]} onPress={onConnect} accessibilityRole="button" accessibilityLabel="Connect">
-                  <Sparkles size={icon.s16} color={color.deep} />
-                  <Text style={s.connectText}>Connect</Text>
-                </Pressable> : null}
-              </View> : null}
-            </View>
+              ) : (
+                <BumpPanel state={bump} payload={payload} code={code} onStart={startBump} onConfirm={confirmBump} onCancel={cancelBump} />
+              )}
+            </Pass>
 
             {/* Four share options */}
-            <View style={s.optionRow}>
-              <OptionButton label="QR" active={panel === 'qr'} onPress={() => setPanel('qr')}>
-                <QrIcon size={icon.s20} color={panel === 'qr' ? color.paper : color.ink} />
-              </OptionButton>
-              <OptionButton label="Share Link" onPress={handleShare}>
-                <Share2 size={icon.s20} color={color.ink} />
-              </OptionButton>
-              <OptionButton label={copied ? 'Copied' : 'Copy Link'} onPress={handleCopy}>
-                {copied ? <Check size={icon.s20} color={color.success} /> : <Copy size={icon.s20} color={color.ink} />}
-              </OptionButton>
-              <OptionButton label="Bump" active={panel === 'bump'} onPress={startBump}>
-                <Radar size={icon.s20} color={panel === 'bump' ? color.paper : color.ink} />
-              </OptionButton>
+            <View style={s.options}>
+              <OptionButton label="QR" icon={QrIcon} active={panel === 'qr'} onPress={() => setPanel('qr')} />
+              <OptionButton label="Share Link" icon={Share2} onPress={handleShare} />
+              <OptionButton label={copied ? 'Copied' : 'Copy Link'} icon={copied ? Check : Copy} onPress={handleCopy} />
+              <OptionButton label="Bump" icon={Radar} active={panel === 'bump'} onPress={startBump} />
             </View>
-
-            {/* Panel */}
-            {panel === 'qr' ? (
-              <View style={s.qrPanel}>
-                {payload ? <PassportQrCode value={payload} size={200} /> : null}
-                <Text style={s.qrCaption}>
-                  Scan to open this passport. Scanning always respects the owner&apos;s privacy settings.
-                </Text>
-              </View>
-            ) : (
-              <BumpPanel state={bump} payload={payload} onStart={startBump} onConfirm={confirmBump} onCancel={cancelBump} />
-            )}
+            <SheetEnd min={18} />
           </ScrollView>
 
           {/* Offscreen capture target for Share Link (reuses PassportShareCard). */}
-          <View style={s.offscreen} pointerEvents="none">
+          <View style={s.offscreen} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
             <PassportShareCard
               ref={cardRef}
               prints={prints}
@@ -236,29 +209,22 @@ export function PassportQrSheet({
   );
 }
 
-function OptionButton({
-  label,
-  active,
-  onPress,
-  children,
-}: {
+function OptionButton({ label, active, onPress, icon: Icon }: {
   label: string;
   active?: boolean;
   onPress?: () => void;
-  children: React.ReactNode;
+  icon: LucideIcon;
 }) {
   return (
     <Pressable
-      accessibilityState={{ selected: Boolean(active) }}
-      style={[s.option, active && s.optionActive]}
+      accessibilityState={{ selected: Boolean(active) }} aria-pressed={active}
+      style={({ pressed }) => [s.option, pressed && s.pressed]}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
     >
-      <View style={[s.optionIcon, active && s.optionIconActive]}>{children}</View>
-      <Text style={[s.optionLabel, active && s.optionLabelActive]} numberOfLines={1}>
-        {label}
-      </Text>
+      <View style={[s.optionIcon, active && s.optionIconOn]}><Icon size={24} color={active ? brand.ink : brand.paper} strokeWidth={2.2} /></View>
+      <Text style={s.optionLabel} maxFontSizeMultiplier={1.4}>{label}</Text>
     </Pressable>
   );
 }
@@ -266,184 +232,75 @@ function OptionButton({
 function BumpPanel({
   state,
   payload,
+  code,
   onStart,
   onConfirm,
   onCancel,
 }: {
   state: BumpState;
   payload: string;
+  code: number;
   onStart: () => void;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
   return (
-    <View style={s.bumpPanel}>
-      <Radar size={icon.s26} color={color.deep} />
-      <Text style={s.bumpTitle}>Bump to exchange</Text>
+    <View style={s.bump}>
+      <Text accessibilityRole="header" style={s.bumpTitle}>Bump to exchange</Text>
       <Text style={s.bumpNote}>
         Bump shows your code only after you confirm. Being nearby never reveals your profile on its own.
       </Text>
 
       {state === 'confirmed' ? (
         // No phone hands anything over by itself: the other person opens the passport by scanning the code. So it never says "shared".
-        <View style={s.qrPanel}>
-          {payload ? <PassportQrCode value={payload} size={200} /> : null}
-          <Text style={s.bumpConfirmPrompt}>Now let the person you just met scan this code with their camera.</Text>
+        <View style={s.bumpCode}>
+          {payload ? <PassportQrCode value={payload} size={code} /> : null}
+          <Text style={s.bumpPrompt}>Now let the person you just met scan this code with their camera.</Text>
         </View>
       ) : state === 'awaiting' ? (
         <>
-          <Text style={s.bumpConfirmPrompt}>Confirm the exchange with the person you just met?</Text>
-          <Pressable style={s.bumpConfirmBtn} onPress={onConfirm} accessibilityRole="button" accessibilityLabel="Confirm exchange">
-            <Check size={icon.s16} color={color.paper} />
-            <Text style={s.bumpConfirmText}>Confirm exchange</Text>
-          </Pressable>
-          <Pressable style={s.bumpCancelBtn} onPress={onCancel} accessibilityRole="button" accessibilityLabel="Cancel bump">
-            <Text style={s.bumpCancelText}>Cancel</Text>
-          </Pressable>
+          <Text style={s.bumpPrompt}>Confirm the exchange with the person you just met?</Text>
+          <SettingsButton tone="main" icon={Check} label="Confirm exchange" onPress={onConfirm} />
+          <SettingsButton tone="quiet" label="Cancel" accessibilityLabel="Cancel bump" onPress={onCancel} />
         </>
       ) : (
-        <Pressable style={s.bumpStartBtn} onPress={onStart} accessibilityRole="button" accessibilityLabel="Start Bump">
-          <Radar size={icon.s16} color={color.paper} />
-          <Text style={s.bumpStartText}>Start Bump</Text>
-        </Pressable>
+        <SettingsButton tone="main" icon={Radar} label="Start Bump" onPress={onStart} />
       )}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(17,17,15,0.5)',
-    justifyContent: 'flex-end',
-  },
+  pressed: { opacity: 0.86, transform: [{ scale: 0.975 }] },
+  backdrop: { flex: 1, backgroundColor: 'rgba(20,20,22,0.6)', justifyContent: 'flex-end' },
   backdropFill: { ...StyleSheet.absoluteFillObject },
   sheet: {
-    backgroundColor: color.paper,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    maxHeight: '90%',
-    paddingBottom: space.xl,
+    width: '100%', maxWidth: 480, alignSelf: 'center', maxHeight: '94%', backgroundColor: brand.ink, overflow: 'hidden',
+    borderTopLeftRadius: corner.card + 4, borderTopRightRadius: corner.card + 4,
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md,
-    borderBottomWidth: 1,
-    borderBottomColor: color.haze,
-  },
-  title: { ...t.heading, color: color.ink },
-  body: { paddingHorizontal: space.lg, paddingTop: space.md, gap: space.lg },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingLeft: 24, paddingRight: 16, paddingTop: 18, paddingBottom: 12 },
+  title: { ...voice.section, flexShrink: 1, color: brand.paper },
+  close: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.inkLine },
+  body: { paddingHorizontal: 16, gap: 22 },
 
-  // Preview
-  preview: {
-    alignItems: 'center',
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.haze,
-    paddingVertical: space.lg,
-    paddingHorizontal: space.lg,
-    gap: space.xs,
-  },
-  avatarWrap: {
-    borderRadius: avatar.s72 / 2,
-    borderWidth: 2,
-    borderColor: color.haze,
-    overflow: 'hidden',
-    marginBottom: space.xs,
-  },
-  avatar: { width: avatar.s72, height: avatar.s72, borderRadius: avatar.s72 / 2 },
-  avatarPlaceholder: { backgroundColor: color.haze, alignItems: 'center', justifyContent: 'center' },
-  avatarEmoji: { fontSize: 28 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  firstName: { ...t.title, fontSize: 20, color: color.ink, flexShrink: 1 },
-  handle: { ...t.small, color: color.mute, fontFamily: 'Courier' },
-  homeRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-  homeText: { ...t.small, color: color.mute },
-  interests: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, justifyContent: 'center', marginTop: space.xs },
-  interestPill: {
-    paddingHorizontal: space.sm,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(10,61,74,0.08)',
-  },
-  interestText: { ...t.small, color: color.deep, fontSize: 12 },
-  previewActions: { flexDirection: 'row', gap: space.sm, marginTop: space.md, alignSelf: 'stretch' },
-  previewBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.xs,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-  },
-  followBtn: { backgroundColor: color.deep },
-  followText: { ...t.bodyStrong, color: color.paper, fontSize: 14 },
-  connectBtn: { borderWidth: 1, borderColor: color.deep },
-  connectText: { ...t.bodyStrong, color: color.deep, fontSize: 14 },
+  previewActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  previewButton: { flexGrow: 1 },
+  code: { alignItems: 'center', gap: 6 },
+  caption: { fontSize: 15, lineHeight: 21, fontWeight: '500', letterSpacing: -0.15, color: brand.secondary, textAlign: 'center', maxWidth: 320 },
 
-  // Option row
-  optionRow: { flexDirection: 'row', gap: space.sm },
-  option: { flex: 1, alignItems: 'center', gap: space.xs },
-  optionActive: {},
-  optionIcon: {
-    width: avatar.s48,
-    height: avatar.s48,
-    borderRadius: avatar.s48 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: color.paperRaised,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  optionIconActive: { backgroundColor: color.ink, borderColor: color.ink },
-  optionLabel: { ...t.small, color: color.mute, fontSize: 11 },
-  optionLabelActive: { color: color.ink, fontWeight: '700' },
+  // Share options
+  options: { flexDirection: 'row', gap: 6 },
+  option: { flex: 1, alignItems: 'center', gap: 8, minHeight: 44 },
+  optionIcon: { width: avatar.s64, height: avatar.s64, borderRadius: avatar.s64 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: brand.inkLine },
+  optionIconOn: { backgroundColor: brand.orange },
+  optionLabel: { fontSize: 14, lineHeight: 18, fontWeight: '700', letterSpacing: -0.2, color: brand.paper, textAlign: 'center' },
 
-  // QR panel
-  qrPanel: { alignItems: 'center', gap: space.md, paddingVertical: space.sm },
-  qrCaption: { ...t.small, color: color.mute, textAlign: 'center', paddingHorizontal: space.lg },
-
-  // Bump panel
-  bumpPanel: {
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: space.md,
-    paddingHorizontal: space.lg,
-  },
-  bumpTitle: { ...t.heading, color: color.ink },
-  bumpNote: { ...t.small, color: color.mute, textAlign: 'center' },
-  bumpStartBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.xs,
-    paddingVertical: space.md,
-    paddingHorizontal: space.xl,
-    borderRadius: radius.pill,
-    backgroundColor: color.deep,
-    marginTop: space.sm,
-  },
-  bumpStartText: { ...t.bodyStrong, color: color.paper, fontSize: 14 },
-  bumpConfirmPrompt: { ...t.body, color: color.ink, textAlign: 'center', marginTop: space.xs },
-  bumpConfirmBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.xs,
-    paddingVertical: space.md,
-    paddingHorizontal: space.xl,
-    borderRadius: radius.pill,
-    backgroundColor: color.signal,
-    marginTop: space.xs,
-  },
-  bumpConfirmText: { ...t.bodyStrong, color: color.paper, fontSize: 14 },
-  bumpCancelBtn: { paddingVertical: space.sm, paddingHorizontal: space.lg },
-  bumpCancelText: { ...t.bodyStrong, color: color.mute, fontSize: 14 },
+  // Bump
+  bump: { alignSelf: 'stretch', gap: 12, paddingTop: 8 },
+  bumpTitle: { ...voice.section, color: brand.ink },
+  bumpNote: { fontSize: 16, lineHeight: 23, letterSpacing: -0.2, color: brand.secondary },
+  bumpPrompt: { ...voice.card, color: brand.ink },
+  bumpCode: { alignItems: 'center', gap: 6 },
 
   // Offscreen share-card capture target
   offscreen: { position: 'absolute', left: -10000, top: -10000, opacity: 0 },

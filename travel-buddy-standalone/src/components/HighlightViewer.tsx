@@ -32,14 +32,14 @@ import { getMediaFilter, buildCssFilter } from '../lib/media/filters.ts';
 import { DisplayMediaImage, AvatarImage } from './ui/DisplayMediaImage.tsx';
 import { useHydratedMedia } from '../services/mediaUrl.ts';
 import { hydratedMediaSource } from '../services/mediaRequestSource.ts'; import { ReportSheet } from './ReportSheet.tsx';
-import { X, MessageCircle, Flag, Eye, Plus, Trash2, Volume2, VolumeX, Lock, Pin, Archive } from 'lucide-react-native';
+import { X, MessageCircle, Flag, Eye, Plus, Trash2, Volume2, VolumeX, Lock, Pin, Archive, Pause, Play } from 'lucide-react-native';
 import { ActionStampIcon, ActionShareIcon } from './ui/ActionRowIcon.tsx';
 import { POST_ACTION_ICON_SIZE } from './PostActionRow.tsx';
 import { SaveButton } from './SaveButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { closeThenNavigate } from '../lib/deferredNavigate.ts';
 import { useHighlightShare } from '../hooks/useHighlightShare.ts'; import { useKeepsViewerBelow, useUnderShareSheet } from '../hooks/useUnderShareSheet.ts';
-import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
+import { space, radius, avatar } from '../theme/tokens.ts'; import { brand } from '../theme/brand.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import type { Highlight } from '../services/highlights.ts';
 import { sendHighlightReply } from '../services/highlightReply.ts';
@@ -72,7 +72,7 @@ import { UserIdentityLink } from './interaction/UserIdentityLink.tsx'; import { 
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
 
 /** Author avatar diameter. AvatarImage needs this as a number, not a style. */
-const AVATAR_SIZE = 36;
+const AVATAR_SIZE = avatar.s44;
 const ITEM_DURATION_MS = 5000;
 
 const HIT_SLOP = { top: 12, bottom: 12, left: 12, right: 12 };
@@ -125,7 +125,7 @@ export function HighlightViewer({
   const insets = useSafeAreaInsets(); const { highlights, startIndex } = useUnderShareSheet({ highlights: given, startIndex: startsAt });
   const [index, setIndex] = useState(startIndex);
   const [progress, setProgress] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const [paused, setPaused] = useState(false); const [stopped, setStopped] = useState(false); // held by a finger, or stopped with the button until it goes on by that
   const [localHighlights, setLocalHighlights] = useState<Highlight[]>(highlights);
   const [likeMap, setLikeMap] = useState<Record<string, { liked: boolean; count: number }>>({});
   const [likerHighlightId, setLikerHighlightId] = useState<string | null>(null);
@@ -148,7 +148,7 @@ export function HighlightViewer({
   const [isMuted, setIsMuted] = useState(false);
   // QA round 2, bug 11: a highlight whose video fails to load used to sit on a
   // black frame with a progress bar that never moved and no way to tell why.
-  const [videoError, setVideoError] = useState(false);
+  const [videoError, setVideoError] = useState(false); const [media, setMedia] = useState<{ id: string; is: 'there' | 'gone' } | null>(null); // what has loaded, or could not be; of any other one we do not know yet
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const videoRef = useRef<Video>(null);
@@ -162,11 +162,11 @@ export function HighlightViewer({
   const replyOpen = replyTo !== null && replyTo === current?.id;
   const isOwner = current?.ownerId === currentUserId;
   const currentPinnedAt = current ? pinnedAtOf(current, pinState) : undefined;
-  const isVideo = (current?.mediaType ?? '').startsWith('video/');
+  const isVideo = (current?.mediaType ?? '').startsWith('video/'), mediaIs = media && media.id === current?.id ? media.is : 'waiting';
   const isReference = current?.mediaType === POST_REFERENCE_MEDIA_TYPE; const listOpen = viewersOpen || privacyOpen || likerHighlightId !== null || collectionsOpen || reportOpen;
   const mayShare = !isOwner && !isReference && (current?.visibility === 'public' || current?.visibility === 'travelers_nearby');
   const share = useHighlightShare(visible && current && mayShare && !listOpen ? current : null); // Opening a list ends the share. A share sheet that comes up over a list would be closed in place of the list (see below).
-  const still = paused || replyOpen || listOpen || share.holds, stays = still || (replyText.trim() !== '' && index === localHighlights.length - 1); // `stays` only does not go on: a video plays to its end while a reply waits. Going on would send the reply to the next highlight, and after the last one the viewer closes: on iOS, under a list or a share sheet, the app then takes no more touches.
+  const still = stopped || paused || replyOpen || listOpen || share.holds, stays = still || (replyText.trim() !== '' && index === localHighlights.length - 1); // `stays` only does not go on: a video plays to its end while a reply waits. Going on would send the reply to the next highlight, and after the last one the viewer closes: on iOS, under a list or a share sheet, the app then takes no more touches.
 
   // Video sources hydrate exactly as SharedVideoPlayer's do (deb8c9a86).
   // post-media is a PRIVATE bucket, so the stored value is a bare
@@ -194,7 +194,7 @@ export function HighlightViewer({
       setLocalHighlights(highlights);
       setIndex(startIndex);
       setProgress(0);
-      setPaused(false);
+      setPaused(false); setStopped(false);
       setReplyTo(null);
       setReplyText('');
       const map: Record<string, { liked: boolean; count: number }> = {};
@@ -248,9 +248,9 @@ export function HighlightViewer({
     webVideoRef.current.muted = isMuted;
   }, [isMuted]);
 
-  // Progress timer — images only. Videos drive progress via onPlaybackStatusUpdate.
+  // Progress timer — images only. Videos drive progress via onPlaybackStatusUpdate. Its time begins when the picture can be seen: a late one was gone before it came.
   useEffect(() => {
-    if (!visible || stays || isVideo || isReference) {
+    if (!visible || stays || isVideo || isReference || mediaIs !== 'there') {
       if (intervalRef.current) clearInterval(intervalRef.current);
       return;
     }
@@ -267,7 +267,7 @@ export function HighlightViewer({
       goNextRef.current();
     }, tickMs);
     return () => { if (intervalRef.current) clearInterval(intervalRef.current); };
-  }, [visible, index, stays, isVideo, isReference]);
+  }, [visible, index, stays, isVideo, isReference, mediaIs]);
 
   // Reset video progress when navigating to a new item.
   //
@@ -486,7 +486,7 @@ export function HighlightViewer({
   if (!visible || !current) return null;
 
   const likeState = likeMap[current.id] ?? { liked: current.likedByMe, count: current.likeCount };
-  const locLabel = [current.locationName ?? current.locationCity, current.locationCountry].filter(Boolean).join(', '); const pauseAction = { accessibilityActions: [{ name: 'longpress', label: paused ? 'Resume' : 'Pause' }], onAccessibilityAction: ({ nativeEvent }: { nativeEvent: { actionName: string } }) => { if (nativeEvent.actionName === 'longpress') setPaused(!paused); } }; // hold-to-pause for whoever cannot hold: a highlight goes on by itself
+  const locLabel = [current.locationName ?? current.locationCity, current.locationCountry].filter(Boolean).join(', '); const pauseAction = { accessibilityActions: [{ name: 'longpress', label: stopped ? 'Resume' : 'Pause' }], onAccessibilityAction: ({ nativeEvent }: { nativeEvent: { actionName: string } }) => { if (nativeEvent.actionName === 'longpress') setStopped(!stopped); } }; // hold-to-pause for whoever cannot hold: a highlight goes on by itself
 
   const isVideoHighlight = (current.mediaType ?? '').startsWith('video/');
   const hasFilter = current.filterId && current.filterId !== 'original';
@@ -499,7 +499,7 @@ export function HighlightViewer({
     <Modal visible={visible} dirty={replyText.trim() !== ''} transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
       <View style={s.container} pointerEvents={share.covered ? 'none' : 'auto'} onTouchStart={share.touched}>
         {/* Media — web <video> on web, expo-av Video on native, Image for photos */}
-        {isReference ? <View style={[StyleSheet.absoluteFill, { justifyContent: 'center', padding: 24, zIndex: 6 }]} pointerEvents="box-none"><PostReferenceCard key={current.id} autoplay={!paused} active={visible} mediaType={current.mediaType} uri={current.mediaUrl} /><View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 16 }}><Pressable accessibilityRole="button" onPress={goPrev}><Text style={{ color: color.onInk, padding: 12 }}>Previous</Text></Pressable><NextPress accessibilityRole="button" onPress={goNext}><Text style={{ color: color.onInk, padding: 12 }}>Next</Text></NextPress></View></View> : isVideo && !playbackUri && !videoUnresolvable ? (<View testID="highlight-video-resolving" style={StyleSheet.absoluteFill} />) : isVideo && Platform.OS === 'web' ? (
+        {isReference ? <View style={[StyleSheet.absoluteFill, { justifyContent: 'center', padding: 24, zIndex: 6 }]} pointerEvents="box-none"><PostReferenceCard key={current.id} autoplay={!paused && !stopped} active={visible} mediaType={current.mediaType} uri={current.mediaUrl} /><View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 16 }}><Pressable accessibilityRole="button" onPress={goPrev} style={s.step}><Text style={s.stepText}>Previous</Text></Pressable><NextPress accessibilityRole="button" onPress={goNext} style={s.step}><Text style={s.stepText}>Next</Text></NextPress></View></View> : isVideo && !playbackUri && !videoUnresolvable ? (<View testID="highlight-video-resolving" style={StyleSheet.absoluteFill} />) : isVideo && Platform.OS === 'web' ? (
           // Web video fallback: HTML <video> element with progress/auto-advance wired
           // via onTimeUpdate / onEnded; paused and muted are synced via useEffect above.
           // src is the hydrated URL — signed URLs are self-authenticating, so no
@@ -517,14 +517,14 @@ export function HighlightViewer({
               objectFit: 'cover',
               ...(shouldApplyFilter ? { filter: cssFilter } : {}),
             } as any}
-            autoPlay
+            autoPlay={!still}
             muted={isMuted}
             playsInline
             onTimeUpdate={(e: React.SyntheticEvent<HTMLVideoElement>) => {
               const el = e.currentTarget;
               if (el.duration > 0) setProgress(el.currentTime / el.duration);
             }}
-            onEnded={() => goNextRef.current()}
+            onEnded={() => goNextRef.current()} onLoadedData={() => setMedia({ id: current.id, is: 'there' })}
             onError={() => setVideoError(true)} // QA round 2, bug 11
             // Browsers refuse autoPlay WITH sound until the viewer has interacted
             // with the page (Safari nearly always), which left the highlight on a
@@ -555,31 +555,31 @@ export function HighlightViewer({
             isLooping={false}
             isMuted={isMuted}
             useNativeControls={false}
-            onPlaybackStatusUpdate={handleVideoStatus}
+            onPlaybackStatusUpdate={handleVideoStatus} onLoad={() => setMedia({ id: current.id, is: 'there' })}
           />
         ) : (
           // Photo branch. This was a bare RN <Image> bound straight to
           // current.mediaUrl — a private-bucket post-media reference, which
           // renders as dead whitespace unhydrated. DisplayMediaImage hydrates
           // it, gives it a designed failure state, and carries the filter.
-          <DisplayMediaImage
+          <DisplayMediaImage key={current.id}
             uri={current.mediaUrl}
             width={SCREEN_W}
-            height={SCREEN_H}
-            style={StyleSheet.absoluteFill}
+            height={SCREEN_H} onLoad={() => setMedia({ id: current.id, is: 'there' })} onError={() => setMedia({ id: current.id, is: 'gone' })}
+            style={mediaIs === 'gone' ? s.photoGone : StyleSheet.absoluteFill}
             resizeMode="cover"
             alt={current.caption ?? 'Highlight photo'}
-            fallbackLabel="Photo unavailable"
+            fallback={<View pointerEvents="none" style={[StyleSheet.absoluteFill, s.waiting, s.goneGround]}><Text style={s.goneText}>Photo unavailable</Text></View>}
             filterId={current.filterId}
             filterIntensity={current.filterIntensity}
           />
         )}
 
         {/* QA round 2, bug 11: tell the user the video failed instead of
-            showing an indefinitely black frame. */}
+            showing an indefinitely black frame. */}{isVideo && mediaIs === 'waiting' && !videoError && !videoUnresolvable ? <View style={[StyleSheet.absoluteFill, s.waiting]} pointerEvents="none"><ActivityIndicator accessible size="large" color="#fff" accessibilityLabel="Loading video" /></View> : null}
         {(videoError || videoUnresolvable) && (
           <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]} pointerEvents="none">
-            <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '600', textAlign: 'center', paddingHorizontal: 24 }}>
+            <Text style={s.goneText}>
               Video unavailable
             </Text>
           </View>
@@ -600,14 +600,14 @@ export function HighlightViewer({
         </View>
 
         {/* Top row: author + close */}
-        <View style={s.topRow}>
+        <View style={[s.topRow, { top: insets.top + 22 }]}>
           {current.author && (
             <UserIdentityLink groupIdentityText
               userId={current.author.id}
               handle={current.author.handle}
               currentUserId={currentUserId}
               onDismissBeforeNavigate={onClose}
-              testID="highlight-author-identity"
+              testID="highlight-author-identity" style={s.author}
             >
               <View style={s.authorRow}>
                 {/* Was a bare RN <Image> on a profile-media URL — same private-
@@ -619,37 +619,44 @@ export function HighlightViewer({
                   size={AVATAR_SIZE}
                   style={s.avatar}
                 />
-                <View>
+                <View style={s.authorWords}>
                   <Text style={s.authorName}>{current.author.name ?? (current.author.handle ? '@' + current.author.handle : '')}</Text>
                   {locLabel ? <Text style={s.locText}>{locLabel}</Text> : null}
-                </View>
-                <View style={s.timeChip}>
-                  <Text style={s.timeText}>{fmtExpiry(current.expiresAt)}</Text>
+                  <View style={s.timeChip}>
+                    <Text style={s.timeText}>{fmtExpiry(current.expiresAt)}</Text>
+                  </View>
                 </View>
               </View>
             </UserIdentityLink>
           )}
           <View style={{ flex: 1 }} />
-          {isVideo && (
-            <Pressable
-              onPress={toggleMute}
-              hitSlop={8}
-              style={[s.closeBtn, s.muteBtn]}
-              accessibilityRole="button"
-              accessibilityLabel={isMuted ? 'Unmute video' : 'Mute video'}
-            >
-              {isMuted ? <VolumeX size={20} color="#fff" /> : <Volume2 size={20} color="#fff" />}
-            </Pressable>
-          )}
           {isOwner && onAddHighlight && (
             <Pressable onPress={onAddHighlight} hitSlop={8} style={[s.closeBtn, s.addBtn]} accessibilityRole="button" accessibilityLabel="Add a highlight">
-              <Plus size={20} color="#fff" />
+              <Plus size={21} color="#fff" strokeWidth={2.2} />
             </Pressable>
           )}
           <DraftDismiss onPress={onClose} hitSlop={8} style={s.closeBtn} accessibilityRole="button" accessibilityLabel="Close highlights">
-            <X size={20} color="#fff" />
+            <X size={21} color="#fff" strokeWidth={2.2} />
           </DraftDismiss>
         </View>
+        {/* Holding a finger on the picture stops it for that long. Whoever cannot hold, or needs longer to read, stops it here. A referenced post has its own controls. */}
+        {isReference ? null : (
+          <View style={[s.underClose, { top: insets.top + 22 + avatar.s44 + 8 }]} pointerEvents="box-none">
+          <Pressable onPress={() => setStopped(!stopped)} hitSlop={4} style={s.closeBtn}
+            accessibilityRole="button" accessibilityLabel={stopped ? 'Resume highlight' : 'Pause highlight'} testID="highlight-pause">
+            {stopped ? <Play size={20} color="#fff" strokeWidth={2.3} /> : <Pause size={20} color="#fff" strokeWidth={2.3} />}
+          </Pressable>
+          {isVideo ? (
+            <Pressable
+              onPress={toggleMute}
+              hitSlop={4} style={s.closeBtn}
+              accessibilityRole="button" accessibilityLabel={isMuted ? 'Unmute video' : 'Mute video'}
+            >
+              {isMuted ? <VolumeX size={21} color="#fff" strokeWidth={2.2} /> : <Volume2 size={21} color="#fff" strokeWidth={2.2} />}
+            </Pressable>
+          ) : null}
+          </View>
+        )}
 
         {/* Tap zones. A referenced post has its own Previous and Next, so there these are hidden from assistive technology as well as from touch. "First" is a state, not `disabled`, which would also switch off hold-to-pause. */}
         <View style={s.tapZones} pointerEvents={isReference ? "none" : "box-none"} accessibilityElementsHidden={isReference} importantForAccessibility={isReference ? 'no-hide-descendants' : 'auto'}>
@@ -669,7 +676,7 @@ export function HighlightViewer({
 
         {/* Cinematic scrim — bottom 60 % gradient, end-stop 0.85, keeps
             author / controls WCAG AA readable on bright (snowy/beach) media. */}
-        <LinearGradient
+        <LinearGradient colors={['rgba(17,17,15,0.66)', 'rgba(17,17,15,0)']} style={s.scrimTop} pointerEvents="none" /><LinearGradient
           colors={['rgba(17,17,15,0)', 'rgba(17,17,15,0.85)']}
           style={s.scrim}
           pointerEvents="none"
@@ -690,7 +697,7 @@ export function HighlightViewer({
               <DraftInput
                 style={s.replyInput}
                 placeholder="Send a reply…" accessibilityLabel="Reply"
-                placeholderTextColor="rgba(255,255,255,0.5)"
+                placeholderTextColor="rgba(255,255,255,0.8)"
                 value={replyText}
                 onChangeText={setReplyText}
                 autoFocus
@@ -703,7 +710,7 @@ export function HighlightViewer({
                 accessibilityState={{ busy: Boolean(replying) }}
                 onPress={handleReply} disabled={replying || !replyText.trim()} style={s.replyBtn}>
                 {replying
-                  ? <ActivityIndicator size="small" color="#fff" />
+                  ? <ActivityIndicator size="small" color={brand.ink} />
                   : <Text style={s.replyBtnText}>Send</Text>}
               </Pressable>
             </View>
@@ -716,11 +723,11 @@ export function HighlightViewer({
                   onPress={handleLike}
                   onLongPress={() => setLikerHighlightId(current.id)}
                   hitSlop={HIT_SLOP}
-                  testID="highlight-like" accessibilityRole="button" accessibilityLabel="Like this highlight" accessibilityState={{ selected: likeState.liked }}
+                  testID="highlight-like" accessibilityRole="button" accessibilityLabel="Like this highlight" accessibilityState={{ selected: likeState.liked }} {...webState({ selected: likeState.liked })}
                 >
                   <ActionStampIcon
                     active={likeState.liked}
-                    color={likeState.liked ? color.signal : '#fff'}
+                    color={likeState.liked ? brand.accent : '#fff'}
                   />
                 </Pressable>
                 {likeState.count > 0 && (
@@ -733,13 +740,13 @@ export function HighlightViewer({
 
             {!isOwner && !replyOpen && (
               <Pressable onPress={() => { setReplyTo(current.id); setReplyText(''); }} style={s.actionBtn} hitSlop={HIT_SLOP} accessibilityRole="button" accessibilityLabel="Reply to this highlight">
-                <MessageCircle size={POST_ACTION_ICON_SIZE} color="#fff" />
+                <MessageCircle size={POST_ACTION_ICON_SIZE} color="#fff" strokeWidth={2} />
               </Pressable>
             )}
 
             {isOwner && (
               <Pressable accessibilityRole="button" accessibilityLabel={`${current.viewCount} ${current.viewCount === 1 ? 'view' : 'views'}`} onPress={() => setViewersOpen(true)} disabled={leaving} style={s.actionBtn} hitSlop={HIT_SLOP}>
-                <Eye size={POST_ACTION_ICON_SIZE} color="#fff" />
+                <Eye size={POST_ACTION_ICON_SIZE} color="#fff" strokeWidth={2} />
                 <Text style={s.actionCount}>{current.viewCount}</Text>
               </Pressable>
             )}
@@ -756,7 +763,7 @@ export function HighlightViewer({
               >
                 <Pin
                   size={POST_ACTION_ICON_SIZE}
-                  color={currentPinnedAt != null ? color.signal : 'rgba(255,255,255,0.85)'}
+                  color={currentPinnedAt != null ? brand.accent : '#fff'}
                 />
               </Pressable>
             )}
@@ -770,7 +777,7 @@ export function HighlightViewer({
                 accessibilityRole="button"
                 accessibilityLabel="Privacy controls for this highlight"
               >
-                <Lock size={POST_ACTION_ICON_SIZE} color="rgba(255,255,255,0.85)" />
+                <Lock size={POST_ACTION_ICON_SIZE} color="#fff" strokeWidth={2} />
               </Pressable>
             )}
 
@@ -789,7 +796,7 @@ export function HighlightViewer({
               >
                 {archiving
                   ? <ActivityIndicator size="small" color="#fff" />
-                  : <Archive size={POST_ACTION_ICON_SIZE} color="rgba(255,255,255,0.85)" />}
+                  : <Archive size={POST_ACTION_ICON_SIZE} color="#fff" strokeWidth={2} />}
               </Pressable>
             )}
 
@@ -802,7 +809,7 @@ export function HighlightViewer({
                 accessibilityRole="button"
                 accessibilityLabel="Delete this highlight"
               >
-                <Trash2 size={POST_ACTION_ICON_SIZE} color="rgba(255,255,255,0.7)" />
+                <Trash2 size={POST_ACTION_ICON_SIZE} color="#fff" strokeWidth={2} />
               </Pressable>
             )}
 
@@ -817,17 +824,17 @@ export function HighlightViewer({
               >
                 {share.busy
                   ? <ActivityIndicator size="small" color="#fff" />
-                  : <ActionShareIcon color="rgba(255,255,255,0.85)" />}
+                  : <ActionShareIcon color="#fff" />}
               </Pressable>
             )}
 
             {!isOwner && current && (
-              <SaveButton entityType="highlight" entityId={current.id} size={POST_ACTION_ICON_SIZE} tint="rgba(255,255,255,0.85)" onSheet={setCollectionsOpen} />
+              <SaveButton entityType="highlight" entityId={current.id} size={POST_ACTION_ICON_SIZE} tint="#fff" onSheet={setCollectionsOpen} />
             )}
 
             {!isOwner && (
               <Pressable onPress={handleReport} style={s.actionBtn} hitSlop={HIT_SLOP} testID="highlight-report" accessibilityRole="button" accessibilityLabel="Report this highlight">
-                <Flag size={POST_ACTION_ICON_SIZE} color="rgba(255,255,255,0.7)" />
+                <Flag size={POST_ACTION_ICON_SIZE} color="#fff" strokeWidth={2} />
               </Pressable>
             )}
           </View>
@@ -884,21 +891,21 @@ function fmtExpiry(expiresAt: string | null): string {
   return highlightExpiryLabel(expiresAt, Date.now());
 }
 
-const s = StyleSheet.create({
+const ON_PICTURE = { textShadowColor: 'rgba(0,0,0,0.55)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 6 }; const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#000' },
   progressRow: {
     position: 'absolute',
     top: 0,
-    left: space.md,
-    right: space.md,
+    left: space.lg,
+    right: space.lg,
     flexDirection: 'row',
-    gap: 3,
+    gap: 4,
     zIndex: 10,
   },
   progressTrack: {
     flex: 1,
-    height: 2.5,
-    backgroundColor: 'rgba(255,255,255,0.3)',
+    height: 4,
+    backgroundColor: 'rgba(255,255,255,0.38)',
     borderRadius: 2,
     overflow: 'hidden',
   },
@@ -909,28 +916,28 @@ const s = StyleSheet.create({
   },
   topRow: {
     position: 'absolute',
-    left: space.md,
-    right: space.md,
-    top: 42,
+    left: space.lg,
+    right: space.lg,
+    top: 22,
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     zIndex: 10,
   },
-  authorRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flex: 1 },
+  author: { flexShrink: 1, minWidth: 0 }, authorWords: { flexShrink: 1, minWidth: 0 }, authorRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, marginRight: space.sm }, // a long name wraps, and never pushes the close button off the page
   // Size lives in AVATAR_SIZE and is passed to AvatarImage, which needs the
   // number to lay out its initials fallback; only the ring is styled here.
-  avatar: { borderWidth: 1.5, borderColor: '#fff' },
-  authorName: { color: '#fff', fontWeight: '700', fontSize: 14 },
-  locText: { color: 'rgba(255,255,255,0.8)', fontSize: 11, marginTop: 1 },
-  timeChip: { backgroundColor: 'rgba(17,17,15,0.5)', paddingHorizontal: 7, paddingVertical: 3, borderRadius: radius.sm },
-  timeText: { color: '#fff', fontSize: 11, fontFamily: 'Courier', fontWeight: '700' },
-  closeBtn: { width: avatar.s32, height: avatar.s32, borderRadius: avatar.s32 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(17,17,15,0.4)' },
-  addBtn: { marginRight: 8 },
-  muteBtn: { marginRight: 8 },
+  avatar: { borderWidth: 2, borderColor: '#fff' },
+  authorName: { color: '#fff', fontWeight: '800', fontSize: 17, lineHeight: 21, letterSpacing: -0.4, ...ON_PICTURE },
+  locText: { color: '#fff', fontSize: 14, lineHeight: 18, fontWeight: '500', letterSpacing: -0.1, ...ON_PICTURE },
+  timeChip: { alignSelf: 'flex-start', marginTop: 5, backgroundColor: 'rgba(20,20,22,0.62)', paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.pill },
+  timeText: { color: '#fff', fontSize: 13, lineHeight: 16, fontVariant: ['tabular-nums'], fontWeight: '700' },
+  closeBtn: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(20,20,22,0.62)' },
+  addBtn: { marginRight: 8 }, /** One under the other below Close. Beside it they took the room of the name, which then ran down the picture letter by letter, and Pause with it, to where it could not be pressed. */
+  underClose: { position: 'absolute', right: space.lg, zIndex: 10, gap: 8 },
   tapZones: { ...StyleSheet.absoluteFillObject, flexDirection: 'row', zIndex: 5 },
   tapLeft: { flex: 1 },
-  tapRight: { flex: 1 },
-  scrim: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '60%', zIndex: 8 },
+  tapRight: { flex: 1 }, waiting: { alignItems: 'center', justifyContent: 'center' }, /** Its "Retry" lay at the foot of the page, below the layer that takes every tap and behind Archive. */ photoGone: { position: 'absolute', zIndex: 9, top: '36%', left: '50%', marginLeft: -110, width: 220, height: 164, borderRadius: radius.lg, pointerEvents: 'box-none' }, goneGround: { backgroundColor: 'rgba(255,255,255,0.14)' }, goneText: { color: '#FFFFFF', fontSize: 19, lineHeight: 24, fontWeight: '800', letterSpacing: -0.5, textAlign: 'center', paddingHorizontal: 24 },
+  scrim: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '60%', zIndex: 8 }, scrimTop: { position: 'absolute', left: 0, right: 0, top: 0, height: 190, zIndex: 8 },
   bottomWrap: {
     position: 'absolute',
     left: 0,
@@ -944,32 +951,33 @@ const s = StyleSheet.create({
   },
   caption: {
     color: '#fff',
-    fontSize: 15,
-    fontWeight: '500',
-    lineHeight: 21,
+    fontSize: 21, letterSpacing: -0.6,
+    fontWeight: '700',
+    lineHeight: 27,
     textShadowColor: 'rgba(0,0,0,0.7)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 3,
   },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: space.lg },
-  actionBtn: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  actionCount: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: space.xl, minHeight: 44 },
+  actionBtn: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  actionCount: { color: '#fff', fontSize: 15, fontWeight: '800', letterSpacing: -0.2, fontVariant: ['tabular-nums'] },
   replyRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   replyInput: {
     flex: 1,
     color: '#fff',
-    fontSize: 14,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.4)',
+    fontSize: 16, minHeight: 50, letterSpacing: -0.2,
+    borderWidth: 2,
+    borderColor: 'rgba(255,255,255,0.7)',
     borderRadius: radius.pill,
-    paddingHorizontal: space.md,
+    paddingHorizontal: space.lg,
     paddingVertical: 8,
-    backgroundColor: 'rgba(17,17,15,0.4)',
+    backgroundColor: 'rgba(20,20,22,0.62)',
   },
-  replyBtn: { backgroundColor: color.signal, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 8 },
-  replyBtnText: { color: '#fff', fontWeight: '700', fontSize: 13 },
+  replyBtn: { backgroundColor: brand.orange, borderRadius: radius.pill, minHeight: 50, minWidth: 76, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20 }, step: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 20, borderRadius: radius.pill, backgroundColor: 'rgba(255,255,255,0.18)' },
+  replyBtnText: { color: brand.ink, fontWeight: '700', fontSize: 16, letterSpacing: -0.3 }, stepText: { color: '#fff', fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3 },
 });
 // §12 Highlight actions (census H102). Imported at the TAIL so no cited line above moves; ESM hoists it.
 import { HighlightActionChips } from '../features/highlights/actions/HighlightActionChips.tsx';
 import { highlightExpiryLabel } from '../features/highlights/highlightExpiryLabel.ts';
 import { playbackUriState } from '../services/playbackUri.ts'; // 2026-10-24 video playback: the one playback rule
+import { webState } from '../lib/spokenOnWeb.ts';

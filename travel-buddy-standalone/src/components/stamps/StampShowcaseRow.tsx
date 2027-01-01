@@ -189,7 +189,7 @@ const styles = StyleSheet.create({
   },
   sectionKicker: {
     fontSize: 9, fontWeight: '700', letterSpacing: 1.1,
-    color: color.mute, fontFamily: 'Courier',
+    color: color.mute, fontVariant: ['tabular-nums'],
   },
   editLink: {
     fontSize: 12, fontWeight: '600', color: color.signal,

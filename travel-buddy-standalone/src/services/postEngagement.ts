@@ -346,12 +346,13 @@ export interface EditHistoryEntry {
   editedAt: string;
 }
 
-export async function getEditHistory(postId: string): Promise<EditHistoryEntry[]> {
+/** null when it could not be read: that is not a post without edits. */
+export async function getEditHistory(postId: string): Promise<EditHistoryEntry[] | null> {
   const res = await apiCall<{ ok: boolean; edits: EditHistoryEntry[] }>(
     'GET',
     `/api/posts/${postId}/edit-history`,
   );
-  return res.ok ? (res.data.edits ?? []) : [];
+  return res.ok ? (res.data.edits ?? []) : null;
 }
 
 // ── The same words sent again ─────────────────────────────────────────────────

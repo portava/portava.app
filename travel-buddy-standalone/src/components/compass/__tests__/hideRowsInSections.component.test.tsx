@@ -103,6 +103,9 @@ describe('For You', () => {
   });
   it('a gem of a traveller', async () => {
     await show(forYou());
+    // On a gem's poster the choice stands behind "More".
+    await fireEvent.press(await screen.findByRole('button', { name: 'More for No kind' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'More for Neon stairs' }));
     await proves('Neon stairs', 'Hide this category (nightlife)', HIDE('nightlife'), 'Old well');
     expect(screen.queryByRole('button', { name: 'Hide or mute from No kind' })).toBeNull();
   });

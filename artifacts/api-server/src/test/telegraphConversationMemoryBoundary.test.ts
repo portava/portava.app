@@ -1035,7 +1035,7 @@ describe("T366 hardening, round 3 — the verifier's three shapes (verification 
   it("(c) CONTROL: rendering a component with literal-only attributes passes no data and is not a reference", () => {
     assert.equal(jsxPassesData('<AutoRecapCard title="Recap" />', "AutoRecapCard"), false);
     assert.equal(jsxPassesData("<AutoRecapCard messages={messages} />", "AutoRecapCard"), true);
-    assert.equal(jsxPassesData("<AutoRecapCard {...props} />", "AutoRecapCard"), true);
+    assert.equal(jsxPassesData("<AutoRecapCard {...props} />", "AutoRecapCard"), true); assert.equal(jsxPassesData("<AutoRecapCard icon={<Pin />} messages={messages} />", "AutoRecapCard"), true, "data beside an attribute that is an element"); assert.equal(jsxPassesData('<AutoRecapCard title="Recap"><Text style={s.t} /></AutoRecapCard>', "AutoRecapCard"), false, "an attribute of its child is not its own");
     assert.equal(references("<AutoRecapCard messages={messages} />", "AutoRecapCard"), false, "references alone does not see JSX");
   });
 
@@ -1622,6 +1622,20 @@ describe("T366 release source-reference and recap controls", () => {
     assert.equal((panel.match(/savePostToDestination\(/g) ?? []).length, 1);
   });
 
+  it("the postcard of the share sheet gets the post id alone and has nothing to press", () => {
+    const sheet = stripComments(readFileSync(join(CLIENT, "src/components/ShareSheet.tsx"), "utf8"));
+    assert.equal(sheet.split("<PostSharePreview postcard target={{ legacyPostId: postId }} active={visible} />").length, 2, "the postcard is given something else");
+    assert.equal((sheet.match(/\bPostSharePreview\b/g) ?? []).length, 2, "one import and one element");
+    const source = stripComments(readFileSync(join(CLIENT, "src/components/PostReferenceCard.tsx"), "utf8"));
+    const from = source.indexOf("\n  if (postcard) {\n"), to = source.indexOf('\n  return <View style={s.card} testID="post-reference-card">');
+    assert.ok(from > 0 && to > from, "the postcard no longer ends before the card that opens the post");
+    const drawn = source.slice(from, to);
+    assert.match(drawn, /\n {4}return <View style=\{s\.postcard\} accessible /);
+    assert.match(drawn, /\n {4}<\/View>;\n {2}\}\s*$/, "the postcard can fall through to the card that opens the post");
+    assert.deepEqual([...new Set([...drawn.matchAll(/<([A-Z]\w*)/g)].map((m) => m[1]))].sort(), ["MediaPoster", "ShimmerBox", "Text", "TicketTear", "View"], "something new is drawn on the postcard");
+    assert.doesNotMatch(drawn, /\bon[A-Z]\w*\s*=|\bopen\s*\(|\bsetOpened\b|\{\s*\.\.\./, "the postcard can be pressed");
+  });
+
   it("a recap draft requires a selected live message and an explicit save press", () => {
     const recap = readFileSync(join(CLIENT, "src/features/telegraph/memory/RecapCurationScreen.tsx"), "utf8");
     assert.match(recap, /choices\?\.items\.find\(item => item\.messageId === selected\)/);
@@ -1787,8 +1801,12 @@ function groupCardProblems(sources: GroupCardSources): string[] {
   const elements = (text: string, name: string) => [...text.matchAll(new RegExp(`<${name}\\b(?:=>|[^>])*>`, "g"))].map((m) => m[0]);
   const expect = (what: string, got: unknown, want: unknown) => { if (JSON.stringify(got) !== JSON.stringify(want)) out.push(`${what}: ${JSON.stringify(got)}`); };
 
-  expect("sharedCard is given", callArguments(s.group, "sharedCard"), [["m", "mine", "thread?.id ?? null"]]);
-  expect("sharedCard is named", uses(s.group, "sharedCard"), 2);
+  // The second one only asks whether there is a card: isApart keeps a yes or no, and is asked of two neighbors in the list.
+  expect("sharedCard is given", callArguments(s.group, "sharedCard"), [["m", "mine", "thread?.id ?? null"], ["m", "false", "null"]]);
+  expect("sharedCard is named", uses(s.group, "sharedCard"), 3);
+  expect("isApart is", /const isApart = (.*?;)/.exec(s.group)?.[1], "(m: Message) => m.msgType === 'system' && !sharedCard(m, false, null);");
+  expect("isApart is asked of", callArguments(s.group, "isApart"), [["a"], ["b"]]);
+  expect("isApart is named", uses(s.group, "isApart"), 3);
   const own = codeUnits(stripComments(sources.group)).find((u) => u.declares.includes("sharedCard"))?.code.replace(/\s+/g, " ") ?? "";
   expect("sharedCard draws", [...own.matchAll(/<([A-Z]\w*) [^>]*>/g)].map((m) => m[0]),
     ["<MeetupCard payload={meetup} mine={mine} />", "<DiscoveryCardMessage {...props} />", "<PostCardMessage {...props} />", "<CompassCardMessage {...props} />"]);
@@ -1797,8 +1815,8 @@ function groupCardProblems(sources: GroupCardSources): string[] {
 
   expect("the post card hands on", elements(s.card, "SharedPostMediaMessage"), ['<SharedPostMediaMessage projection={p} messageId={messageId} caption={payload.caption} width={width} testID="post-card-live" />']);
   expect("the reference card hands on", [...elements(s.object, "SharedPostMediaMessage"), ...elements(s.object, "SharedMessageMedia")],
-    ['<SharedPostMediaMessage projection={projection} messageId={messageId} caption={parsed.caption} width={width} testID="telegraph-portava-object-card" />', "<SharedMessageMedia key={projection.objectId} projection={projection} messageId={messageId} />"]);
-  expect("the media is given", elements(s.media, "SharedMessageMedia"), ["<SharedMessageMedia key={projection.objectId} projection={projection} messageId={messageId} />"]);
+    ['<SharedPostMediaMessage projection={projection} messageId={messageId} caption={parsed.caption} width={width} testID="telegraph-portava-object-card" />', "<SharedMessageMedia key={projection.objectId} projection={projection} messageId={messageId} flush />"]);
+  expect("the media is given", elements(s.media, "SharedMessageMedia"), ["<SharedMessageMedia key={projection.objectId} projection={projection} messageId={messageId} height={196} />"]);
   expect("the overlay is given", elements(s.media, "PostTakeover"),
     ["<PostTakeover postId={projection.objectId} initialMediaUri={original ?? undefined} initialPositionMillis={position.current} onPositionChange={value => { position.current = value; }} onClose={() => setOpen(false)} />"]);
 
@@ -1809,8 +1827,13 @@ function groupCardProblems(sources: GroupCardSources): string[] {
 
   expect("the post is read by", callArguments(s.detail, "getPostById"), [["id"]]);
   expect("the post on the screen is", callArguments(s.detail, "setPost").map((a) => a[0]).filter((a) => a !== "null"), ["result.data"]);
-  expect("the playback choice goes to", elements(s.detail, "PostDetailCard").filter((e) => e.includes("playback")).length, 1);
-  expect("the playback choice is named", uses(s.detail, "playback"), 2);
+  // The element holds another one (the note of a post taken down), where `elements` would end it: so it is compared whole.
+  expect("the playback choice goes to", s.detail.split("<PostDetailCard onHeroLayout={onHeroLayout} notice={isOwnPost && post.postStatus === 'private' ? <TakenDownNote postId={post.id} /> : null} post={post} commentCount={commentCount} takeover={!!onClose} onCommentCountChange={setCommentCount} {...playback} />").length - 1, 1);
+  expect("the post card is named", uses(s.detail, "PostDetailCard"), 2);
+  // Its third use: how many pictures there are decides the color of the clock. They are counted and go nowhere.
+  expect("the playback choice is named", uses(s.detail, "playback"), 3);
+  expect("the pictures are", /const pictures = (.*?;)/.exec(s.detail)?.[1], "playback.authorizedMedia ?? [...(post?.media ?? []), ...(post?.mediaUrls ?? [])];");
+  expect("the pictures are only counted", [uses(s.detail, "pictures"), (s.detail.match(/\bpictures\.length === 0/g) ?? []).length], [2, 1]);
   expect("the tapped media is only compared", (s.detail.match(/=== initialMediaUri\b/g) ?? []).length, uses(s.detail, "initialMediaUri") - 2);
   expect("a save is given", [...elements(s.detail, "ShareSheet"), ...elements(s.detail, "SaveOwnPostToMemorySheet")],
     ["<ShareSheet visible={shareOpen} postId={post.id} onClose={() => setShareOpen(false)} />", "<SaveOwnPostToMemorySheet visible={saveToMemoryOpen} post={post} viewerId={userId} onClose={() => setSaveToMemoryOpen(false)} />"]);
@@ -1834,12 +1857,17 @@ describe("T366 roadmap 313 — PIN for the cards of a group chat: a memory gets 
   it("COUNTER-CHECK: fails as soon as anything else could travel with the post", () => {
     const mutants: Record<string, [keyof GroupCardSources, string, string]> = {
       "the messages handed to sharedCard": ["group", "sharedCard(m, mine, thread?.id ?? null)", "sharedCard({ ...m, body: allMessages }, mine, thread?.id ?? null)"],
+      "a message kept by isApart": ["group", "&& !sharedCard(m, false, null);", "&& !keep(m, sharedCard(m, false, null));"],
+      "isApart asked of more than one message": ["group", "&& !isApart(a) && !isApart(b)", "&& !isApart(a) && !isApart({ ...b, body: allMessages })"],
       "a further prop of a card": ["group", "serverCard: m.card ?? null }", "serverCard: m.card ?? null, history: m }"],
       "another card": ["group", "<CompassCardMessage {...props} />", "<RecapCard {...props} />"],
       "the note handed to the media": ["media", "<SharedMessageMedia key={projection.objectId} projection={projection}", "<SharedMessageMedia key={projection.objectId} note={caption} projection={projection}"],
       "the note handed to the overlay": ["media", "<PostTakeover postId={projection.objectId}", "<PostTakeover note={caption} postId={projection.objectId}"],
       "a wider overlay": ["takeover", "postId: string;", "postId: string; note?: string;"],
       "the overlay's choice handed to a save": ["detail", "<ShareSheet visible={shareOpen}", "<ShareSheet {...playback} visible={shareOpen}"],
+      "the overlay's choice handed to a note": ["detail", "<TakenDownNote postId={post.id} />", "<TakenDownNote postId={post.id} media={playback} />"],
+      "the pictures kept": ["detail", "const pictures = playback.authorizedMedia", "keep(playback); const pictures = playback.authorizedMedia"],
+      "the pictures handed on": ["detail", "pictures.length === 0", "keep(pictures).length === 0"],
       "the tapped media kept": ["detail", "const firstMediaItem =", "keep(initialMediaUri); const firstMediaItem ="],
     };
     for (const [name, [file, from, to]] of Object.entries(mutants)) {
@@ -1880,5 +1908,201 @@ describe("T366 — PIN for the reviewed snapshotCacheUtils and deviceTiming modu
     assert.match(mod, /const cover = \{ back, mayGo \};/);
     assert.match(mod, /return \(\) => \{ const at = covers\.indexOf\(cover\); if \(at !== -1\) covers\.splice\(at, 1\); \};/);
     assert.doesNotMatch(mod, /export (const|let|function) covers\b/, "nobody outside reads the list");
+  });
+});
+
+/**
+ * The pins of the entries that came with the redesign of 2026-12 in REVIEWED_CLIENT_SHARED_STORES and
+ * REVIEWED_CLIENT_MODULE_STATE. Each names everybody who writes the channel, in the whole app, and what they hand in.
+ */
+type ChannelSource = (file: string) => string;
+/**
+ * Every call of `name`, an export of `home`, in the whole app, as [file, ...arguments]. Another way to get hold of it is a
+ * row of its own, so it cannot pass unseen: the whole module, another name for it, the function handed on as a value.
+ */
+function channelCalls(all: readonly string[], source: ChannelSource, home: string, name: string): string[][] {
+  const whole = new RegExp(`(?:\\*(?:\\s+as\\s+\\w+)?\\s+from|\\b(?:import|require)\\s*\\()\\s*["'][^"']*\\b${home.replace(/^.*\/|\.\w+$/g, "")}(?:\\.\\w+)?["']`);
+  return all.flatMap((f) => {
+    const code = source(f), calls = callArguments(code, name), uses = code.match(new RegExp(`\\b${name}\\b`, "g"))?.length ?? 0;
+    // Named once where it is declared; elsewhere once in the import and once in every call.
+    const plain = f === home ? uses === 1 : uses === 0 || (calls.length > 0 && uses === calls.length + 1);
+    return [...(whole.test(code) ? [[f, `all of ${home}`]] : []), ...(plain ? [] : [[f, `${name} other than called`]]), ...calls.map((a) => [f, ...a])];
+  });
+}
+/** What is kept until a person has signed in. Empty = only the address of a page, with the id of that page. */
+function signInPageProblems(all: readonly string[], source: ChannelSource): string[] {
+  const HOME = "src/lib/postAuthRedirect.ts", out: string[] = [];
+  const expect = (what: string, got: unknown, want: unknown) => { if (JSON.stringify(got) !== JSON.stringify(want)) out.push(`${what}: ${JSON.stringify(got)}`); };
+  /** What a call hands over: the text itself, or everything that the name is ever given in that file. */
+  const written = channelCalls(all, source, HOME, "setPostAuthRedirect").flatMap(([f, ...args]) => {
+    const [arg] = args;
+    if (args.length !== 1 || !/^[A-Za-z_$][\w$]*$/.test(arg!)) return [args.join(", ")];
+    const code = source(f!), given = [...code.matchAll(new RegExp(`\\b${arg} = ([^;]*);`, "g"))].map((m) => m[1]!);
+    const asParameter = new RegExp(`\\b${arg}\\b[^(){};=]*[)}\\s]*=>|\\bfunction\\b[^()]*\\([^()]*\\b${arg}\\b`).test(code);
+    return given.length === 0 || asParameter ? [`${f}: ${arg}`] : given;
+  });
+  expect("kept until the person has signed in", [...new Set(written)].sort(), [
+    // The second `here` of the event page: a yes or no about its reminder, in a function of its own.
+    "!!upcoming && await eventAlertHere(upcoming.id)",
+    "'/post/' + encodeURIComponent(id ?? '')",
+    "'/stories'",
+    "`/event/${encodeURIComponent(id ?? '')}${typeof shareToken === 'string' ? `?share=${encodeURIComponent(shareToken)}` : ''}`",
+    "`/highlights/${encodeURIComponent(id)}`",
+    "`/invite/${encodeURIComponent(token)}`",
+    "`/memory/${encodeURIComponent(id)}`",
+    "`/postcard/${encodeURIComponent(id ?? '')}`",
+    "`/stamp/${encodeURIComponent(stampId)}`",
+    "`/trip/${encodeURIComponent(id ?? '')}`",
+  ]);
+  expect("who opens it", channelCalls(all, source, HOME, "routeSignedInViewer").map(([, ...args]) => args.join(", ")), ["userId, path => router.replace(path as any)", "userId, path => router.replace(path as any)"]);
+  const redirect = source(HOME);
+  expect("module state", w5mb.moduleStateBindings(codeUnits(redirect)).sort(), ["login", "pending"]);
+  expect("the page is", [...redirect.matchAll(/\bpending(?:: [^=]*)? = ([^;]*);/g)].map((m) => m[1]), ["null", "isSafeInAppPath(path) ? { path, at: now } : null", "null", "null"]);
+  expect("the sign-in is", [...redirect.matchAll(/\blogin(?:: [^;]*;[^;]*\})?(?: \| null)? = ([^;]*);/g)].map((m) => m[1]), ["null", "null", "attempt", "null"]);
+  expect("a sign-in holds", /type SignInRoute = (\{[^}]*\});/.exec(redirect)?.[1], "{ userId: string; onboarding: boolean }");
+  return out;
+}
+/** What the person hid. Empty = only a category or a hashtag of a suggested card, from their own press. */
+function hiddenChoiceProblems(all: readonly string[], source: ChannelSource): string[] {
+  const HOME = "src/services/hiddenChoices.ts", ROWS = "src/components/compass/useHideRows.ts", TOAST = "src/components/compass/HiddenChoiceToast.tsx", PAGE = "app/compass-preferences.tsx";
+  const out: string[] = [];
+  const expect = (what: string, got: unknown, want: unknown) => { if (JSON.stringify(got) !== JSON.stringify(want)) out.push(`${what}: ${JSON.stringify(got)}`); };
+  expect("hideChoice is given", channelCalls(all, source, HOME, "hideChoice"), [[ROWS, "'topic'", "slug"], [ROWS, "'category'", "category"]]);
+  expect("showAgain is given", channelCalls(all, source, HOME, "showAgain"), [[PAGE, "'category'", "cat"], [PAGE, "'topic'", "tag"]]);
+  expect("dismissHiddenNotice is given", channelCalls(all, source, HOME, "dismissHiddenNotice"), [[TOAST, "id"], [TOAST, "id"]]);
+  const store = source(HOME), rows = source(ROWS);
+  expect("what can write it", codeUnits(store).filter((u) => /^export\b/.test(u.code.trim()) && /\b(?:set|change|learn|save|undoHide)\(/.test(u.code)).flatMap((u) => u.declares).sort(), ["_resetHiddenChoices", "dismissHiddenNotice", "hideChoice", "showAgain"]);
+  expect("it holds", /interface State (\{[^}]*\})/.exec(store)?.[1]?.replace(/\s+/g, " "), "{ viewer: string | undefined; category: ReadonlySet<string>; topic: ReadonlySet<string>; tapped: ReadonlyMap<string, number>; notice: HiddenNotice | null }");
+  expect("a notice holds", /export interface HiddenNotice (\{[^}]*\})/.exec(store)?.[1], "{ id: number; text: string; undo?: () => void }");
+  expect("a topic is", [...rows.matchAll(/const topics = ([^;]*);/g)].map((m) => m[1]), ["[...new Set((card.topics ?? []).map(choiceSlug).filter(Boolean))]"]);
+  expect("a category is", [...rows.matchAll(/const category = ([^;]*);/g)].map((m) => m[1]), ["hideableCategory(card.category)"]);
+  expect("a card hands in", /export interface HideableCard (\{[^}]*\})/.exec(source("src/types/hideableCard.ts"))?.[1], "{ category?: string | null; topics?: readonly string[] | null }");
+  expect("a conversation offers it", all.filter((f) => /^app\/messages\/|\/features\/telegraph\/|Message\.tsx$|\/GroupChatScreen|\/TelegraphInbox|\/CompassTelegraphTray/.test(f) && /\b(?:HideableCard|HideCardMenu|useHideRows|hideable)\b/.test(source(f))), []);
+  return out;
+}
+/** The pictures of places a person reported. Empty = kept are ids and the address of a picture that a place card shows. */
+function pictureReportProblems(all: readonly string[], source: ChannelSource): string[] {
+  const HOME = "src/components/visuals/ImageReportSheet.tsx", BADGE = "src/components/visuals/ImageSourceBadge.tsx", out: string[] = [];
+  const expect = (what: string, got: unknown, want: unknown) => { if (JSON.stringify(got) !== JSON.stringify(want)) out.push(`${what}: ${JSON.stringify(got)}`); };
+  const report = source(HOME);
+  expect("module state", w5mb.moduleStateBindings(codeUnits(report)), ["_reported"]);
+  expect("it keeps", callArguments(report, "_reported.add"), [["key"]]);
+  expect("a key is", [...report.matchAll(/\bkey\s+= ([^;]*);/g)].map((m) => m[1]), ["reportKey(placeId, imageUrl)"]);
+  expect("a key is made of", /function reportKey\([^)]*\)[^{]*\{\s*return ([^;]*);/.exec(report)?.[1], "`${currentAccountKey()}|${placeId}|${imageUrl}`");
+  const drawn = (what: string) => all.flatMap((f) => [...source(f).matchAll(new RegExp(`<${what}\\b(?:=>|[^>])*>`, "g"))].map((m) => [f, / placeId=(\{[^}]*\})/.exec(m[0]!.replace(/\s+/g, " "))?.[1] ?? "", / imageUrl=(\{[^}]*\})/.exec(m[0]!.replace(/\s+/g, " "))?.[1] ?? "", /\{\s*\.\.\./.test(m[0]!) ? "and more" : ""]));
+  expect("who draws the report", drawn("ImageReportSheet"), [[BADGE, "{placeId}", "{imageUrl}", ""]]);
+  // The other badges, the ticket of an event among them, name neither a place nor a picture: they offer no report.
+  expect("who names a picture to report", drawn("ImageSourceBadge").filter(([, ...given]) => given.some(Boolean)), [
+    ["src/components/discovery/PlaceCard.tsx", "{place.id}", "{resolved?.url ?? undefined}", ""],
+    ["src/components/discovery/PlaceDetailSheet.tsx", "{place.id}", "{resolvedSheet?.url ?? undefined}", ""],
+    ["src/components/map/MapEntityPreviewCard.tsx", "{place.id}", "{resolvedPreview?.url ?? undefined}", ""],
+    ["src/components/search/SearchResultCard.tsx", "{result.id}", "{resolvedUrl}", ""],
+  ]);
+  return out;
+}
+/** What the reviewed argument of the Watch controls needs to stay true. Empty = it holds. `all`: every file of the app. */
+function watchControlProblems(all: readonly string[], source: ChannelSource): string[] {
+  const out: string[] = [];
+  const expect = (what: string, got: unknown, want: unknown) => { if (JSON.stringify(got) !== JSON.stringify(want)) out.push(`${what}: ${JSON.stringify(got)}`); };
+  const HOME = "src/components/media/WatchVideoControls.tsx", CELL = "src/components/media/WatchVideoCell.tsx";
+  const mod = source(HOME);
+  expect("module state", w5mb.moduleStateBindings(codeUnits(mod)).sort(), ["outOfSight", "slots"]);
+  expect("hand is called with", callArguments(mod, "hand"), [["id", "part", "React.Children.toArray(children)"], ["id", "part", "null"]]);
+  expect("hand is called only with an id", (mod.match(/if \(id !== undefined(?: && hosted)?\) hand\(/g) ?? []).length, 2);
+  expect("hand keeps only what is shown over the video", /function hand\([^)]*\) \{\s*const slot = read\(id\);\s*if \(!slot\.hosted \|\|/.test(mod), true);
+  expect("without an id nothing is hosted", /const read = \(id: string \| undefined\) => \(id === undefined \? NONE :/.test(mod) && /const NONE: Slot = \{ hosted: false, parts: \{\} \};/.test(mod), true);
+  // Who names an id: the Watch cell its own; the controls hand on what they were given.
+  const drawn = (what: string) => all.flatMap((f) => [...source(f).matchAll(new RegExp(`<${what}\\b(?:=>|[^>])*>`, "g"))].map((m) => [f, m[0]!] as const));
+  expect("who draws the controls with an id", ["MediaCaptionControls", "MediaDubbingSession"].flatMap((c) => drawn(c).filter(([, e]) => /\bwatch\b|\{\s*\.\.\./.test(e)).map(([f, e]) => [f, /\bwatch=\{(\w+)\}/.exec(e)?.[1] ?? e])), [[CELL, "id"], [CELL, "id"]]);
+  expect("who else names an id", [...new Set(all.filter((f) => f !== CELL && /\bwatch=/.test(source(f))))].sort(), ["src/components/media/MediaCaptionControls.tsx", "src/components/media/MediaDubbingManagementEntry.tsx", "src/components/media/MediaDubbingSession.tsx"]);
+  expect("the ids they hand on", [...new Set(all.filter((f) => f !== CELL).flatMap((f) => [...source(f).matchAll(/\bwatch=(\{[^}]*\}|"[^"]*")/g)].map((m) => m[1])))], ["{watch}"]);
+  expect("who hands a part on", [...new Set(drawn("WatchSlot").map(([f, e]) => `${f} ${/ id=(\{[^}]*\})/.exec(e)?.[1]}`))].sort(), ["src/components/media/MediaCaptionControls.tsx {watch}", "src/components/media/MediaDubbingManagementEntry.tsx {watch}", "src/components/media/MediaDubbingSession.tsx {watch}"]);
+  expect("who shows the parts", drawn("WatchControls").concat(drawn("WatchCue")).map(([f]) => f), ["src/components/media/WatchItemOverlay.tsx", "src/components/media/WatchItemOverlay.tsx"]);
+  expect("who draws the Watch cell", drawn("WatchVideoCell").map(([f, e]) => [f, / id=(\{[^}]*\})/.exec(e)?.[1]]), [["src/components/media/WatchFeedList.tsx", "{item.id}"]]);
+  return out;
+}
+
+describe("T366 — PIN for the channels that came with the redesign: who writes them, and with what", () => {
+  const all = [...clientWalk(join(CLIENT, "src")), ...clientWalk(join(CLIENT, "app"))].map((f) => relative(CLIENT, f)).sort();
+  const texts = new Map(all.map((f) => [f, stripComments(readFileSync(join(CLIENT, f), "utf8"))]));
+  const source: ChannelSource = (file) => { const t = texts.get(file); assert.ok(t !== undefined, `${file} is gone`); return t; };
+  const providers = (code: string) => [...code.matchAll(/<(\w+)\.Provider\b([^>]*)>/g)].map((m) => `${m[1]}${m[2]}`);
+
+  it("AdminKit, DarkPage and SheetParts carry a yes or no about the layout, a height and the phone's own insets", () => {
+    const admin = source("src/components/admin/AdminKit.tsx");
+    assert.deepEqual([...admin.matchAll(/const (\w+) = createContext\(([^)]*)\);/g)].map((m) => [m[1], m[2]]), [["Wide", "false"], ["Stacked", "false"], ["Inside", "false"], ["OnSoft", "false"]]);
+    assert.equal((admin.match(/\bcreateContext\b/g) ?? []).length, 5, "another context in AdminKit");
+    assert.deepEqual([...new Set(providers(admin))].sort(), ["Inside value", "OnSoft value", "Stacked value={tall}", "Wide value={wide}"]);
+    assert.match(admin, /const \[wide, setWide\] = useState\(false\);[\s\S]{0,160}setWide\(nativeEvent\.layout\.width >= TABLE_FROM\)/);
+    assert.match(admin, /tall = fontScale > 1\.4 \|\| width < \(lead \? 430 : 360\);/);
+
+    const dark = source("src/components/ui/DarkPage.tsx");
+    assert.match(dark, /const PhotoEnd = createContext<\(\(height: number\) => void\) \| null>\(null\);/);
+    assert.equal((dark.match(/\bcreateContext\b/g) ?? []).length, 2, "another context in DarkPage");
+    assert.deepEqual(providers(dark), ["PhotoEnd value={setMeasured}"]);
+    assert.match(dark, /\[measured, setMeasured\] = useState\(0\);/);
+    assert.deepEqual(callArguments(dark, "say"), [["e.nativeEvent.layout.height"]]);
+    assert.equal((dark.match(/\bsetMeasured\b/g) ?? []).length, 2);
+
+    const parts = source("src/components/ui/SheetParts.tsx");
+    assert.match(parts, /const MeasuredInsets = SafeAreaInsetsContext \?\? createContext<EdgeInsets \| null>\(null\);/);
+    assert.equal((parts.match(/\bcreateContext\b/g) ?? []).length, 2, "another context in SheetParts");
+    assert.deepEqual(providers(parts), []);
+    assert.equal((parts.match(/\bMeasuredInsets\b/g) ?? []).length, 2, "the insets are read other than by SheetEnd");
+  });
+
+  it("hiddenChoices is written by the person's own press alone, with a category or a hashtag of the card", () => {
+    assert.deepEqual(hiddenChoiceProblems(all, source), []);
+    // The unit the scan names it for reads it and writes nothing.
+    assert.match(source("app/(tabs)/events.tsx"), /import \{ fromEvent, isHiddenCard, useHiddenChoices \} from '\.\.\/\.\.\/src\/services\/hiddenChoices';/);
+    assert.deepEqual([...source("app/(tabs)/trips.tsx").matchAll(/<EventsTabScreen\b[^>]*>/g)].map((m) => m[0]), ["<EventsTabScreen topInset={insets.top + 8 + tabsHeight} />"]);
+  });
+
+  it("the page to open after signing in is an address with its id, and the report of a place's picture keeps ids and that picture's address", () => {
+    assert.deepEqual(signInPageProblems(all, source), []);
+    assert.deepEqual(pictureReportProblems(all, source), []);
+  });
+
+  it("COUNTER-CHECK: a message handed to one of these channels is seen, whatever it is wrapped in or called", () => {
+    const CHAT = "src/components/GroupChatScreen.tsx", REDIRECT = "../lib/postAuthRedirect.ts", HIDDEN = "../services/hiddenChoices.ts";
+    const add = (line: string) => (code: string) => `${code}\n${line}\n`;
+    const swap = (from: string, to: string) => (code: string) => { assert.ok(code.includes(from), `the counter-example no longer applies: ${from}`); return code.replace(from, () => to); };
+    const mutants: Array<[string, typeof signInPageProblems, string, (code: string) => string]> = [
+      ["the page is a message", signInPageProblems, CHAT, add(`import { setPostAuthRedirect } from '${REDIRECT}'; const keep = (m) => setPostAuthRedirect(m.body);`)],
+      ["the page is a message, behind a choice", signInPageProblems, CHAT, add(`import { setPostAuthRedirect } from '${REDIRECT}'; const keep = (m) => setPostAuthRedirect(m ? \`/x?m=\${m.body}\` : '/');`)],
+      ["another name for it", signInPageProblems, CHAT, add(`import { setPostAuthRedirect as keepPage } from '${REDIRECT}'; const keep = (m) => keepPage(m.body);`)],
+      ["the whole module", signInPageProblems, CHAT, add(`import * as page from '${REDIRECT}'; const keep = (m) => page.setPostAuthRedirect(m.body);`)],
+      ["handed on as a value", signInPageProblems, CHAT, add(`import { setPostAuthRedirect } from '${REDIRECT}'; const keep = (m) => [m.body].forEach(setPostAuthRedirect);`)],
+      ["the name given a second value", signInPageProblems, "app/trip/[id].tsx", add("here = trip.notes;")],
+      ["the name is a parameter", signInPageProblems, "app/trip/[id].tsx", swap("onPress: () => { setPostAuthRedirect(here);", "onPress: (here) => { setPostAuthRedirect(here);")],
+      ["a second door to the page", signInPageProblems, "src/lib/postAuthRedirect.ts", add("export function keepPage(path) { pending = { path, at: 0 }; }")],
+      ["a word is muted from a chat, behind a choice", hiddenChoiceProblems, CHAT, add(`import { hideChoice } from '${HIDDEN}'; const keep = (m) => hideChoice('topic', m.body ? m.body : '');`)],
+      ["a card made of a message", hiddenChoiceProblems, CHAT, add("const menu = (m) => <HideCardMenu card={{ topics: [m.body] }} />;")],
+      ["a second door to the store", hiddenChoiceProblems, "src/services/hiddenChoices.ts", add("export const keepWord = (word) => change('topic', word, true, null);")],
+      ["a picture of a chat to report", pictureReportProblems, CHAT, add("const badge = (m) => <ImageSourceBadge sourceLabel=\"photo\" placeId={m.id} imageUrl={m.mediaUrl} />;")],
+      ["the ticket of an event names a picture", pictureReportProblems, "src/components/events/EventTicket.tsx", swap("<ImageSourceBadge", "<ImageSourceBadge placeId={id} imageUrl={cover}")],
+    ];
+    for (const [name, problems, file, change] of mutants) {
+      assert.notDeepEqual(problems(all, (f) => f === file ? change(source(f)) : source(f)), [], name);
+    }
+  });
+
+  it("only a video on Watch hands its controls on; one in a chat, a shared post or a memory keeps them", () => {
+    assert.deepEqual(watchControlProblems(all, source), []);
+  });
+
+  it("COUNTER-CHECK: fails as soon as a video outside Watch gets an id, or a part is kept without one", () => {
+    const mutants: Record<string, [string, string, string]> = {
+      "the player of a chat names an id": ["src/components/ui/SharedVideoPlayer.tsx", "<MediaCaptionControls ", "<MediaCaptionControls watch={uri} "],
+      "the player of a chat spreads its props": ["src/components/ui/SharedVideoPlayer.tsx", "<MediaDubbingSession ", "<MediaDubbingSession {...props} "],
+      "an id made up on the way": ["src/components/media/MediaDubbingSession.tsx", "watch={watch}", "watch={watch ?? session.source}"],
+      "a part kept while nothing shows it": ["src/components/media/WatchVideoControls.tsx", "if (!slot.hosted ||", "if ("],
+      "a part kept under a name of its own": ["src/components/media/WatchVideoControls.tsx", "if (id !== undefined && hosted) hand(id,", "hand(hosted ? 'last' : 'other', part, null); if (id !== undefined && hosted) hand(id,"],
+      "a part handed on without an id": ["src/components/media/WatchVideoControls.tsx", "if (id !== undefined && hosted) hand(id,", "hand(id ?? 'last',"],
+    };
+    for (const [name, [file, from, to]] of Object.entries(mutants)) {
+      assert.ok(source(file).includes(from), `the counter-example no longer applies: ${name}`);
+      assert.notDeepEqual(watchControlProblems(all, (f) => f === file ? source(f).replace(from, to) : source(f)), [], name);
+    }
   });
 });

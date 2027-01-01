@@ -1,10 +1,11 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Text, StyleSheet } from 'react-native';
-import { TextBox } from '../../src/components/ui/TextBox.tsx';
+import { Text } from 'react-native';
+import { Ban, Flag, RefreshCw } from 'lucide-react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { useSession } from '../../src/context/SessionContext';
-import { SettingsScreen, SettingsRow, SettingsSection } from '../../src/components/settings/SettingsUI';
+import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
+import { AdminActions, AdminButton, AdminFacts, AdminField, AdminFilters, AdminLine, AdminLoading, AdminNotice, AdminPage, AdminPanel, AdminScroll, AdminSection, StatusWord, adminLook, inWords } from '../../src/components/admin/AdminKit';
 import { ReasonPromptModal } from '../../src/components/ReasonPromptModal';
 import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest';
 import { onDiscoveryScopeChange } from '../../src/services/discoveryViewerScope'; import { staffErrorCopy } from '../../src/lib/errorCopy';
@@ -66,25 +67,36 @@ export default function ReportedPlaceScreen() {
   }
   const chosenAction=intent?.action??action;
   const label=chosenAction==='withhold'?'Withhold place':chosenAction==='restore'?'Restore place':chosenAction==='merge'?'Merge place':'Unmerge place';
-  return <SettingsScreen title="Review canonical place">
-    <SettingsSection title="Choose action">
-      {!intent && !busy ? <>{(['withhold','restore','merge','unmerge'] as const).map(value=><SettingsRow key={value} title={value} onPress={()=>setAction(value)} />)}
-        {action==='merge'?<TextBox accessibilityLabel="Surviving canonical place ID" placeholder="Surviving canonical place UUID" value={intoId} onChangeText={setIntoId} autoCapitalize="none" />:null}</>:null}
-    </SettingsSection>
-    <SettingsSection title="Review before acting">
-      <Text style={styles.body}>Withholding removes this canonical place and its merged aliases from public place results. Its business opening status and retained reports are separate.</Text>
-      <Text style={styles.body}>The report stays open. No person receives an account sanction or Trust penalty.</Text>
-      {intent ? <Text selectable style={styles.body}>{intent.action} · {intent.placeId}{intent.intoId?` → ${intent.intoId}`:''} · Reason: {intent.reason}</Text> : null}
-      {context ? <Text selectable style={styles.body}>{context.name} · {context.status} · {context.moderationStatus}{context.destinationName?` → ${context.destinationName}`:''}{action==='unmerge'?` · Restored lifecycle: ${context.restoreStatus}`:''}</Text> : null}
-      {busy || adminLoading ? <ActivityIndicator /> : null}
-      {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-      {done ? <Text style={styles.body}>Action recorded. Return to the queue to review the report’s outcome.</Text> : null}
-      {done ? <SettingsRow title="Return to reports" onPress={() => router.replace('/admin/moderation-reports')} /> : null}
-      {context && !busy && !done ? <SettingsRow title={`${label}…`} onPress={() => setPrompt(true)} /> : null}
-      {intent && !busy ? <SettingsRow title="Retry same place action" onPress={() => { if (request.current) void submit(request.current, intent); }} /> : null}
-      {!intent && error && !busy ? <SettingsRow title="Reload context" onPress={() => setAttempt(value => value + 1)} /> : null}
-    </SettingsSection>
-    <ReasonPromptModal visible={prompt} title={label} destructive
+  return <AdminPage title="Review canonical place" onBack={() => returnToPreviousScreen('/admin/console')}>
+    <AdminScroll>
+      {!intent && !busy ? <AdminSection title="Choose action" style={{ marginTop: 0 }}>
+        <AdminFilters wrap choices={(['withhold','restore','merge','unmerge'] as const).map(value=>({ key: value, label: inWords(value) }))} value={action} onChange={setAction} />
+        {action==='merge'?<AdminField label="Surviving canonical place ID" placeholder="Surviving canonical place UUID" value={intoId} onChangeText={setIntoId} autoCapitalize="none" />:null}
+      </AdminSection> : null}
+      <AdminNotice tone="warn" title="Review before acting">Withholding removes this canonical place and its merged aliases from public place results. Its business opening status and retained reports are separate.</AdminNotice>
+      <Text style={adminLook.body}>The report stays open. No person receives an account sanction or Trust penalty.</Text>
+      {intent ? <AdminPanel>
+        <Text style={adminLook.title}>{inWords(intent.action)}</Text>
+        <AdminFacts selectable facts={[['Place', intent.placeId], intent.intoId && ['Goes into', intent.intoId], ['Reason', intent.reason]]} />
+      </AdminPanel> : null}
+      {context ? <AdminPanel>
+        <Text selectable style={adminLook.title}>{context.name}</Text>
+        <AdminFacts selectable facts={[
+          ['Status', <StatusWord key="status" state={context.status} />], ['Moderation', <StatusWord key="moderation" state={context.moderationStatus} />],
+          context.destinationName && ['Goes into', context.destinationName], action==='unmerge' && ['Restored lifecycle', String(context.restoreStatus)],
+        ]} />
+      </AdminPanel> : null}
+      {busy || adminLoading ? <AdminLoading label="Loading" rows={1} /> : null}
+      {error ? <AdminLine tone="bad" alert>{error}</AdminLine> : null}
+      {done ? <AdminNotice tone="good">Action recorded. Return to the queue to review the report’s outcome.</AdminNotice> : null}
+      <AdminActions>
+        {done ? <AdminButton large tone="primary" icon={Flag} label="Return to reports" onPress={() => router.replace('/admin/moderation-reports')} /> : null}
+        {context && !busy && !done ? <AdminButton large tone={chosenAction === 'restore' || chosenAction === 'unmerge' ? 'primary' : 'destroy'} icon={chosenAction === 'withhold' ? Ban : undefined} label={`${label}…`} onPress={() => setPrompt(true)} /> : null}
+        {intent && !busy ? <AdminButton large tone="primary" icon={RefreshCw} label="Retry same place action" onPress={() => { if (request.current) void submit(request.current, intent); }} /> : null}
+        {!intent && error && !busy ? <AdminButton large tone="primary" icon={RefreshCw} label="Reload context" onPress={() => setAttempt(value => value + 1)} /> : null}
+      </AdminActions>
+    </AdminScroll>
+    <ReasonPromptModal visible={prompt} title={label} about={context?.name} destructive
       message="Enter the reason for the linked moderation record." confirmLabel={label}
       onCancel={() => setPrompt(false)} onSubmit={reason => {
         setPrompt(false);
@@ -93,6 +105,5 @@ export default function ReportedPlaceScreen() {
         try { void submit(current, confirmPlaceGovernance(current, context, reason)); }
         catch (cause) { setError(staffErrorCopy(cause, 'Confirmation unavailable.')); }
       }} />
-  </SettingsScreen>;
+  </AdminPage>;
 }
-const styles = StyleSheet.create({ body: { padding: 16, color: '#111827', fontSize: 15 }, error: { padding: 16, color: '#B91C1C' } });

@@ -20,8 +20,10 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Animated, Pressable, StyleSheet } from 'react-native';
 import Svg, { Defs, LinearGradient, Stop, Circle, Polygon } from 'react-native-svg'; import { spokenValue } from '../lib/spokenValue.ts';
+import { brand } from '../theme/brand.ts';
+import { useReducedMotionSetting } from '../features/wall/hooks/useReducedMotionSetting.ts';
 
-const GRADIENT_COLORS = ['#F5A623', '#E91E8C', '#9C27B0'] as const;
+const GRADIENT_COLORS = [brand.accent, brand.orange, brand.orange] as const;
 const GRADIENT_VIEWED = ['#C0C0C0', '#A0A0A0'] as const;
 
 interface Props {
@@ -50,9 +52,10 @@ export function HighlightRing({
 }: Props) {
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const isVideo = (mediaType ?? '').startsWith('video/');
+  const reducedMotion = useReducedMotionSetting();
 
   useEffect(() => {
-    if (!hasActive || allViewed) {
+    if (!hasActive || allViewed || reducedMotion) {
       pulseAnim.stopAnimation();
       pulseAnim.setValue(1);
       return;
@@ -65,7 +68,7 @@ export function HighlightRing({
     );
     loop.start();
     return () => loop.stop();
-  }, [hasActive, allViewed, pulseAnim]);
+  }, [hasActive, allViewed, reducedMotion, pulseAnim]);
 
   // The avatar can open a profile independently of the ring. Give the
   // ring its own stop without grouping interactive children under it.
@@ -85,7 +88,7 @@ export function HighlightRing({
   if (!hasActive) {
     if (!onPress) return <>{children}</>;
     return (
-      <Pressable accessible={false} onPress={onPress} style={{ width: size, height: size }}>
+      <Pressable accessible={false} tabIndex={-1} onPress={onPress} style={{ width: size, height: size }}>
         {ringAction}
         {children}
       </Pressable>
@@ -107,7 +110,7 @@ export function HighlightRing({
   // Without a press of its own the ring lets a tap on the picture through to the row or circle around it.
   const Touch = onPress ? Pressable : View;
   return (
-    <Touch {...(onPress ? { accessible: false, onPress, hitSlop: 4 } : {})}>
+    <Touch {...(onPress ? { accessible: false, tabIndex: -1 as const, onPress, hitSlop: 4 } : {})}>
       {ringAction}
       <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
         <View style={{ width: totalSize, height: totalSize, alignItems: 'center', justifyContent: 'center' }}>

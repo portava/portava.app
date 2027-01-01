@@ -1,6 +1,6 @@
 /**
  * VerifiedBadge (census-trust TV-0e) — draws only from the server's
- * `identityBadge`, in teal (ID) or gold (ID + selfie), and a tap shows the
+ * `identityBadge`, an ink shield (ID) or one filled orange (ID + selfie), and a tap shows the
  * criteria and the not-an-endorsement statement (OD-TRUST-3).
  */
 import React from 'react';
@@ -24,7 +24,7 @@ describe('VerifiedBadge', () => {
     expect(readIdentityBadge({ tier: 'id_selfie' })).toEqual({ tier: 'id_selfie' });
   });
 
-  it('VB2. teal for an ID check, gold for ID + selfie, each with a label that says which', async () => {
+  it('VB2. one shield for an ID check, another for ID + selfie, each with a label that says which', async () => {
     const teal = await render(<VerifiedBadge badge={{ tier: 'id' }} />);
     expect(teal.getByLabelText(/^ID verified\./)).toBeTruthy();
     expect(teal.getByTestId('verified-badge-id')).toBeTruthy();

@@ -143,6 +143,7 @@ jest.mock('../../../constants/loginBackgrounds', () => ({
 // ─────────────────────────────────────────────────────────────────────────────
 
 import SignIn from '../sign-in';
+import { moveTo, photoIsThere } from './photoGoesUp.ts';
 import * as authProviders from '../../../src/services/authProviders';
 import * as buildCapabilities from '../../../src/lib/buildCapabilities';
 import * as ssoAuth from '../../../src/services/ssoAuth';
@@ -688,7 +689,7 @@ describe('Accessible authentication feedback', () => {
     await act(async () => { finish(); await pending; });
     expect(say).toHaveBeenCalledTimes(1);
     expect(say).toHaveBeenCalledWith(screen.getByRole('alert').props.children);
-    expect(say.mock.calls[0]?.[0]).toMatch(signup ? /confirm your account/ : reset ? /check your inbox/ : /Invalid login/);
+    expect(say.mock.calls[0]?.[0]).toMatch(signup ? /confirm your account/ : reset ? /Check your inbox/ : /Invalid login/);
   });
 
   it('never reads out unexpected credential details from the provider', async () => {
@@ -844,4 +845,13 @@ it.each([
   await render(<SignIn />);
   expect(screen.queryAllByText('OR')).toHaveLength(count);
   expect(screen.queryAllByLabelText(/^Continue with/)).toHaveLength(count);
+});
+
+it('puts paper and a dark clock over the form once the photograph has gone up', async () => {
+  const ui = await render(<SignIn />);
+  await photoIsThere(ui);
+  await moveTo(screen.getByLabelText('Email'), 300);
+  expect(screen.queryByTestId('clock-ground')).toBeNull();
+  await moveTo(screen.getByLabelText('Email'), 301);
+  expect(screen.getByTestId('clock-ground')).toBeTruthy();
 });

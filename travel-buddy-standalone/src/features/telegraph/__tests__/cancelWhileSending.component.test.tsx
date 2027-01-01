@@ -146,7 +146,7 @@ describe('it had left the phone', () => {
     await cancel();
     await act(async () => { post.give(answer(status, body)); });
   }
-  const until = () => new Date(JSON.parse(sentTyped()[0]![1].body).payload.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const until = () => new Date(JSON.parse(sentTyped()[0]![1].body).payload.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
   it.each([
     ['LOCATION_SCOPE', 'Your location was shared'], ['LOCATION', 'Your location was shared'], ['MEMORY_NOTE', 'Your note was sent'],
@@ -259,7 +259,7 @@ it('the GIF picker cannot be closed with the back key either while it sends', as
 });
 
 describe('the first try had arrived after all', () => {
-  const at = '2026-12-23T10:00:00.000Z', clock = new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const at = '2026-12-23T10:00:00.000Z', clock = new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const words = `The first one had arrived at ${clock} and is in the chat, so nothing new was sent now. To send it once more, press Send again.`;
   const again = () => act(async () => { void fireEvent.press(screen.getByTestId('telegraph-typed-compose-send')); });
   const ids = () => sentTyped().map(([, init]) => JSON.parse(init.body).clientId);

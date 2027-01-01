@@ -121,13 +121,13 @@ describe('L190 — what changed since the acknowledged answer', () => {
     expect(calls[0].init.method ?? 'GET').toBe('GET');
     expect(calls[0].init.headers.Authorization).toBe('Bearer test-token');
 
-    const line0 = String(screen.getByTestId('layover-answer-change-0').props.children.join(''));
-    expect(line0).toMatch(/Tight — stay close \(was Yes — you have time\)/);
-    const line1 = String(screen.getByTestId('layover-answer-change-1').props.children.join(''));
+    const line0 = String(screen.getByTestId('layover-answer-change-0').props.children);
+    expect(line0).toMatch(/Tight, stay close \(was Yes, you have time\)/);
+    const line1 = String(screen.getByTestId('layover-answer-change-1').props.children);
     expect(line1).toMatch(/13:48|1:48/);
     expect(line1).toMatch(/14:05|2:05/);
     expect(line1).toMatch(/17 min earlier/);
-    expect(String(screen.getByTestId('layover-answer-change-2').props.children.join(''))).toMatch(/^• New: /);
+    expect(String(screen.getByTestId('layover-answer-change-2').props.children)).toMatch(/^New: /);
   });
 
   it('the remembered answer moves ONLY on "Got it"', async () => {
@@ -167,7 +167,7 @@ describe('L190 — what changed since the acknowledged answer', () => {
     answers.push(stored([], { reasonCodesRemoved: ['RETURN_THRESHOLD_REACHED'] }));
     await mount();
     await waitFor(() => expect(screen.getByTestId('layover-answer-changes-card')).toBeTruthy());
-    expect(String(screen.getByTestId('layover-answer-change-0').props.children.join(''))).toMatch(/^• No longer: /);
+    expect(String(screen.getByTestId('layover-answer-change-0').props.children)).toMatch(/^No longer: /);
   });
 });
 

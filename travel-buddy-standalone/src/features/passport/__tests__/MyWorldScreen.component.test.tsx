@@ -110,6 +110,16 @@ beforeEach(() => {
   mockPush.mockReset();
 });
 
+/** Every word on the page and every word it speaks. The drawings of the cover are full of decimals of their own, so a number is looked for in these. */
+function words(node: unknown): string {
+  if (typeof node === 'string') return node;
+  if (Array.isArray(node)) return node.map(words).join('\n');
+  if (!node || typeof node !== 'object') return '';
+  const { props = {}, children } = node as { props?: Record<string, unknown>; children?: unknown };
+  const value = props.accessibilityValue as { text?: string } | undefined;
+  return [props.accessibilityLabel, props.accessibilityHint, value?.text, props.placeholder, words(children)].filter(Boolean).join('\n');
+}
+
 describe('MyWorldScreen', () => {
   it('renders the WORLD → Country → City hierarchy from the passport map payload', async () => {
     mockGetPassportMap.mockResolvedValue({ ok: true, data: makePayload() });
@@ -182,7 +192,7 @@ describe('MyWorldScreen', () => {
 
     // No decimal-coordinate-looking string anywhere in the rendered tree.
     const treeText = JSON.stringify(screen.toJSON());
-    expect(treeText).not.toMatch(/\d+\.\d{4,}/);
+    expect(words(screen.toJSON())).not.toMatch(/\d+\.\d{4,}/);
     expect(treeText).not.toContain('35.658034');
     expect(treeText).not.toContain('139.701636');
   });
@@ -200,6 +210,7 @@ describe('MyWorldScreen', () => {
     );
     // No country cards rendered.
     expect(screen.queryByText('Japan')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Explore the Map' })).toBeTruthy(); // spoken as it is written
   });
 
   it('deep-links to the main Map (never embeds it) via the "View on Map" action', async () => {

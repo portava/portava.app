@@ -174,14 +174,14 @@ describe('a refusal that arrives all the same, because the plan became private a
     await render(list([row()]));
     await fireEvent.press(optionsFor('Dinner')!);
     await fireEvent.press(screen.getByText(what));
-    await waitFor(() => expect(told.mock.calls).toEqual([['Error', SAID]]));
+    await waitFor(() => expect(told.mock.calls).toEqual([['There was a problem', SAID]]));
   });
 
   it('removing it, another status, and saving the form', async () => {
     await render(sheet(row()));
     await fireEvent.press(screen.getByText('Remove'));
     await act(async () => { told.mock.calls[0][2].find((b: { text: string }) => b.text === 'Remove').onPress(); });
-    expect(told).toHaveBeenLastCalledWith('Error', SAID);
+    expect(told).toHaveBeenLastCalledWith('There was a problem', SAID);
     await fireEvent.press(screen.getByText('Mark Done'));
     await waitFor(() => expect(told).toHaveBeenCalledTimes(3));
     expect(told).toHaveBeenLastCalledWith('Could not mark this as done', SAID);

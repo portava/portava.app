@@ -23,7 +23,8 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Square, SquareCheck } from 'lucide-react-native';
-import { color, space, type as t } from '../../theme/tokens.ts';
+import { brand } from '../../theme/brand.ts'; import { webState } from '../../lib/spokenOnWeb.ts';
+import { lay } from './layoverKit.tsx';
 import type { LayoverOverview } from '../../services/layover.ts';
 import type { SafeReturnAbortController } from './useSafeReturnAbort.ts';
 
@@ -43,19 +44,19 @@ export function LayoverCrewAbortToggle({ overview, controller }: Props) {
   return (
     <Pressable
       accessibilityRole="checkbox"
-      accessibilityState={{ checked: on, disabled: controller.busy }}
+      accessibilityState={{ checked: on, disabled: controller.busy }} {...webState({ checked: on }, 'checkbox')}
       accessibilityLabel="Tell my crew I'm heading back to the airport"
-      accessibilityHint="Your crewmates will see only that you are heading back to the airport — no place, time or reason."
+      accessibilityHint="Your crewmates will see only that you are heading back to the airport: no place, time or reason."
       testID="abort-tell-crew-toggle"
       style={styles.row}
       disabled={controller.busy}
       onPress={() => controller.setTellCrew(!on)}
     >
-      {on ? <SquareCheck size={18} color={color.ink} /> : <Square size={18} color={color.mute} />}
+      {on ? <SquareCheck size={26} strokeWidth={2.2} color={brand.ink} /> : <Square size={26} strokeWidth={2} color="#5D5D64" />}
       <View style={styles.text}>
         <Text style={styles.label}>Tell my crew I'm heading back</Text>
         <Text style={styles.sub} testID="abort-tell-crew-disclosure">
-          They will see only that you are heading back to the airport — no place, time or reason.
+          They will see only that you are heading back to the airport: no place, time or reason.
         </Text>
       </View>
     </Pressable>
@@ -63,8 +64,8 @@ export function LayoverCrewAbortToggle({ overview, controller }: Props) {
 }
 
 const styles = StyleSheet.create({
-  row:   { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginTop: space.md },
+  row:   { flexDirection: 'row', alignItems: 'flex-start', gap: 12, minHeight: 44 },
   text:  { flex: 1, gap: 2 },
-  label: { ...t.bodyStrong, color: color.ink },
-  sub:   { ...t.small, color: color.mute },
+  label: lay.lead,
+  sub:   lay.quiet,
 });

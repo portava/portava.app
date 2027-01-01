@@ -96,7 +96,7 @@ describe('TripFeasibilityCard', () => {
         })}
       />,
     );
-    expect(await findByText(/doesn't work — you're 14 min short/)).toBeTruthy();
+    expect(await findByText(/doesn't work: you're 14 min short/)).toBeTruthy();
     expect(await findByText(/tightest hop is #1 of 3/)).toBeTruthy();
   });
 

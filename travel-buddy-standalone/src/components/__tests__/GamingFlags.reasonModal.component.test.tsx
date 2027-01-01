@@ -1,7 +1,7 @@
 /**
  * GamingFlags — cross-platform note modal test.
  *
- * The "Mark Reviewed" flow used iOS-only Alert.prompt (a silent no-op on
+ * The "Mark reviewed" flow used iOS-only Alert.prompt (a silent no-op on
  * Android/web). It now uses ReasonPromptModal with an OPTIONAL note. This
  * test pins that the modal opens, submits with an empty note (note is
  * optional here), and passes a typed note through to the service.
@@ -74,10 +74,10 @@ describe('GamingFlags reason modal', () => {
     mockReview.mockResolvedValue({ ok: true, reviewId: 'flag-1', status: 'dismissed' });
 
     await render(<GamingFlagsScreen />);
-    await waitFor(() => expect(screen.getByText('Mark Reviewed')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Mark reviewed')).toBeTruthy());
     expect(screen.queryByTestId('reason-modal')).toBeNull();
 
-    await fireEvent.press(screen.getByText('Mark Reviewed'));
+    await fireEvent.press(screen.getByText('Mark reviewed'));
     await waitFor(() => expect(screen.getByTestId('reason-modal')).toBeTruthy());
 
     await fireEvent.changeText(screen.getByTestId('reason-input'), 'legit streak');
@@ -89,7 +89,7 @@ describe('GamingFlags reason modal', () => {
     await waitFor(() => {
       expect(mockReview).toHaveBeenCalledWith('flag-1', 'legit streak', expect.objectContaining({ signal: expect.anything(), isCurrent: expect.any(Function) }));
       // Row removed after success
-      expect(screen.queryByText('Mark Reviewed')).toBeNull();
+      expect(screen.queryByText('Mark reviewed')).toBeNull();
     });
   });
 
@@ -98,13 +98,13 @@ describe('GamingFlags reason modal', () => {
     mockReview.mockResolvedValue({ ok: true, reviewId: 'flag-1', status: 'dismissed' });
 
     await render(<GamingFlagsScreen />);
-    await waitFor(() => expect(screen.getByText('Mark Reviewed')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Mark reviewed')).toBeTruthy());
 
-    await fireEvent.press(screen.getByText('Mark Reviewed'));
+    await fireEvent.press(screen.getByText('Mark reviewed'));
     await waitFor(() => expect(screen.getByTestId('reason-confirm-btn')).toBeTruthy());
 
     await fireEvent.press(screen.getByTestId('reason-confirm-btn'));
-    await waitFor(() => expect(screen.queryByText('Mark Reviewed')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Mark reviewed')).toBeNull());
     await waitFor(() => expect(mockReview).toHaveBeenCalledWith('flag-1', undefined, expect.objectContaining({ signal: expect.anything(), isCurrent: expect.any(Function) })));
   });
 
@@ -114,9 +114,9 @@ describe('GamingFlags reason modal', () => {
     mockReview.mockResolvedValue({ ok: true, reviewId: 'flag-1', status: 'dismissed' });
 
     await render(<GamingFlagsScreen />);
-    await waitFor(() => expect(screen.getByText('Mark Reviewed')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Mark reviewed')).toBeTruthy());
 
-    await fireEvent.press(screen.getByText('Mark Reviewed'));
+    await fireEvent.press(screen.getByText('Mark reviewed'));
     await waitFor(() => expect(screen.getByTestId('reason-input')).toBeTruthy());
 
     await fireEvent.changeText(screen.getByTestId('reason-input'), 'note');
@@ -128,7 +128,7 @@ describe('GamingFlags reason modal', () => {
     const btn = screen.getByTestId('reason-confirm-btn');
     await Promise.all([fireEvent.press(btn), fireEvent.press(btn)]);
 
-    await waitFor(() => expect(screen.queryByText('Mark Reviewed')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Mark reviewed')).toBeNull());
     expect(mockReview).toHaveBeenCalledTimes(1);
     expect(mockReview).toHaveBeenCalledWith('flag-1', 'note', expect.objectContaining({ signal: expect.anything(), isCurrent: expect.any(Function) }));
   });

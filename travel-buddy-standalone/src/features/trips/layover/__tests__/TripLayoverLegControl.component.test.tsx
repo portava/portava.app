@@ -187,7 +187,7 @@ it('legs that could not be read are said to be that, and never offered as "no le
 
 it('an older server: no leg, no list of flights, nothing said about either', async () => {
   await render(<TripLayoverConnectionsCard tripId="t1" load={jest.fn().mockResolvedValue(body(undefined, undefined))} />);
-  await screen.findByText('LHR · 6h 00m');
+  await screen.findByText('6h 00m');
   expect(screen.queryByText(/\bleg/i)).toBeNull();
   expect(screen.queryByText('Flights on this trip')).toBeNull();
   expect(screen.getByTestId('trip-layover-start-in:out')).toBeTruthy();

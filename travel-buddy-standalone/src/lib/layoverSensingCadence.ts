@@ -68,12 +68,12 @@ export function layoverSensingCadence(input: {
   sessionStatus: string | null | undefined;
   returnState: LayoverReturnState | null | undefined;
 }): LayoverCadenceDecision {
-  if (input.sessionStatus !== 'active') {
+  if (input.sessionStatus !== 'active' && input.sessionStatus !== 'returning') { // on the way back the hour runs on, and the warning has to rise with it
     return {
       cadence: 'idle',
       intervalMs: null,
       locationSensing: 'none',
-      reason: 'session is not active — nothing left to re-read',
+      reason: 'the layover has ended: nothing left to read again',
     };
   }
   switch (input.returnState) {
@@ -83,7 +83,7 @@ export function layoverSensingCadence(input: {
         cadence: 'returning',
         intervalMs: LAYOVER_REFRESH_INTERVAL_MS.returning,
         locationSensing: 'none',
-        reason: 'returning to the airport — the certified numbers move fastest here',
+        reason: 'returning to the airport: the numbers move fastest here',
       };
     case 'RETURN_SOON':
       return {

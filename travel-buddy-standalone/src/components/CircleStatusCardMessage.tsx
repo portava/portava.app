@@ -19,10 +19,10 @@
  * directly covered by the logic unit tests.
  */
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
-import { Users, MapPin, CheckCircle } from 'lucide-react-native';
-import { space, radius, type as t } from '../theme/tokens.ts';
-import { useTelegraphTheme, type TelegraphPalette } from '../features/telegraph/theme/telegraphTheme.ts';
+import { Text } from 'react-native';
+import { CheckCircle, MapPin, UsersRound } from 'lucide-react-native';
+import { MessageTicket, TicketNote, useTicketInk } from '../features/telegraph/ui/MessageTicket.tsx';
+import { say } from '../features/telegraph/ui/look.ts';
 import { resolveCardRenderFromProps } from './CircleStatusCardMessage.logic';
 
 // ── Component ──────────────────────────────────────────────────────────────
@@ -47,7 +47,7 @@ export function CircleStatusCardMessage({
   isCircleMember,
   onPress,
 }: Props) {
-  const { palette, styles: card } = useTelegraphTheme(makeCardStyles);
+  const ink = useTicketInk(mine);
   const isLoading = isCircleMember === null;
 
   const decision = resolveCardRenderFromProps(
@@ -59,151 +59,23 @@ export function CircleStatusCardMessage({
   );
 
   // ── Shared footer. While loading, only the placeholder below is drawn. ────
-  const link = onPress ? (
-    <Text style={[card.link, mine && card.linkMine]}>View Circle →</Text>
-  ) : null;
+  const foot = onPress ? 'View Circle' : null;
 
   // ── Privacy / unknown-subtype placeholder ─────────────────────────────────
   if (decision.show === 'placeholder') {
     return (
-      <View style={[card.wrap, mine && card.wrapMine, isLoading && card.wrapLoading]}>
-        <View style={card.header}>
-          <View style={[card.badge, mine && card.badgeMine]}>
-            <Users size={10} color={mine ? palette.sentText : palette.operationalOn} />
-          </View>
-          <Text style={[card.brand, mine && card.brandMine]}>CIRCLE</Text>
-        </View>
-        <Text style={[card.body, mine && card.bodyMine]}>{decision.text}</Text>
+      <TicketNote mine={mine} kind="Circle" KindIcon={UsersRound} text={decision.text}>
         {/* In words: the whole card is one button that is read by its texts, and a spinner has none. */}
-        {isLoading ? <Text style={[card.link, mine && card.linkMine]}>Checking your circle…</Text> : null}
-      </View>
+        {isLoading ? <Text style={{ ...say.small, color: ink.quiet, paddingHorizontal: 16, paddingBottom: 14 }}>Checking your circle…</Text> : null}
+      </TicketNote>
     );
   }
 
   // ── Meeting-point card ────────────────────────────────────────────────────
   if (decision.show === 'meeting_point') {
-    return (
-      <View style={[card.wrap, mine && card.wrapMine, isLoading && card.wrapLoading]}>
-        <View style={card.header}>
-          <View style={[card.badge, mine && card.badgeMine]}>
-            <Users size={10} color={mine ? palette.sentText : palette.operationalOn} />
-          </View>
-          <Text style={[card.brand, mine && card.brandMine]}>CIRCLE</Text>
-          <View style={[card.chip, mine && card.chipMine]}>
-            <Text style={[card.chipText, mine && card.chipTextMine]}>MEETING POINT</Text>
-          </View>
-        </View>
-
-        <View style={card.row}>
-          <MapPin size={14} color={mine ? palette.sentText + 'CC' : palette.operational} />
-          <Text style={[card.title, mine && card.titleMine]}>
-            {decision.locationText ?? 'Meeting point updated'}
-          </Text>
-        </View>
-
-        {decision.senderName ? (
-          <Text style={[card.meta, mine && card.metaMine]} numberOfLines={1}>
-            {decision.senderName}
-          </Text>
-        ) : null}
-
-        {link}
-      </View>
-    );
+    return <MessageTicket mine={mine} kind="Circle · Meeting point" KindIcon={MapPin} title={decision.locationText ?? 'Meeting point updated'} facts={[decision.senderName]} foot={foot} />;
   }
 
   // ── Check-in card ─────────────────────────────────────────────────────────
-  return (
-    <View style={[card.wrap, mine && card.wrapMine, isLoading && card.wrapLoading]}>
-      <View style={card.header}>
-        <View style={[card.badge, mine && card.badgeMine]}>
-          <Users size={10} color={mine ? palette.sentText : palette.operationalOn} />
-        </View>
-        <Text style={[card.brand, mine && card.brandMine]}>CIRCLE</Text>
-        <View style={[card.chip, mine && card.chipMine]}>
-          <Text style={[card.chipText, mine && card.chipTextMine]}>CHECK-IN</Text>
-        </View>
-      </View>
-
-      <View style={card.row}>
-        <CheckCircle size={14} color={mine ? palette.sentText + 'CC' : '#22c55e'} />
-        <Text style={[card.title, mine && card.titleMine]}>
-          {decision.label}
-        </Text>
-      </View>
-
-      {decision.senderName ? (
-        <Text style={[card.meta, mine && card.metaMine]} numberOfLines={1}>
-          {decision.senderName}
-        </Text>
-      ) : null}
-
-      {link}
-    </View>
-  );
+  return <MessageTicket mine={mine} kind="Circle · Check-in" KindIcon={CheckCircle} title={decision.label} facts={[decision.senderName]} foot={foot} />;
 }
-
-// ── Styles ─────────────────────────────────────────────────────────────────
-
-// census T123/T124: the scheme's colours; a card the viewer SENT is a sent bubble
-// (it was vermilion), and the Circle mark and link are the operational teal.
-const makeCardStyles = (p: TelegraphPalette) => StyleSheet.create({
-  wrap: {
-    backgroundColor: p.surfaceRaised,
-    borderRadius:    radius.lg,
-    borderWidth:     1,
-    borderColor:     p.haze,
-    borderBottomLeftRadius: 4,
-    padding:  space.md,
-    gap:      6,
-    maxWidth: 280,
-  },
-  wrapMine: {
-    backgroundColor:      p.sentBubble,
-    borderColor:          p.sentBubble,
-    borderBottomLeftRadius:  radius.lg,
-    borderBottomRightRadius: 4,
-  },
-
-  header: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-
-  badge: {
-    width: 18, height: 18, borderRadius: 5,
-    backgroundColor: p.operational,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  badgeMine: { backgroundColor: p.sentText + '33' },
-
-  brand: {
-    fontFamily: 'Courier', fontSize: 9, color: p.operational,
-    letterSpacing: 1, flex: 1,
-  },
-  brandMine: { color: p.sentText + 'BB' },
-
-  chip: {
-    paddingHorizontal: 6, paddingVertical: 2,
-    borderRadius: 8, backgroundColor: p.haze,
-  },
-  chipMine: { backgroundColor: p.sentText + '22' },
-  chipText: {
-    fontSize: 9, fontFamily: 'Courier', fontWeight: '700',
-    textTransform: 'uppercase', letterSpacing: 0.3, color: p.mute,
-  },
-  chipTextMine: { color: p.sentText + 'CC' },
-
-  row: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-
-  title: { color: p.recvText, fontWeight: '700', fontSize: 13, lineHeight: 17, flex: 1 },
-  titleMine: { color: p.sentText },
-
-  body: { ...t.small, color: p.mute, fontStyle: 'italic' },
-  bodyMine: { color: p.sentText + 'AA' },
-
-  meta: { ...t.small, color: p.mute, fontSize: 11 },
-  metaMine: { color: p.sentText + 'BB' },
-
-  link: { ...t.small, color: p.operational, fontSize: 11, fontWeight: '600', marginTop: 2 },
-  linkMine: { color: p.sentText + 'CC' },
-
-  wrapLoading: { opacity: 0.55 },
-});

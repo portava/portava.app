@@ -80,3 +80,13 @@ it('renders only the first rows, then arms and retires paging with the last card
   await ui.unmount();
   expect(endMeasured.current).toBe(false);
 });
+
+it('tells the owner in words that a stamp was revoked, and nobody else', async () => {
+  jest.mocked(useWindowDimensions).mockReturnValue({ width: 390, height: 844, scale: 3, fontScale: 1 });
+  const revoked = mapStamp({ id: 'gone', stamp_type: 'plan', title_override: 'First Step', earned_at: '2026-10-22T12:00:00Z', is_revoked: true });
+  const grid = (isOwner: boolean) => <StampGrid stamps={[revoked, stamps[1]]} loading={false} error={null} isOwner={isOwner} onRetry={() => {}} onStampPress={() => {}} emptyTitle="No stamps" emptySub="" />;
+  const view = await render(grid(true));
+  expect(screen.getAllByText('Revoked')).toHaveLength(1);
+  await view.rerender(grid(false));
+  expect(screen.queryByText('Revoked')).toBeNull();
+});

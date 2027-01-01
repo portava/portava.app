@@ -12,11 +12,11 @@
  */
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
-import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
-import { CircleCheck, MapPinCheck } from 'lucide-react-native';
+import { View, Text, StyleSheet } from 'react-native';
+import { CircleCheck, Clock3, MapPinCheck } from 'lucide-react-native';
 import { selfCheckIn, type EventDetail } from '../../services/events.ts';
 import { checkInWindow, readAttendanceTimes } from '../../lib/eventCheckIn.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts';
+import { brand, corner, displayText } from '../../theme/brand.ts'; import { TicketTear } from '../ui/Ticket.tsx'; import { PillButton } from './EventKit.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts';
 import { eventClock, eventDay } from '../../lib/eventDateTime.ts';
 
 interface Props {
@@ -29,7 +29,7 @@ interface Props {
 }
 
 function clock(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
 export function EventCheckInCard({ event, viewerId, onCheckedIn, now }: Props) {
@@ -55,9 +55,9 @@ export function EventCheckInCard({ event, viewerId, onCheckedIn, now }: Props) {
   const doneAt = checkedInAt ?? times.checkedInAt;
   if (doneAt) {
     return (
-      <View style={s.card} testID="event-checkin-done">
-        <CircleCheck size={18} color="#16A34A" />
-        <View style={{ flex: 1 }}>
+      <View style={s.line} testID="event-checkin-done">
+        <CircleCheck size={26} color={brand.ink} strokeWidth={2.2} />
+        <View style={s.words}>
           <Text style={s.title}>You're checked in</Text>
           <Text style={s.sub}>
             {`Checked in at ${clock(doneAt)}`}
@@ -73,9 +73,9 @@ export function EventCheckInCard({ event, viewerId, onCheckedIn, now }: Props) {
 
   if (w.status === 'not_yet') {
     return (
-      <View style={s.card} testID="event-checkin-not-yet">
-        <MapPinCheck size={18} color={color.mute} />
-        <Text style={[s.sub, { flex: 1 }]}>
+      <View style={s.line} testID="event-checkin-not-yet">
+        <Clock3 size={24} color={brand.ink} strokeWidth={2.2} />
+        <Text style={[s.title, s.words]}>
           {`Check-in opens at ${eventDay(new Date(w.opensAt).toISOString(), event.timezone, { weekday: 'short' })} ${eventClock(new Date(w.opensAt).toISOString(), event.timezone)}`}
         </Text>
       </View>
@@ -114,37 +114,38 @@ export function EventCheckInCard({ event, viewerId, onCheckedIn, now }: Props) {
   }
 
   return (
-    <View style={s.cardCol} testID="event-checkin-open">
-      <View style={s.row}>
-        <MapPinCheck size={18} color={color.signal} />
-        <View style={{ flex: 1 }}>
-          <Text style={s.title}>Arrived?</Text>
-          <Text style={s.sub}>Check in so the host knows you're here.</Text>
-        </View>
-        <Pressable
-          style={[s.btn, busy && { opacity: 0.6 }]}
+    <View style={s.ticket} testID="event-checkin-open">
+      <View style={s.body}>
+        <Text accessibilityRole="header" style={s.arrived}>Arrived?</Text>
+        <Text style={s.sub}>Check in so the host knows you're here.</Text>
+      </View>
+      <TicketTear ground={brand.paper} line="#C98A78" />
+      <View style={s.stub}>
+        <PillButton
+          tone="ink"
+          icon={MapPinCheck}
+          label="Check in"
           onPress={handleCheckIn}
           disabled={busy}
-          accessibilityRole="button"
-          accessibilityState={{ busy, disabled: busy }}
+          busy={busy}
           accessibilityLabel="Check in"
           testID="event-checkin-button"
-        >
-          {busy ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={s.btnText}>Check in</Text>}
-        </Pressable>
+        />
+        {error ? <Text style={s.error} accessibilityRole="alert" testID="event-checkin-error">{error}</Text> : null}
       </View>
-      {error ? <Text style={s.error} accessibilityRole="alert" testID="event-checkin-error">{error}</Text> : null}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  card:    { flexDirection: 'row', alignItems: 'center', gap: space.md, backgroundColor: color.paperRaised, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, padding: space.md, marginHorizontal: space.lg, marginTop: space.md },
-  cardCol: { gap: space.sm, backgroundColor: color.paperRaised, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, padding: space.md, marginHorizontal: space.lg, marginTop: space.md },
-  row:     { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  title:   { ...t.body, color: color.ink, fontWeight: '700' },
-  sub:     { ...t.small, color: color.mute },
-  btn:     { backgroundColor: color.signal, borderRadius: radius.pill, paddingHorizontal: space.lg, paddingVertical: space.sm, minWidth: 96, alignItems: 'center' },
-  btnText: { ...t.small, color: color.onInk, fontWeight: '700' },
-  error:   { ...t.small, color: '#DC2626' },
+  line:    { flexDirection: 'row', alignItems: 'center', gap: 14, borderRadius: corner.ticket, padding: 20, marginHorizontal: 16, marginTop: 16, backgroundColor: brand.soft },
+  words:   { flex: 1 },
+  title:   { fontSize: 17, lineHeight: 23, fontWeight: '800', letterSpacing: -0.35, color: brand.ink },
+  sub:     { fontSize: 16, lineHeight: 22, letterSpacing: -0.25, color: brand.ink },
+  // The pale paper: while the event is on, the orange one lies right above it.
+  ticket:  { borderRadius: corner.ticket, overflow: 'hidden', marginHorizontal: 16, marginTop: 16, backgroundColor: brand.tint },
+  body:    { paddingHorizontal: 22, paddingTop: 22, paddingBottom: 6, gap: 4 },
+  arrived: { ...displayText(38), color: brand.ink },
+  stub:    { paddingHorizontal: 22, paddingTop: 6, paddingBottom: 22, gap: 12 },
+  error:   { fontSize: 15, lineHeight: 21, fontWeight: '600', letterSpacing: -0.2, color: '#9C1F17' },
 });

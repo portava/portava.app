@@ -72,7 +72,7 @@ describe('ProfileAnalyticsScreen — zero stamps / no milestones', () => {
 
     // Wait for the async data fetch to resolve and the loading state to clear.
     await waitFor(() =>
-      expect(screen.queryByText('Profile Analytics')).toBeTruthy(),
+      expect(screen.queryByRole('header', { name: 'Profile Analytics' })).toBeTruthy(),
     );
 
     // Confirm the Stamps Earned card is present with its label and sub-text.

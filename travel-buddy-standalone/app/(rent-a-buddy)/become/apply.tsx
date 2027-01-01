@@ -1,22 +1,24 @@
 import React, { useState, useEffect, useRef } from 'react';
-import {
-  View, Text, ScrollView, TextInput, Pressable, StyleSheet,
-  Alert, Switch, ActivityIndicator,
-} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
+import { View, Text, ScrollView, Pressable, StyleSheet, Alert } from 'react-native';
 import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
-import { ArrowLeft, ArrowRight, Check, Plus, X, BookOpen, Search, AlertCircle, CheckCircle, Circle } from 'lucide-react-native';
+import { AlertCircle, ArrowRight, Check, Lightbulb, Plus } from 'lucide-react-native';
 import { GlobalPlacePicker } from '../../../src/components/selectors/GlobalPlacePicker';
-import { TravelButton, TravelCard, TravelChip } from '../../../src/components/primitives';
-import { Stamp } from '../../../src/components/ui';
 import { MediaPickerButton } from '../../../src/components/ui/MediaPickerButton';
 import { MediaAttachmentTray } from '../../../src/components/ui/MediaAttachmentTray';
-import { color, space, radius, type as t, icon, aspect, avatar } from '../../../src/theme/tokens';
+import { TiltHeading } from '../../../src/components/ui/TiltHeading.tsx';
+import { brand } from '../../../src/theme/brand.ts';
+import { avatar, dot } from '../../../src/theme/tokens.ts';
+import { SettingsButton, TextField, useUnsavedGuard } from '../../../src/components/settings/SettingsUI.tsx';
+import { Choices, CityField, DoneScene, DoneWords, FootButton, FormPage } from '../../../src/components/rentabuddy/BookingForm.tsx';
+import { Big, PAD, Words, column } from '../../../src/components/rentabuddy/BookingKit.tsx';
+import { BuddyPageHeader } from '../../../src/components/rentabuddy/BuddyPageHeader';
+import { AgreeRow, Ask, AskLabel, ListField, ServiceTile, StepLine, WeekGrid } from '../../../src/components/buddyWork/WorkForm.tsx';
+import { Slab, QUIET, WorkLoading } from '../../../src/components/buddyWork/WorkKit.tsx';
 import { useMediaComposer } from '../../../src/hooks/useMediaComposer';
 import * as rentABuddy from '../../../src/services/rentABuddy';
-import type { BuddyCategory, TrainingItem, ChecklistItem, ProfileSubmitResult } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy, bookingRefusalAction, changeNotice, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { typedNumber } from '../../../src/lib/typedNumber.ts'; import { describeGateRefusal } from '../../../src/services/rentABuddyGates'; import { answerWithin, UPLOAD_ANSWER_MS } from '../../../src/lib/answerWithin'; import { TravelErrorState } from '../../../src/components/primitives';
+import type { BuddyCategory, TrainingItem, ChecklistItem } from '../../../src/services/rentABuddy';
+import { bookingRefusalAction, changeNotice, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { typedNumber } from '../../../src/lib/typedNumber.ts'; import { describeGateRefusal } from '../../../src/services/rentABuddyGates'; import { answerWithin, UPLOAD_ANSWER_MS } from '../../../src/lib/answerWithin'; import { TravelErrorState } from '../../../src/components/primitives';
 
 // census-trust TV-2a. Both verification refusals below told the applicant to
 // verify — one of them to "contact support to begin the verification process" —
@@ -32,88 +34,67 @@ const verifyButtons = (): Array<{ text: string; style?: 'cancel'; onPress?: () =
        { text: VERIFY_ACTION.label, onPress: () => router.push(VERIFY_ACTION.route as never) }]
     : [{ text: 'OK' }]);
 
-const TOTAL_STEPS = 7;
-
-const ALL_CATEGORIES: { value: BuddyCategory; label: string; emoji: string }[] = [
-  { value: 'arrival', label: 'Arrival Support', emoji: '✈️' }, { value: 'layover', label: 'Layover Specialist', emoji: '⏱️' },
-  { value: 'city', label: 'City Tours', emoji: '🗺️' },
-  { value: 'nightlife', label: 'Nightlife', emoji: '🌙' },
-  { value: 'food', label: 'Food & Markets', emoji: '🍜' },
-  { value: 'content', label: 'Content & Photo', emoji: '📸' },
-  { value: 'nature', label: 'Nature & Adventure', emoji: '🌿' },
-  { value: 'culture', label: 'Culture & Arts', emoji: '🎭' },
-  { value: 'shopping', label: 'Shopping', emoji: '🛍️' },
-  { value: 'language', label: 'Language Help', emoji: '💬' },
-  { value: 'wellness', label: 'Wellness', emoji: '🧘' },
-  { value: 'adventure', label: 'Adventure', emoji: '🏔️' },
-  { value: 'other', label: 'Other', emoji: '✨' },
+const ALL_CATEGORIES: { value: BuddyCategory; label: string }[] = [
+  { value: 'arrival', label: 'Arrival Support' }, { value: 'layover', label: 'Layover Specialist' },
+  { value: 'city', label: 'City Tours' },
+  { value: 'nightlife', label: 'Nightlife' },
+  { value: 'food', label: 'Food & Markets' },
+  { value: 'content', label: 'Content & Photo' },
+  { value: 'nature', label: 'Nature & Adventure' },
+  { value: 'culture', label: 'Culture & Arts' },
+  { value: 'shopping', label: 'Shopping' },
+  { value: 'language', label: 'Language Help' },
+  { value: 'wellness', label: 'Wellness' },
+  { value: 'adventure', label: 'Adventure' },
+  { value: 'other', label: 'Other' },
 ];
 
 const FLUENCY = ['Conversational', 'Proficient', 'Native / Fluent'];
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+// Applications are stored with these words as they stand. What is drawn is made of them.
 const TIME_BLOCKS = ['Morning\n6am–12pm', 'Afternoon\n12pm–6pm', 'Evening\n6pm–10pm', 'Late Night\n10pm–2am'];
+const PARTS = TIME_BLOCKS.map((block) => { const [label = '', hours = ''] = block.split('\n'); return { key: block, label, hours }; });
 
-function ProgressBar({ step }: { step: number }) {
+/** The application asks one thing at a time, in this order. */
+const QUESTIONS = ['name', 'city', 'languages', 'categories', 'bio', 'photos', 'rate', 'motivation', 'availability', 'zones', 'policy', 'safety'] as const;
+const TOTAL_STEPS = QUESTIONS.length;
+
+/** The question on the page. Its last word hangs. */
+function Asked({ lead, accent, sub }: { lead: string; accent: string; sub?: string }) {
   return (
-    <View style={pb.wrap}>
-      {Array.from({ length: TOTAL_STEPS }).map((_, i) => (
-        <View
-          key={i}
-          style={[pb.seg, i < step ? pb.done : i === step - 1 ? pb.active : pb.todo]}
-        />
-      ))}
+    <View style={s.asked}>
+      <TiltHeading lead={lead} accent={accent} size={42} accentColor={brand.strong} />
+      {sub ? <Text style={s.sub}>{sub}</Text> : null}
     </View>
   );
 }
 
-function StepHeader({ step, title, sub }: { step: number; title: string; sub?: string }) {
+/** What stands between somebody and the application: read, tick, go on. No play here. */
+function GatePage({ title, heading, sub, done, of, word, children, foot }: React.PropsWithChildren<{ title: string; heading: string; sub: string; done: number; of: number; word: string; foot?: React.ReactNode }>) {
+  const { bottom } = useSafeAreaInsets();
   return (
-    <View style={sh.wrap}>
-      <Text style={sh.step}>STEP {step} OF {TOTAL_STEPS}</Text>
-      <Text style={sh.title}>{title}</Text>
-      {sub ? <Text style={sh.sub}>{sub}</Text> : null}
-    </View>
-  );
-}
-
-function FieldLabel({ label, optional }: { label: string; optional?: boolean }) {
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: space.xs }}>
-      <Text style={fl.label}>{label}</Text>
-      {optional && <Text style={fl.opt}>(optional)</Text>}
-    </View>
-  );
-}
-
-function Field({
-  label, value, onChangeText, placeholder, optional, multiline, keyboardType,
-}: {
-  label: string; value: string; onChangeText: (v: string) => void;
-  placeholder?: string; optional?: boolean; multiline?: boolean; keyboardType?: any;
-}) {
-  return (
-    <View style={{ marginBottom: space.lg }}>
-      <FieldLabel label={label} optional={optional} />
-      <TextInput
-        style={[fi.input, multiline && fi.multiline]}
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={placeholder ?? ''} accessibilityLabel={label}
-        placeholderTextColor={color.mute}
-        multiline={multiline}
-        keyboardType={keyboardType}
-        autoCapitalize="none"
-      />
+    <View style={s.page}>
+      <BuddyPageHeader inColumn quiet title={title} onBack={() => returnToPreviousScreen('/(rent-a-buddy)/become')} />
+      <ScrollView contentContainerStyle={[column, s.gate, { paddingBottom: (foot ? 0 : bottom) + 36 }]}>
+        <Big accessibilityRole="header" most={42} inset={2 * PAD} style={{ color: brand.ink }}>{heading}</Big>
+        <Words>{sub}</Words>
+        <StepLine step={done} of={of} label={`${done} of ${of} ${word}`} />
+        <View style={{ gap: 8, marginTop: 8 }}>{children}</View>
+      </ScrollView>
+      {foot ? <View style={[s.gateFoot, { paddingBottom: bottom + 12 }]}><View style={[column, { paddingHorizontal: PAD }]}>{foot}</View></View> : null}
     </View>
   );
 }
 
 export default function ApplyToBeBuddy() {
-  const insets = useSafeAreaInsets();
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState(1), asked = QUESTIONS[step - 1]!;
   const [submitting, setSubmitting] = useState(false);
   const submitLockRef = useRef(false);
   const [submitted, setSubmitted] = useState(false);
+  // Back in the header goes one question back, and out of the page from the first one. The swipe and Android's back
+  // button leave from every question. Once a question was answered and left behind, all of them ask first.
+  const [begun, setBegun] = useState(false);
+  useUnsavedGuard(begun && !submitted);
 
   // Training checklist gate — only shown when user already has an existing application.
   // New users (no application yet) skip the gate; training is enforced at admin approval.
@@ -253,7 +234,7 @@ export default function ApplyToBeBuddy() {
     }
   }
 
-  // Step 1
+  // Name, city, languages
   const [displayName, setDisplayName] = useState('');
   const [city, setCity] = useState('');
   const [country, setCountry] = useState('');
@@ -262,24 +243,24 @@ export default function ApplyToBeBuddy() {
     { lang: '', fluency: 'Proficient' },
   ]);
 
-  // Step 2
+  // What is offered
   const [categories, setCategories] = useState<BuddyCategory[]>([]);
 
-  // Step 3
+  // Bio and photos
   const [bio, setBio] = useState('');
   const photoComposer = useMediaComposer('buddyApplication');
 
-  // Step 4
+  // Rate, and why
   const [hourlyRate, setHourlyRate] = useState('');
   const [motivation, setMotivation] = useState('');
 
-  // Step 5 — weekly grid: day x time block
+  // Weekly grid: day x time block
   const [availability, setAvailability] = useState<Record<string, Record<string, boolean>>>({});
 
-  // Step 6
+  // Meetup zones
   const [zones, setZones] = useState<string[]>(['']);
 
-  // Step 7
+  // Both policies
   const [agreedSafety, setAgreedSafety] = useState(false);
   const [agreedPolicy, setAgreedPolicy] = useState(false);
 
@@ -298,11 +279,14 @@ export default function ApplyToBeBuddy() {
   }
 
   function canAdvance(): boolean {
-    if (step === 1) return displayName.trim().length > 0 && city.trim().length > 0 && languages.some((l) => l.lang.trim().length > 0);
-    if (step === 2) return categories.length > 0;
-    if (step === 3) return bio.trim().length >= 30;
-    if (step === 4) return !hourlyRate.trim() || typedNumber(hourlyRate) !== null;
-    if (step === 7) return agreedSafety && agreedPolicy;
+    if (asked === 'name') return displayName.trim().length > 0;
+    if (asked === 'city') return city.trim().length > 0;
+    if (asked === 'languages') return languages.some((l) => l.lang.trim().length > 0);
+    if (asked === 'categories') return categories.length > 0;
+    if (asked === 'bio') return bio.trim().length >= 30;
+    if (asked === 'rate') return !hourlyRate.trim() || typedNumber(hourlyRate) !== null;
+    if (asked === 'policy') return agreedPolicy;
+    if (asked === 'safety') return agreedSafety && agreedPolicy;
     return true;
   }
 
@@ -470,19 +454,18 @@ export default function ApplyToBeBuddy() {
 
   if (trainingLoading) {
     return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: color.paper }}>
-        <ActivityIndicator size="large" color={color.signal} />
-        <Text style={{ marginTop: space.md, color: color.mute, fontSize: 14 }}>Checking your profile…</Text>
-        <TravelButton label="Back" variant="ghost" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/become')} />
+      <View style={[s.page, s.middle]}>
+        <WorkLoading label="Checking your profile…" tall={0} rows={3} />
+        <View style={[column, { paddingHorizontal: PAD }]}><SettingsButton label="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/become')} /></View>
       </View>
     );
   }
 
   if (notRead) {
     return (
-      <View style={{ flex: 1, justifyContent: 'center', backgroundColor: color.paper, paddingTop: insets.top }}>
+      <View style={[s.page, s.middle]}>
         <TravelErrorState title="Couldn't load your application" sub="Please try again." onRetry={() => { void readMine(); }} />
-        <TravelButton label="Back" variant="ghost" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/become')} />
+        <View style={[column, { paddingHorizontal: PAD }]}><SettingsButton label="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/become')} /></View>
       </View>
     );
   }
@@ -494,100 +477,35 @@ export default function ApplyToBeBuddy() {
     const totalCount = profileChecklistItems.length;
     const verificationItem = profileChecklistItems.find((i) => i.verificationRequired && !i.done);
     return (
-      <View style={{ flex: 1, backgroundColor: color.paper }}>
-        <View style={[hdr.wrap, { paddingTop: insets.top + space.sm }]}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/become')} style={hdr.back} hitSlop={{ top: 12, bottom: 12, left: 16 }}>
-            <ArrowLeft size={20} color={color.ink} />
-          </Pressable>
-          <View style={{ flex: 1, alignItems: 'center' }}>
-            <Text style={{ fontSize: 15, fontWeight: '700', color: color.ink }}>Profile Checklist</Text>
+      <GatePage title="Profile Checklist" heading="Complete your profile" done={doneCount} of={totalCount} word="complete"
+        sub="All required fields must be filled in before you can submit your profile for review. Tap each item to complete it."
+        foot={<FootButton label={profileComplete ? 'Submit for Review' : 'Complete all items to submit'} ready={profileComplete && !submitting} busy={submitting} onPress={handleProfileSubmit} />}>
+        {verificationItem && (
+          <View style={s.notice}>
+            <AlertCircle size={23} strokeWidth={2.2} color={brand.ink} />
+            <Text style={s.noticeText}>{verificationItem.label}. Please contact support to begin the verification process.</Text>
           </View>
-          <View style={{ width: 36 }} />
-        </View>
-        <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: insets.bottom + 120 }}>
-          <View style={{ marginTop: space.xl, marginBottom: space.lg }}>
-            <Text style={{ fontSize: 22, fontWeight: '700', color: color.ink, marginBottom: space.xs }}>
-              Complete your profile
-            </Text>
-            <Text style={{ fontSize: 14, color: color.mute, lineHeight: 20 }}>
-              All required fields must be filled in before you can submit your profile for review. Tap each item to complete it.
-            </Text>
-            <View style={{ marginTop: space.md, height: 6, backgroundColor: color.haze, borderRadius: 3, overflow: 'hidden' }}>
-              <View style={{ width: `${(doneCount / Math.max(totalCount, 1)) * 100}%`, height: '100%', backgroundColor: color.signal, borderRadius: 3 }} />
-            </View>
-            <Text style={{ marginTop: space.xs, fontSize: 12, color: color.mute }}>{doneCount} of {totalCount} complete</Text>
-          </View>
-
-          {verificationItem && (
-            <View style={{ marginBottom: space.lg, padding: space.md, backgroundColor: '#FFF8E7', borderRadius: radius.md, borderWidth: 1, borderColor: '#F59E0B', flexDirection: 'row', gap: space.sm }}>
-              <AlertCircle size={18} color="#D97706" style={{ marginTop: 2 }} />
-              <Text style={{ flex: 1, fontSize: 13, color: '#92400E', lineHeight: 18 }}>
-                {verificationItem.label}. Please contact support to begin the verification process.
-              </Text>
-            </View>
-          )}
-
-          {profileChecklistItems.map((item) => (
-            <Pressable accessibilityRole="button" accessibilityLabel={`${item.label}, ${item.done ? 'done' : 'not done yet'}`}
-              key={item.key}
-              onPress={() => {
-                // Navigate to the relevant management screen for this item
-                if (item.done) return;
-                if (['services', 'pricing'].includes(item.key)) router.push('/(rent-a-buddy)/buddy-dashboard/packages' as any); // services screen doesn't exist (beta-audit fix)
-                else if (item.key === 'availability') router.push('/(rent-a-buddy)/buddy-dashboard/availability' as any);
-                else router.push('/(rent-a-buddy)/buddy-dashboard' as any);
-              }}
-              style={{
-                flexDirection: 'row', alignItems: 'center', gap: space.md,
-                paddingVertical: space.sm, paddingHorizontal: space.md,
-                backgroundColor: item.done ? color.paperRaised : color.paper,
-                borderRadius: radius.md, marginBottom: space.xs,
-                borderWidth: 1, borderColor: item.done ? color.haze : color.signal + '33',
-                opacity: item.done ? 0.7 : 1,
-              }}
-              disabled={item.done}
-            >
-              {item.done ? (
-                <CheckCircle size={20} color={color.signal} />
-              ) : (
-                <Circle size={20} color={color.mute} />
-              )}
-              <Text style={{ flex: 1, fontSize: 14, color: item.done ? color.mute : color.ink, textDecorationLine: item.done ? 'line-through' : 'none' }}>
-                {item.label}
-              </Text>
-              {!item.done && !item.verificationRequired && (
-                <ArrowRight size={14} color={color.mute} />
-              )}
-            </Pressable>
-          ))}
-        </ScrollView>
-        <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, paddingHorizontal: space.lg, paddingBottom: insets.bottom + space.md, paddingTop: space.md, backgroundColor: color.paper }}>
-          <Pressable
-            onPress={profileComplete && !submitting ? handleProfileSubmit : undefined}
-            style={[
-              {
-                borderRadius: radius.md,
-                paddingVertical: 14,
-                alignItems: 'center' as const,
-                justifyContent: 'center' as const,
-              },
-              profileComplete && !submitting
-                ? { backgroundColor: color.signal }
-                : { backgroundColor: color.haze },
-            ]}
-            accessibilityRole="button" accessibilityLabel={profileComplete ? 'Submit for Review' : 'Complete all items to submit'}
-            accessibilityState={{ disabled: !profileComplete || submitting, busy: submitting }}
+        )}
+        {profileChecklistItems.map((item) => (
+          <Pressable accessibilityRole="button" accessibilityLabel={`${item.label}, ${item.done ? 'done' : 'not done yet'}`}
+            accessibilityState={{ disabled: item.done }}
+            key={item.key}
+            onPress={() => {
+              // Navigate to the relevant management screen for this item
+              if (item.done) return;
+              if (['services', 'pricing'].includes(item.key)) router.push('/(rent-a-buddy)/buddy-dashboard/packages' as any); // services screen doesn't exist (beta-audit fix)
+              else if (item.key === 'availability') router.push('/(rent-a-buddy)/buddy-dashboard/availability' as any);
+              else router.push('/(rent-a-buddy)/buddy-dashboard' as any);
+            }}
+            style={({ pressed }) => [s.item, !item.done && s.itemOpen, pressed && s.pressed]}
+            disabled={item.done}
           >
-            {submitting ? (
-              <ActivityIndicator size="small" color={color.paper} />
-            ) : (
-              <Text style={{ color: profileComplete ? color.onInk : color.mute, fontWeight: '700', fontSize: 15 }}>
-                {profileComplete ? 'Submit for Review' : 'Complete all items to submit'}
-              </Text>
-            )}
+            <View style={[s.itemMark, item.done && s.itemMarkOn]}>{item.done ? <Check size={16} strokeWidth={3.2} color={brand.ink} /> : null}</View>
+            <Text style={[s.itemText, item.done && s.itemDone]}>{item.label}</Text>
+            {!item.done && !item.verificationRequired && <ArrowRight size={21} strokeWidth={2.3} color={brand.ink} />}
           </Pressable>
-        </View>
-      </View>
+        ))}
+      </GatePage>
     );
   }
 
@@ -595,600 +513,319 @@ export default function ApplyToBeBuddy() {
     const completed = trainingItems.filter((i) => i.completed).length;
     const total = trainingItems.length || 10;
     return (
-      <View style={{ flex: 1, backgroundColor: color.paper }}>
-        <View style={[hdr.wrap, { paddingTop: insets.top + space.sm }]}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(rent-a-buddy)/become')} style={hdr.back} hitSlop={{ top: 12, bottom: 12, left: 16 }}>
-            <ArrowLeft size={20} color={color.ink} />
-          </Pressable>
-          <View style={{ flex: 1, alignItems: 'center' }}>
-            <BookOpen size={20} color={color.signal} />
-          </View>
-          <View style={{ width: 36 }} />
-        </View>
-        <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: insets.bottom + 120 }}>
-          <View style={{ marginTop: space.xl, marginBottom: space.lg }}>
-            <Text style={{ fontSize: 22, fontWeight: '700', color: color.ink, marginBottom: space.xs }}>
-              Complete your training first
-            </Text>
-            <Text style={{ fontSize: 14, color: color.mute, lineHeight: 20 }}>
-              Before applying to become a Buddy, you must read and confirm all 10 training items. These ensure every Buddy meets our safety and conduct standards.
-            </Text>
-            <View style={{ marginTop: space.md, height: 6, backgroundColor: color.haze, borderRadius: 3, overflow: 'hidden' }}>
-              <View style={{ width: `${(completed / total) * 100}%`, height: '100%', backgroundColor: color.signal, borderRadius: 3 }} />
-            </View>
-            <Text style={{ marginTop: space.xs, fontSize: 12, color: color.mute }}>{completed} of {total} confirmed</Text>
-          </View>
-
-          {trainingItems.map((item) => (
-            <Pressable accessibilityRole="checkbox" accessibilityLabel={item.label} accessibilityState={{ checked: item.completed, busy: checkingItem === item.key }}
-              key={item.key}
-              onPress={() => !item.completed && handleCheckItem(item.key)}
-              style={[
-                trn.row,
-                item.completed && trn.rowDone,
-              ]}
-              disabled={item.completed || checkingItem === item.key}
-            >
-              <View style={[trn.check, item.completed && trn.checkDone]}>
-                {item.completed ? (
-                  <Check size={14} color={color.onInk} />
-                ) : checkingItem === item.key ? (
-                  <ActivityIndicator size="small" color={color.signal} />
-                ) : null}
-              </View>
-              <Text style={[trn.label, item.completed && trn.labelDone]}>{item.label}</Text>
-            </Pressable>
-          ))}
-
-          {trainingItems.length === 0 && (
-            <Text style={{ color: color.mute, fontSize: 14, textAlign: 'center', marginTop: space.xl }}>
-              No training items found. You may not have submitted an application yet. Complete training after submitting your first draft.
-            </Text>
-          )}
-
-          {completed === total && total > 0 && (
-            <View style={{ marginTop: space.lg }}>
-              <TravelButton
-                label="Start application →"
-                onPress={() => { setShowTraining(false); setTrainingComplete(true); }}
-                variant="primary"
-                full
-              />
-            </View>
-          )}
-        </ScrollView>
-      </View>
+      <GatePage title="Training" heading="Complete your training first" done={completed} of={total} word="confirmed"
+        sub="Before applying to become a Buddy, you must read and confirm all 10 training items. They are the safety and conduct rules for every Buddy."
+        foot={completed === total && total > 0 ? <FootButton label="Start application" ready onPress={() => { setShowTraining(false); setTrainingComplete(true); }} /> : undefined}>
+        {trainingItems.map((item) => (
+          <AgreeRow key={item.key} onPanel={false} on={item.completed} busy={checkingItem === item.key}
+            disabled={item.completed || checkingItem === item.key} onPress={() => { if (!item.completed) void handleCheckItem(item.key); }}>
+            {item.label}
+          </AgreeRow>
+        ))}
+        {trainingItems.length === 0 && (
+          <Words as="quiet">
+            No training items found. You may not have submitted an application yet. Complete training after submitting your first draft.
+          </Words>
+        )}
+      </GatePage>
     );
   }
 
   if (submitted) {
     return (
-      <View style={[done.wrap, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-        <View style={done.circle}>
-          <Check size={32} color={color.onInk} />
-        </View>
-        <Stamp label="APPLICATION SENT" tone="deep" rotate={-2} />
-        <Text style={done.title}>Application submitted!</Text>
-        <Text style={done.sub}>
-          Our team reviews applications within 3–5 business days. We'll notify you when your Buddy profile is activated.
-        </Text>
-        <TravelButton
-          label="Back to home"
-          onPress={() => router.replace('/(tabs)/' as any)}
-          variant="primary"
-          full
-        />
-      </View>
+      <DoneScene city={city} scene="friends" mark="Application sent" headline="Application submitted!" action="Back to home" onAction={() => router.replace('/(tabs)/' as any)}>
+        <DoneWords>
+          Our team reviews applications within 3 to 5 business days. We'll notify you when your Buddy profile is activated.
+        </DoneWords>
+      </DoneScene>
     );
   }
 
+  const ready = canAdvance();
+  const missing: Partial<Record<typeof asked, string>> = {
+    name: 'Fill in your name to continue.',
+    city: 'Fill in your city to continue.',
+    languages: 'Fill in at least one language to continue.',
+    categories: 'Select at least one category.',
+    bio: 'Bio must be at least 30 characters.',
+    rate: 'Enter your rate as an amount, for example 35 or 35.50.',
+    policy: 'Accept this policy to continue.',
+    safety: 'Accept both policies to submit.',
+  };
+
   return (
-    <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
-      {/* Header */}
-      <View style={[hdr.wrap, { paddingTop: insets.top + space.sm }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back"
-          onPress={() => step === 1 ? returnToPreviousScreen('/(rent-a-buddy)/become') : setStep((s) => s - 1)}
-          style={hdr.back}
-          hitSlop={{ top: 12, bottom: 12, left: 16 }}
-        >
-          <ArrowLeft size={20} color={color.ink} />
-        </Pressable>
-        <ProgressBar step={step} />
-      </View>
+    <FormPage
+      key={asked}
+      header={(
+        <>
+          <BuddyPageHeader inColumn quiet title="Buddy application" onBack={() => step === 1 ? returnToPreviousScreen('/(rent-a-buddy)/become') : setStep((n) => n - 1)} />
+          <View style={[column, s.line]}><StepLine step={step} of={TOTAL_STEPS} label={`${step} of ${TOTAL_STEPS}`} /></View>
+        </>
+      )}
+      foot={(
+        <>
+          {!ready && missing[asked] ? <Text accessibilityLiveRegion="polite" style={s.missing}>{missing[asked]}</Text> : null}
+          {step < TOTAL_STEPS ? (
+            <FootButton label="Continue" ready={ready} onPress={() => { if (!canAdvance()) return; setBegun(true); setStep((n) => n + 1); }} />
+          ) : (
+            <FootButton label={submitting ? 'Submitting…' : 'Submit application'} ready={ready && !submitting} busy={submitting} onPress={handleSubmit} />
+          )}
+        </>
+      )}
+    >
+      {asked === 'name' && (
+        <>
+          <Asked lead="What is your" accent="name?" sub="This is how travelers will find you." />
+          <Ask label="Display name" value={displayName} onChangeText={setDisplayName} placeholder="e.g. Marco from Bangkok" autoCapitalize="none" />
+        </>
+      )}
 
-      <FormScrollView
-        contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: insets.bottom + 120 }}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-      >
-        {/* STEP 1 — Identity */}
-        {step === 1 && (
-          <View>
-            <StepHeader step={1} title="About you" sub="This is how travellers will find you." />
-            <Field label="Display name" value={displayName} onChangeText={setDisplayName} placeholder="e.g. Marco from Bangkok" />
-            <Field label="City you guide in" value={city} onChangeText={setCity} placeholder="e.g. Bangkok" />
-            <Field label="Country" value={country} onChangeText={setCountry} placeholder="e.g. Thailand" optional />
-            <Pressable accessibilityRole="button" style={ap.searchCityBtn} onPress={() => setCityPickerOpen(true)}>
-              <Search size={13} color={color.signal} />
-              <Text style={ap.searchCityText}>Search city &amp; auto-fill</Text>
-            </Pressable>
-            <GlobalPlacePicker
-              visible={cityPickerOpen}
-              title="City you guide in"
-              placeholder="Search a city…"
-              allowGPS={false}
-              usedFor="buddy_service_city"
-              onSelect={(place) => {
-                if (place.city) setCity(place.city);
-                else setCity(place.name);
-                if (place.country) setCountry(place.country);
-                setCityPickerOpen(false);
-              }}
-              onClose={() => setCityPickerOpen(false)}
-            />
+      {asked === 'city' && (
+        <>
+          <Asked lead="Where do you" accent="guide?" />
+          <CityField city={city} empty="Search city & auto-fill" onPress={() => setCityPickerOpen(true)} />
+          <Ask label="City you guide in" value={city} onChangeText={setCity} placeholder="e.g. Bangkok" autoCapitalize="none" />
+          <Ask label="Country" value={country} onChangeText={setCountry} placeholder="e.g. Thailand" autoCapitalize="none" optional />
+          <GlobalPlacePicker
+            visible={cityPickerOpen}
+            title="City you guide in"
+            placeholder="Search a city…"
+            allowGPS={false}
+            usedFor="buddy_service_city"
+            onSelect={(place) => {
+              if (place.city) setCity(place.city);
+              else setCity(place.name);
+              if (place.country) setCountry(place.country);
+              setCityPickerOpen(false);
+            }}
+            onClose={() => setCityPickerOpen(false)}
+          />
+        </>
+      )}
 
-            <FieldLabel label="Languages you speak" />
-            {languages.map((l, i) => (
-              <View key={i} style={lang.block}>
-                <View style={lang.inputRow}>
-                  <TextInput
-                    style={[fi.input, { flex: 1 }]}
-                    value={l.lang}
-                    onChangeText={(v) => {
-                      const next = [...languages];
-                      next[i] = { ...next[i], lang: v };
-                      setLanguages(next);
-                    }}
-                    placeholder="Language" accessibilityLabel={`Language ${i + 1}`}
-                    placeholderTextColor={color.mute}
-                  />
-                  {languages.length > 1 && (
-                    <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${l.lang.trim() || 'this language'}`}
-                      onPress={() => setLanguages((prev) => prev.filter((_, j) => j !== i))}
-                      hitSlop={{ top: 10, bottom: 10, left: 8, right: 12 }}
-                      style={{ marginLeft: space.sm, padding: 4 }}
-                    >
-                      <X size={16} color={color.mute} />
-                    </Pressable>
-                  )}
-                </View>
-                <View style={lang.chipRow}>
-                  {FLUENCY.map((f) => (
-                    <TravelChip
-                      key={f}
-                      label={f}
-                      active={l.fluency === f}
-                      onPress={() => {
-                        const next = [...languages];
-                        next[i] = { ...next[i], fluency: f };
-                        setLanguages(next);
-                      }}
-                    />
-                  ))}
-                </View>
-              </View>
-            ))}
-            <Pressable accessibilityRole="button" style={addBtn.row} onPress={() => setLanguages((prev) => [...prev, { lang: '', fluency: 'Proficient' }])}>
-              <Plus size={14} color={color.signal} />
-              <Text style={addBtn.text}>Add another language</Text>
-            </Pressable>
+      {asked === 'languages' && (
+        <>
+          <Asked lead="Which languages do you" accent="speak?" />
+          {languages.map((l, i) => (
+            <Slab key={i}>
+              <ListField
+                value={l.lang}
+                onChangeText={(v) => {
+                  const next = [...languages];
+                  next[i] = { ...next[i], lang: v };
+                  setLanguages(next);
+                }}
+                placeholder="Language" accessibilityLabel={`Language ${i + 1}`}
+                remove={languages.length > 1 ? `Remove ${l.lang.trim() || 'this language'}` : null}
+                onRemove={() => setLanguages((prev) => prev.filter((_, j) => j !== i))}
+              />
+              <Choices paper options={FLUENCY.map((f) => ({ key: f, label: f }))} chosen={l.fluency}
+                onPick={(f) => {
+                  const next = [...languages];
+                  next[i] = { ...next[i], fluency: f };
+                  setLanguages(next);
+                }} />
+            </Slab>
+          ))}
+          <SettingsButton icon={Plus} label="Add another language" onPress={() => setLanguages((prev) => [...prev, { lang: '', fluency: 'Proficient' }])} />
+        </>
+      )}
+
+      {asked === 'categories' && (
+        <>
+          <Asked lead="What do you" accent="offer?" sub="Select all that apply. Layover specialists need live identity verification and verified payout setup." />
+          <View style={s.tiles}>
+            {ALL_CATEGORIES.map((c) => <ServiceTile key={c.value} service={c.value} label={c.label} on={categories.includes(c.value)} onPress={() => toggleCategory(c.value)} />)}
           </View>
-        )}
+        </>
+      )}
 
-        {/* STEP 2 — Categories */}
-        {step === 2 && (
-          <View>
-            <StepHeader step={2} title="What do you offer?" sub="Select all that apply. Layover specialists need live identity verification and verified payout setup." />
-            <View style={grid.wrap}>
-              {ALL_CATEGORIES.map((c) => (
-                <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: categories.includes(c.value) }}
-                  key={c.value}
-                  onPress={() => toggleCategory(c.value)}
-                  style={[grid.card, categories.includes(c.value) && grid.cardActive]}
-                >
-                  <Text style={grid.emoji}>{c.emoji}</Text>
-                  <Text style={[grid.label, categories.includes(c.value) && grid.labelActive]}>{c.label}</Text>
-                  {categories.includes(c.value) && (
-                    <View style={grid.checkWrap}>
-                      <Check size={12} color={color.onInk} />
-                    </View>
-                  )}
-                </Pressable>
-              ))}
-            </View>
-            {categories.length === 0 && (
-              <Text style={hint.text}>Select at least one category to continue.</Text>
-            )}
-          </View>
-        )}
-
-        {/* STEP 3 — Bio + photos */}
-        {step === 3 && (
-          <View>
-            <StepHeader step={3} title="Your bio & photos" sub="Tell travellers who you are and what makes your tours special." />
-            <FieldLabel label="Bio" />
-            <TextInput
-              style={[fi.input, fi.multiline, { marginBottom: space.lg }]}
+      {asked === 'bio' && (
+        <>
+          <Asked lead="Who are" accent="you?" sub="Tell travelers who you are and what makes your tours special." />
+          <View style={{ gap: 8 }}>
+            <AskLabel>Bio</AskLabel>
+            <TextField
+              style={s.tall}
               value={bio}
               onChangeText={setBio}
-              accessibilityLabel="Bio" placeholder="I've lived in Bangkok for 10 years and love showing travellers the hidden side of the city — street food, temples off the tourist trail, and local markets most guides miss..."
-              placeholderTextColor={color.mute}
+              accessibilityLabel="Bio" placeholder="I've lived in Bangkok for 10 years and love showing travelers the hidden side of the city: street food, temples off the tourist trail, and local markets most guides miss..."
               multiline
               maxLength={600}
             />
-            <Text style={hint.text}>{bio.length}/600 characters (minimum 30)</Text>
+            <Text style={s.hint}>{bio.length}/600 characters (minimum 30)</Text>
+          </View>
+        </>
+      )}
 
-            <FieldLabel label="Profile photos" optional />
-            <Text style={hint.text}>Upload up to 3 photos showing you in your city.</Text>
-            <MediaPickerButton composer={photoComposer} />
+      {asked === 'photos' && (
+        <>
+          <Asked lead="Show yourself in your" accent="city" sub="Upload up to 3 photos showing you in your city." />
+          <View style={{ gap: 14 }}>
+            <AskLabel optional>Profile photos</AskLabel>
+            <MediaPickerButton composer={photoComposer} variant="area" label="Add a photo" />
             {photoComposer.items.length > 0 && (
               <MediaAttachmentTray composer={photoComposer} />
             )}
           </View>
-        )}
+        </>
+      )}
 
-        {/* STEP 4 — Rates */}
-        {step === 4 && (
-          <View>
-            <StepHeader step={4} title="Your rates" sub="Set your hourly rate. You can create packages after approval." />
-            <Field
-              label="Hourly rate (USD)"
-              value={hourlyRate}
-              onChangeText={setHourlyRate}
-              placeholder="e.g. 35"
-              keyboardType="numeric"
-              optional
-            />
-            <TravelCard style={{ padding: space.md, marginBottom: space.lg }}>
-              <Text style={s.infoTitle}>💡 Pricing tips</Text>
-              <Text style={s.infoBody}>
-                New Buddies in popular cities typically start at $20–40/hour. Night-life and content tours often command higher rates ($40–70/hr).
-                You can always adjust your rates after approval.
-              </Text>
-            </TravelCard>
-            <Field
-              label="Why do you want to be a Buddy?"
-              value={motivation}
-              onChangeText={setMotivation}
-              placeholder="Share what drives you to help travellers explore your city..."
-              multiline
-              optional
-            />
-          </View>
-        )}
+      {asked === 'rate' && (
+        <>
+          <Asked lead="What is your" accent="rate?" sub="Set your hourly rate. You can create packages after approval." />
+          <Ask
+            label="Hourly rate (USD)"
+            value={hourlyRate}
+            onChangeText={setHourlyRate}
+            placeholder="e.g. 35"
+            keyboardType="numeric" autoCapitalize="none"
+            optional
+            style={s.rate}
+          />
+          <Slab title="Pricing tips" icon={Lightbulb}>
+            <Words>
+              New Buddies in popular cities typically start at $20 to $40/hour. Night-life and content tours often command higher rates ($40 to $70/hr).
+              You can always adjust your rates after approval.
+            </Words>
+          </Slab>
+        </>
+      )}
 
-        {/* STEP 5 — Availability grid */}
-        {step === 5 && (
-          <View>
-            <StepHeader step={5} title="Typical availability" sub="Tap slots to mark when you're generally available. You can update this anytime." />
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              <View>
-                {/* Day headers */}
-                <View style={avail.headerRow}>
-                  <View style={avail.blockLabel} />
-                  {DAYS.map((d) => (
-                    <View key={d} style={avail.dayHeader}>
-                      <Text style={avail.dayText}>{d}</Text>
-                    </View>
-                  ))}
-                </View>
-                {TIME_BLOCKS.map((block) => (
-                  <View key={block} style={avail.row}>
-                    <View style={avail.blockLabel}>
-                      <Text style={avail.blockText}>{block}</Text>
-                    </View>
-                    {DAYS.map((d) => {
-                      const on = availability[d]?.[block] ?? false;
-                      return (
-                        <Pressable accessibilityRole="checkbox" accessibilityLabel={`${d}, ${block}`} accessibilityState={{ checked: on }}
-                          key={d}
-                          style={[avail.cell, on && avail.cellOn]}
-                          onPress={() => toggleSlot(d, block)}
-                        />
-                      );
-                    })}
-                  </View>
-                ))}
-              </View>
-            </ScrollView>
-            <Text style={[hint.text, { marginTop: space.md }]}>
-              Tap cells to toggle. Green = available. You can set specific dates in your dashboard.
-            </Text>
-          </View>
-        )}
+      {asked === 'motivation' && (
+        <>
+          <Asked lead="Why do you want to be a" accent="Buddy?" />
+          <Ask
+            label="Why do you want to be a Buddy?"
+            value={motivation}
+            onChangeText={setMotivation}
+            placeholder="Share what drives you to help travelers explore your city..." autoCapitalize="none"
+            multiline
+            optional
+            style={s.tall}
+          />
+        </>
+      )}
 
-        {/* STEP 6 — Meetup zones */}
-        {step === 6 && (
-          <View>
-            <StepHeader step={6} title="Preferred meetup zones" sub="Where do you typically meet travellers? (e.g. Sukhumvit, Old Town, Airport arrivals)" />
+      {asked === 'availability' && (
+        <>
+          <Asked lead="When are you usually" accent="free?" sub="Tap slots to mark when you're generally available. You can update this anytime." />
+          <WeekGrid days={DAYS} parts={PARTS} isOn={(d, block) => availability[d]?.[block] ?? false} onToggle={toggleSlot} say={(d, part) => `${d}, ${part.key}`} />
+          <Text style={s.hint}>
+            Tap cells to toggle. Orange = available. You can set specific dates in your dashboard.
+          </Text>
+        </>
+      )}
+
+      {asked === 'zones' && (
+        <>
+          <Asked lead="Where do you like to" accent="meet?" sub="Where do you typically meet travelers? (e.g. Sukhumvit, Old Town, Airport arrivals)" />
+          <View style={{ gap: 10 }}>
+            <AskLabel>Preferred meetup zones</AskLabel>
             {zones.map((z, i) => (
-              <View key={i} style={lang.row}>
-                <TextInput
-                  style={[fi.input, { flex: 1 }]}
-                  value={z}
-                  onChangeText={(v) => {
-                    const next = [...zones];
-                    next[i] = v;
-                    setZones(next);
-                  }}
-                  placeholder={`Zone ${i + 1}`} accessibilityLabel={`Zone ${i + 1}`}
-                  placeholderTextColor={color.mute}
-                />
-                {zones.length > 1 && (
-                  <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${zones[i] || `zone ${i + 1}`}`}
-                    onPress={() => setZones((prev) => prev.filter((_, j) => j !== i))}
-                    style={{ padding: 4 }} hitSlop={{ top: 10, bottom: 10, left: 8, right: 12 }}
-                  >
-                    <X size={16} color={color.mute} />
-                  </Pressable>
-                )}
-              </View>
+              <ListField key={i}
+                value={z}
+                onChangeText={(v) => {
+                  const next = [...zones];
+                  next[i] = v;
+                  setZones(next);
+                }}
+                placeholder={`Zone ${i + 1}`} accessibilityLabel={`Zone ${i + 1}`}
+                remove={zones.length > 1 ? `Remove ${zones[i] || `zone ${i + 1}`}` : null}
+                onRemove={() => setZones((prev) => prev.filter((_, j) => j !== i))}
+              />
             ))}
-            <Pressable accessibilityRole="button" style={addBtn.row} onPress={() => setZones((prev) => [...prev, ''])}>
-              <Plus size={14} color={color.signal} />
-              <Text style={addBtn.text}>Add zone</Text>
-            </Pressable>
           </View>
-        )}
+          <SettingsButton icon={Plus} label="Add zone" onPress={() => setZones((prev) => [...prev, ''])} />
+        </>
+      )}
 
-        {/* STEP 7 — Policy agreement */}
-        {step === 7 && (
-          <View>
-            <StepHeader step={7} title="Safety agreement" sub="Please read and confirm both policies before submitting." />
+      {/* The two agreements: read in full, and nothing plays */}
+      {asked === 'policy' && (
+        <Agreement title="Non-dating & Non-adult-service Policy" intro="Rent a Buddy is strictly a local guide and travel companionship service. By applying, you confirm that:"
+          points={[
+            'You will not engage in romantic, sexual, or adult-service activities with travelers.',
+            'You will not advertise or imply such services.',
+            'You understand that violations result in immediate and permanent removal from the platform.',
+            'All meetups are professional in nature and occur in public or agreed safe spaces.',
+          ]}>
+          <AgreeRow on={agreedPolicy} onPress={() => setAgreedPolicy((v) => !v)} onPanel={false}>I agree to the Non-dating & Non-adult-service Policy</AgreeRow>
+        </Agreement>
+      )}
 
-            <TravelCard style={{ padding: space.lg, marginBottom: space.lg }}>
-              <Text style={s.policyTitle}>Non-dating & Non-adult-service Policy</Text>
-              <Text style={s.policyBody}>
-                Rent a Buddy is strictly a local guide and travel companionship service. By applying, you confirm that:
-                {'\n\n'}• You will not engage in romantic, sexual, or adult-service activities with travellers.
-                {'\n'}• You will not advertise or imply such services.
-                {'\n'}• You understand that violations result in immediate and permanent removal from the platform.
-                {'\n'}• All meetups are professional in nature and occur in public or agreed safe spaces.
-              </Text>
-              <Pressable
-                style={toggle.row}
-                onPress={() => setAgreedPolicy((v) => !v)}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: agreedPolicy }}
-              >
-                <View style={[toggle.box, agreedPolicy && toggle.boxOn]}>
-                  {agreedPolicy && <Check size={12} color={color.onInk} />}
-                </View>
-                <Text style={toggle.label}>I agree to the Non-dating & Non-adult-service Policy</Text>
-              </Pressable>
-            </TravelCard>
-
-            <TravelCard style={{ padding: space.lg, marginBottom: space.lg }}>
-              <Text style={s.policyTitle}>Safety & Community Guidelines</Text>
-              <Pressable accessibilityRole="link" onPress={() => router.push('/settings/community-guidelines')}>
-                <Text style={s.policyBody}>Read Community Guidelines</Text>
-              </Pressable>
-              <Text style={s.policyBody}>
-                As a Buddy you agree to:
-                {'\n\n'}• Respond to booking requests within 24 hours.
-                {'\n'}• Meet travellers in agreed locations and honour confirmed bookings.
-                {'\n'}• Use the in-app safety tools if a situation feels unsafe.
-                {'\n'}• Report any policy violations by travellers immediately.
-                {'\n'}• Maintain accurate availability and pricing.
-              </Text>
-              <Pressable
-                style={toggle.row}
-                onPress={() => setAgreedSafety((v) => !v)}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: agreedSafety }}
-              >
-                <View style={[toggle.box, agreedSafety && toggle.boxOn]}>
-                  {agreedSafety && <Check size={12} color={color.onInk} />}
-                </View>
-                <Text style={toggle.label}>I agree to the Safety & Community Guidelines</Text>
-              </Pressable>
-            </TravelCard>
-          </View>
-        )}
-      </FormScrollView>
-
-      {/* Bottom nav */}
-      <View style={[nav.wrap, { paddingBottom: insets.bottom + space.md }]}>
-        {step < TOTAL_STEPS ? (
-          <TravelButton
-            label="Continue"
-            onPress={() => { if (!canAdvance()) return; setStep((s) => s + 1); }}
-            variant={canAdvance() ? 'primary' : 'ghost'}
-            full
-            icon={<ArrowRight size={16} color={canAdvance() ? color.onInk : color.mute} />}
-          />
-        ) : (
-          <TravelButton
-            label={submitting ? 'Submitting…' : 'Submit application'}
-            onPress={handleSubmit}
-            variant={canAdvance() ? 'primary' : 'ghost'}
-            full
-            icon={submitting ? <ActivityIndicator size="small" color={color.onInk} /> : <Check size={16} color={canAdvance() ? color.onInk : color.mute} />}
-          />
-        )}
-        {!canAdvance() && step === 1 && (
-          <Text style={nav.hint}>Fill in your name, city, and at least one language to continue.</Text>
-        )}
-        {!canAdvance() && step === 2 && (
-          <Text style={nav.hint}>Select at least one category.</Text>
-        )}
-        {!canAdvance() && step === 3 && (
-          <Text style={nav.hint}>Bio must be at least 30 characters.</Text>
-        )}
-        {!canAdvance() && step === 4 && (
-          <Text style={nav.hint}>Enter your rate as an amount, for example 35 or 35.50.</Text>
-        )}
-        {!canAdvance() && step === 7 && (
-          <Text style={nav.hint}>Accept both policies to submit.</Text>
-        )}
-      </View>
-    </KeyboardSafeScrollView>
+      {asked === 'safety' && (
+        <Agreement title="Safety & Community Guidelines" intro="As a Buddy you agree to:"
+          points={[
+            'Respond to booking requests within 24 hours.',
+            'Meet travelers in agreed locations and honor confirmed bookings.',
+            'Use the in-app safety tools if a situation feels unsafe.',
+            'Report any policy violations by travelers immediately.',
+            'Maintain accurate availability and pricing.',
+          ]}>
+          <Pressable accessibilityRole="link" onPress={() => router.push('/settings/community-guidelines')} style={({ pressed }) => [s.guidelines, pressed && s.pressed]}>
+            <Text style={s.guidelinesText}>Read Community Guidelines</Text>
+            <ArrowRight size={21} strokeWidth={2.3} color={brand.ink} />
+          </Pressable>
+          <AgreeRow on={agreedSafety} onPress={() => setAgreedSafety((v) => !v)} onPanel={false}>I agree to the Safety & Community Guidelines</AgreeRow>
+        </Agreement>
+      )}
+    </FormPage>
   );
 }
 
-const pb = StyleSheet.create({
-  wrap: { flexDirection: 'row', flex: 1, gap: 4, marginLeft: space.md },
-  seg: { flex: 1, height: 4, borderRadius: 2 },
-  done: { backgroundColor: color.signal },
-  active: { backgroundColor: color.signal, opacity: 0.5 },
-  todo: { backgroundColor: color.haze },
-});
-
-const hdr = StyleSheet.create({
-  wrap: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingHorizontal: space.lg, paddingBottom: space.md,
-    borderBottomWidth: 1, borderBottomColor: color.haze,
-    backgroundColor: color.paper,
-  },
-  back: { width: 36 }, // as wide as the empty place at the other end, so the title stands in the middle and does not take the touch
-});
-
-const sh = StyleSheet.create({
-  wrap: { marginTop: space.xl, marginBottom: space.xl },
-  step: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.deep, letterSpacing: 2, marginBottom: space.xs },
-  title: { ...t.heading, color: color.ink, marginBottom: space.xs },
-  sub: { ...t.body, color: color.mute },
-});
-
-const fl = StyleSheet.create({
-  label: { ...t.bodyStrong, color: color.ink, fontSize: 13 },
-  opt: { ...t.small, color: color.mute },
-});
-
-const fi = StyleSheet.create({
-  input: {
-    borderWidth: 1.5, borderColor: color.haze, borderRadius: radius.md,
-    paddingHorizontal: space.md, paddingVertical: space.md,
-    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paperRaised,
-  },
-  multiline: { height: 120, textAlignVertical: 'top' },
-});
-
-const lang = StyleSheet.create({
-  block: { marginBottom: space.sm },
-  inputRow: { flexDirection: 'row', alignItems: 'center' },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.xs },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.sm },
-});
-
-const addBtn = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: space.xs, marginBottom: space.lg },
-  text: { ...t.small, color: color.signal, fontWeight: '700' },
-});
-
-const grid = StyleSheet.create({
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginBottom: space.md },
-  card: {
-    width: '47%', borderRadius: radius.md, borderWidth: 1.5,
-    borderColor: color.haze, padding: space.md, gap: 4,
-    backgroundColor: color.paperRaised, position: 'relative',
-  },
-  cardActive: { borderColor: color.signal, backgroundColor: '#FFF3F0' },
-  emoji: { fontSize: 22 },
-  label: { ...t.bodyStrong, color: color.ink, fontSize: 13 },
-  labelActive: { color: color.signal },
-  checkWrap: {
-    position: 'absolute', top: 8, right: 8,
-    width: icon.s20, height: icon.s20, borderRadius: icon.s20 / 2,
-    backgroundColor: color.signal, alignItems: 'center', justifyContent: 'center',
-  },
-});
-
-const avail = StyleSheet.create({
-  headerRow: { flexDirection: 'row', marginBottom: 2 },
-  row: { flexDirection: 'row', marginBottom: 2 },
-  blockLabel: {
-    width: 80, paddingRight: space.sm, justifyContent: 'center',
-  },
-  blockText: { fontFamily: 'Courier', fontSize: 9, color: color.mute, lineHeight: 13 },
-  dayHeader: { width: 44, alignItems: 'center', paddingBottom: 4 },
-  dayText: { ...t.stamp, color: color.mute },
-  cell: {
-    width: 44, height: 44, borderRadius: radius.sm,
-    borderWidth: 1, borderColor: color.haze,
-    backgroundColor: color.paperRaised, margin: 1,
-  },
-  cellOn: { backgroundColor: '#E8F5EE', borderColor: color.success },
-});
-
-const photos = StyleSheet.create({
-  row: { flexDirection: 'row', gap: space.md, marginBottom: space.lg },
-  slot: {
-    flex: 1, aspectRatio: aspect.square, borderRadius: radius.md,
-    borderWidth: 1.5, borderStyle: 'dashed', borderColor: color.haze,
-    alignItems: 'center', justifyContent: 'center', gap: 6,
-    backgroundColor: color.paperRaised,
-  },
-  slotText: { ...t.small, color: color.mute },
-});
-
-const hint = StyleSheet.create({
-  text: { ...t.small, color: color.mute, lineHeight: 17 },
-});
-
-const toggle = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, marginTop: space.lg },
-  box: {
-    width: 22, height: 22, borderRadius: 4, borderWidth: 1.5,
-    borderColor: color.haze, alignItems: 'center', justifyContent: 'center',
-    backgroundColor: color.paperRaised, marginTop: 1,
-  },
-  boxOn: { backgroundColor: color.signal, borderColor: color.signal },
-  label: { ...t.small, color: color.ink, flex: 1, lineHeight: 18 },
-});
-
-const nav = StyleSheet.create({
-  wrap: {
-    paddingHorizontal: space.lg, paddingTop: space.md,
-    borderTopWidth: 1, borderTopColor: color.haze,
-    backgroundColor: color.paper, gap: space.sm,
-  },
-  hint: { ...t.small, color: color.mute, textAlign: 'center' },
-});
-
-const done = StyleSheet.create({
-  wrap: {
-    flex: 1, backgroundColor: color.paper,
-    alignItems: 'center', justifyContent: 'center',
-    paddingHorizontal: space.xl, gap: space.lg,
-  },
-  circle: {
-    width: avatar.s64, height: avatar.s64, borderRadius: avatar.s64 / 2,
-    backgroundColor: color.success, alignItems: 'center', justifyContent: 'center',
-    marginBottom: space.sm,
-  },
-  title: { ...t.heading, color: color.ink, textAlign: 'center' },
-  sub: { ...t.body, color: color.mute, textAlign: 'center', lineHeight: 22 },
-});
-
-const ap = StyleSheet.create({
-  searchCityBtn:  { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingVertical: space.sm, marginTop: -space.sm },
-  searchCityText: { ...t.small, color: color.signal, fontWeight: '600' },
-});
+/** What somebody agrees to, in full and in print that is easy to read. */
+function Agreement({ title, intro, points, children }: React.PropsWithChildren<{ title: string; intro: string; points: string[] }>) {
+  return (
+    <View style={{ gap: 20 }}>
+      <View style={{ gap: 8 }}>
+        <Text style={s.sub}>Safety agreement. Please read and confirm both policies before submitting.</Text>
+        <Text accessibilityRole="header" style={s.policyTitle}>{title}</Text>
+      </View>
+      <Words as="strong">{intro}</Words>
+      <View style={{ gap: 14 }}>
+        {points.map((point) => (
+          <View key={point} style={s.point}>
+            <View style={s.dot} />
+            <Text style={s.pointText}>{point}</Text>
+          </View>
+        ))}
+      </View>
+      {children}
+    </View>
+  );
+}
 
 const s = StyleSheet.create({
-  infoTitle: { ...t.bodyStrong, color: color.ink, marginBottom: space.xs },
-  infoBody: { ...t.small, color: color.mute, lineHeight: 18 },
-  policyTitle: { ...t.bodyStrong, color: color.ink, marginBottom: space.sm },
-  policyBody: { ...t.small, color: color.mute, lineHeight: 18 },
-});
+  page: { flex: 1, backgroundColor: brand.paper },
+  middle: { justifyContent: 'center', gap: 20 },
+  pressed: { transform: [{ scale: 0.975 }], opacity: 0.88 },
+  line: { paddingHorizontal: PAD, paddingBottom: 10 },
+  asked: { gap: 14, paddingTop: 14 },
+  sub: { fontSize: 17, lineHeight: 25, letterSpacing: -0.3, color: QUIET },
+  hint: { fontSize: 15, lineHeight: 21, letterSpacing: -0.2, fontVariant: ['tabular-nums'], color: QUIET },
+  missing: { fontSize: 15, lineHeight: 20, fontWeight: '600', letterSpacing: -0.2, textAlign: 'center', color: brand.ink },
+  tall: { minHeight: 176, textAlignVertical: 'top' },
+  rate: { minHeight: 76, fontSize: 32, fontWeight: '900', letterSpacing: -1 },
+  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 
-const trn = StyleSheet.create({
-  row: {
-    flexDirection: 'row', alignItems: 'flex-start',
-    paddingVertical: space.sm, paddingHorizontal: space.md,
-    marginBottom: space.xs, backgroundColor: color.haze,
-    borderRadius: radius.md, gap: space.sm,
+  policyTitle: { fontSize: 32, lineHeight: 37, fontWeight: '900', letterSpacing: -1.3, color: brand.ink },
+  point: { flexDirection: 'row', gap: 14 },
+  dot: { width: dot.s8, height: dot.s8, borderRadius: dot.s8 / 2, marginTop: 9, backgroundColor: brand.ink },
+  pointText: { flex: 1, fontSize: 17, lineHeight: 26, letterSpacing: -0.3, color: brand.ink },
+  guidelines: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 60, borderRadius: 20, paddingHorizontal: 18, paddingVertical: 14, backgroundColor: brand.soft },
+  guidelinesText: { flex: 1, fontSize: 17, lineHeight: 23, fontWeight: '800', letterSpacing: -0.4, color: brand.ink },
+
+  gate: { paddingHorizontal: PAD, paddingTop: 14, gap: 16 },
+  gateFoot: {
+    paddingTop: 12, backgroundColor: brand.paper,
+    shadowColor: brand.ink, shadowOpacity: 0.12, shadowRadius: 20, shadowOffset: { width: 0, height: -6 }, elevation: 14,
   },
-  rowDone: { backgroundColor: `${color.signal}15` },
-  check: {
-    width: icon.s24, height: icon.s24, borderRadius: icon.s24 / 2,
-    borderWidth: 2, borderColor: color.haze,
-    alignItems: 'center', justifyContent: 'center',
-    flexShrink: 0, marginTop: 1,
-  },
-  checkDone: { backgroundColor: color.signal, borderColor: color.signal },
-  label: { ...t.body, color: color.ink, flex: 1, lineHeight: 20 },
-  labelDone: { color: color.mute, textDecorationLine: 'line-through' },
+  notice: { flexDirection: 'row', gap: 14, borderRadius: 20, padding: 18, marginBottom: 6, backgroundColor: brand.tint },
+  noticeText: { flex: 1, fontSize: 16, lineHeight: 23, fontWeight: '600', letterSpacing: -0.25, color: brand.ink },
+  item: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 60, borderRadius: 20, paddingHorizontal: 17, paddingVertical: 14 },
+  itemOpen: { backgroundColor: brand.soft },
+  itemMark: { width: avatar.s28, height: avatar.s28, borderRadius: avatar.s28 / 2, borderWidth: 2, borderColor: '#75757C', alignItems: 'center', justifyContent: 'center', backgroundColor: brand.paper },
+  itemMarkOn: { borderColor: brand.orange, backgroundColor: brand.orange },
+  itemText: { flex: 1, fontSize: 17, lineHeight: 23, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  itemDone: { fontWeight: '500', color: QUIET, textDecorationLine: 'line-through' },
 });

@@ -147,7 +147,7 @@ afterEach(() => {
 });
 
 type View = Awaited<ReturnType<typeof render>>;
-const WAITING = /^Waiting for reply — your message is in their requests\.$/;
+const WAITING = /^Waiting for reply\. Your message is in their requests\.$/;
 const READ_FAILED = 'Could not check message requests. Try again.';
 function banner(view: View) {
   const control = view.queryByTestId('telegraph-cancel-request');

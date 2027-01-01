@@ -1,9 +1,9 @@
 /** Finished deletions that somebody still has to look at. */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Text, TextInput, View } from 'react-native';
+import { Text } from 'react-native';
 import { closeDeletionReceipt, listDeletionReceipts, markText, type DeletionReceipt } from '../../services/adminDeletionReceipts.ts';
 import type { MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
-import { AdminButton, AdminError, adminStyles as a } from './AdminConsoleParts.tsx'; import { staffErrorCopy } from '../../lib/errorCopy.ts';
+import { AdminActions, AdminButton, AdminError, AdminField, AdminNotice, AdminRecord, AdminSection, StatusWord, adminLook as a } from './AdminKit.tsx'; import { staffErrorCopy } from '../../lib/errorCopy.ts'; import { dayOnly } from '../../lib/dateTime/dayTime.ts';
 
 type Load = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; rows: DeletionReceipt[]; more: boolean };
 
@@ -52,28 +52,24 @@ export function DeletionReceipts({ owner, version }: { owner: MessagingOwnerRequ
   }
 
   if (data.state === 'loading') return null;
-  const notice = unconfirmed && <Text style={a.formError} accessibilityRole="alert">Outcome unconfirmed. {unconfirmed}</Text>;
+  const notice = unconfirmed && <AdminNotice tone="bad"><Text style={a.error} accessibilityRole="alert">Outcome unconfirmed. {unconfirmed}</Text></AdminNotice>;
   if (data.state === 'error') return <>{notice}<AdminError message={`Couldn't load the finished deletions to check. ${staffErrorCopy(data.message, '')}`.trim()} onRetry={() => void load()} testID="receipts-error" /></>;
   if (data.rows.length === 0 && !data.more) return notice;
   return (
-    <View testID="deletion-receipts">
+    <AdminSection testID="deletion-receipts" title="Finished, still to check" note="These accounts are deleted. Something was not confirmed, so somebody has to look. Closing one removes nothing.">
       {notice}
-      <Text style={a.notice} accessibilityRole="header">Finished, still to check</Text>
-      <Text style={a.meta}>These accounts are deleted. Something was not confirmed, so somebody has to look. Closing one removes nothing.</Text>
       {data.rows.map(row => (
-        <View key={row.id} style={a.card} testID={`receipt-${row.id}`}>
-          <Text style={a.mono} selectable>Deletion receipt {row.id}</Text>
-          <Text style={a.meta}>Finished {new Date(row.completedAt).toLocaleDateString()}</Text>
-          {row.marks.map(mark => <Text key={mark} style={a.formError}>{markText(mark)}</Text>)}
-          {row.files.map(file => <Text key={`${file.bucket}/${file.path}`} style={a.mono} selectable>{file.bucket}/{file.path}</Text>)}
+        <AdminRecord key={row.id} testID={`receipt-${row.id}`} title={<Text style={[a.bodyStrong, { flexShrink: 1 }]} selectable>Deletion receipt {row.id}</Text>} meta={`Finished ${dayOnly(row.completedAt)}`} status={<StatusWord tone="wait" label="To check" />}>
+          {row.marks.map(mark => <Text key={mark} style={a.bodyStrong}>{markText(mark)}</Text>)}
+          {row.files.map(file => <Text key={`${file.bucket}/${file.path}`} style={a.code} selectable>{file.bucket}/{file.path}</Text>)}
           {row.fileCount > row.files.length && <Text style={a.meta}>and {row.fileCount - row.files.length} more file names</Text>}
-          <TextInput style={a.input} accessibilityLabel="What was checked before closing" placeholder="What was checked" value={reasons[row.id] ?? ''} editable={!busy}
+          <AdminField label="What was checked" accessibilityLabel="What was checked before closing" placeholder="What was checked" value={reasons[row.id] ?? ''} editable={!busy}
             onChangeText={value => setReasons(old => ({ ...old, [row.id]: value }))} testID={`receipt-reason-${row.id}`} />
-          <AdminButton label="Close receipt" disabled={busy || (reasons[row.id]?.trim().length ?? 0) < 3} testID={`receipt-close-${row.id}`} onPress={() => void close(row)} />
-          {failed?.id === row.id && <Text style={a.formError} accessibilityRole="alert">Not closed: {failed.message}</Text>}
-        </View>
+          <AdminActions><AdminButton label="Close receipt" tone="primary" disabled={busy || (reasons[row.id]?.trim().length ?? 0) < 3} testID={`receipt-close-${row.id}`} onPress={() => void close(row)} /></AdminActions>
+          {failed?.id === row.id && <Text style={a.error} accessibilityRole="alert">Not closed: {failed.message}</Text>}
+        </AdminRecord>
       ))}
       {data.more && <Text style={a.meta}>More finished deletions are waiting. Close some of these, then refresh to see them.</Text>}
-    </View>
+    </AdminSection>
   );
 }

@@ -15,13 +15,14 @@
  *   • No private moderation data (report-against-user counts, rejections, flags,
  *     safety history) — the card reads only the whitelisted TABLE-21 fields.
  *
- * Colour is never the only signal: every metric carries a glyph + text label
- * (§27). Palette matches the light "paper" passport surfaces (tokens.ts).
+ * Colour is never the only signal: every number carries its text label (§27).
+ * On ink, like the covers of the passport, with the counts in large print.
  */
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Award, CheckCircle2, MapPin, Sparkles } from 'lucide-react-native';
-import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
+import { brand, corner, displayText, voice } from '../../theme/brand.ts';
+import { PassportSecurityPattern } from '../../components/passport/PassportSecurityPattern.tsx';
+import { BookFacts, type BookFact } from './book.tsx';
 import {
   hasContributionSignal,
   type ContributionProjection,
@@ -34,27 +35,6 @@ export interface ContributionCardProps {
   testID?: string;
 }
 
-/** One metric tile — glyph + count + label. Rendered only for a real count. */
-function Metric({
-  glyph,
-  count,
-  label,
-}: {
-  glyph: React.ReactNode;
-  count: number;
-  label: string;
-}) {
-  return (
-    <View style={s.metric} accessibilityLabel={`${count} ${label}`}>
-      <View style={s.metricIcon}>{glyph}</View>
-      <Text style={s.metricValue}>{count}</Text>
-      <Text style={s.metricLabel} numberOfLines={2}>
-        {label}
-      </Text>
-    </View>
-  );
-}
-
 /**
  * The §20 card. Returns null when there is no positive signal to show, so the
  * caller can render it unconditionally.
@@ -63,64 +43,27 @@ export function ContributionCard({ data, testID }: ContributionCardProps) {
   if (!hasContributionSignal(data)) return null;
   const c = data as ContributionProjection;
 
-  const metrics: Array<{ key: string; glyph: React.ReactNode; count: number; label: string }> = [];
+  const facts: BookFact[] = [];
   if ((c.acceptedReports ?? 0) > 0) {
-    metrics.push({
-      key: 'accepted',
-      glyph: <CheckCircle2 size={icon.s16} color={color.success} />,
-      count: c.acceptedReports as number,
-      // TABLE 21 "accepted reports" = accepted intel contributions. Labelled
-      // "Accepted tips" for travelers so it reads as a positive contribution
-      // metric, never confusable with moderation reports.
-      label: 'Accepted tips',
-    });
+    // TABLE 21 "accepted reports" = accepted intel contributions. Labelled
+    // "Accepted tips" for travelers so it reads as a positive contribution
+    // metric, never confusable with moderation reports.
+    facts.push({ value: c.acceptedReports as number, label: 'Accepted tips' });
   }
-  if ((c.confirmations ?? 0) > 0) {
-    metrics.push({
-      key: 'confirmations',
-      glyph: <Sparkles size={icon.s16} color={color.deep} />,
-      count: c.confirmations as number,
-      label: 'Confirmations',
-    });
-  }
-  if ((c.hiddenGems ?? 0) > 0) {
-    metrics.push({
-      key: 'hidden',
-      glyph: <MapPin size={icon.s16} color={color.warn} />,
-      count: c.hiddenGems as number,
-      label: 'Hidden gems',
-    });
-  }
+  if ((c.confirmations ?? 0) > 0) facts.push({ value: c.confirmations as number, label: 'Confirmations' });
+  if ((c.hiddenGems ?? 0) > 0) facts.push({ value: c.hiddenGems as number, label: 'Hidden gems' });
 
   return (
     <View style={s.card} testID={testID ?? 'contribution-card'} accessibilityLabel="Contributions">
-      {/* Header — level + title */}
-      <View style={s.header}>
-        <View style={s.headerIcon}>
-          <Award size={icon.s18} color={color.warn} />
-        </View>
-        <View style={s.headerText}>
-          <Text style={s.title}>Contributions</Text>
-          {c.level ? (
-            <Text style={s.levelText} numberOfLines={1}>
-              {c.level}
-            </Text>
-          ) : (
-            <Text style={s.subtitle} numberOfLines={1}>
-              What you&apos;ve added to Rumazi
-            </Text>
-          )}
-        </View>
-      </View>
+      <PassportSecurityPattern color="#3C3C43" size={380} />
+      <Text accessibilityRole="header" style={s.title}>Contributions</Text>
+      {c.level ? (
+        <Text style={s.level}>{c.level}</Text>
+      ) : (
+        <Text style={s.lead}>What you&apos;ve added to Rumazi</Text>
+      )}
 
-      {/* Metrics row */}
-      {metrics.length > 0 ? (
-        <View style={s.metricsRow}>
-          {metrics.map((m) => (
-            <Metric key={m.key} glyph={m.glyph} count={m.count} label={m.label} />
-          ))}
-        </View>
-      ) : null}
+      {facts.length > 0 ? <BookFacts onInk facts={facts} style={s.facts} /> : null}
 
       {/* Top expertise */}
       {c.topExpertise.length > 0 ? (
@@ -129,9 +72,7 @@ export function ContributionCard({ data, testID }: ContributionCardProps) {
           <View style={s.chips}>
             {c.topExpertise.slice(0, 6).map((area) => (
               <View key={area} style={s.chip} accessibilityLabel={`Expertise: ${area}`}>
-                <Text style={s.chipText} numberOfLines={1}>
-                  {area}
-                </Text>
+                <Text style={s.chipText}>{area}</Text>
               </View>
             ))}
           </View>
@@ -142,70 +83,16 @@ export function ContributionCard({ data, testID }: ContributionCardProps) {
 }
 
 const s = StyleSheet.create({
-  card: {
-    marginHorizontal: space.lg,
-    marginTop: space.md,
-    backgroundColor: color.paperRaised,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: color.haze,
-    paddingHorizontal: space.md,
-    paddingVertical: space.md,
-    gap: space.md,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-  },
-  headerIcon: {
-    width: avatar.s36,
-    height: avatar.s36,
-    borderRadius: avatar.s36 / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(200,133,26,0.12)',
-  },
-  headerText: { flex: 1, gap: 1 },
-  title: { ...t.bodyStrong, color: color.ink, fontSize: 15 },
-  levelText: { ...t.small, color: color.warn, fontWeight: '700', fontSize: 12 },
-  subtitle: { ...t.small, color: color.mute, fontSize: 12 },
-
-  metricsRow: {
-    flexDirection: 'row',
-    gap: space.sm,
-  },
-  metric: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 2,
-    paddingVertical: space.sm,
-    borderRadius: radius.md,
-    backgroundColor: color.paper,
-    borderWidth: 1,
-    borderColor: color.haze,
-  },
-  metricIcon: { marginBottom: 2 },
-  metricValue: { ...t.title, fontSize: 20, color: color.ink },
-  metricLabel: { ...t.small, color: color.mute, fontSize: 11, textAlign: 'center' },
-
-  expertise: { gap: space.xs },
-  expertiseTitle: {
-    ...t.small,
-    color: color.mute,
-    fontFamily: 'Courier',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    fontSize: 11,
-  },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
-  chip: {
-    paddingHorizontal: space.sm,
-    paddingVertical: 4,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(10,61,74,0.08)',
-  },
-  chipText: { ...t.small, color: color.deep, fontSize: 12, fontWeight: '600' },
+  card: { marginHorizontal: 12, marginTop: 34, borderRadius: corner.card, overflow: 'hidden', backgroundColor: brand.ink, padding: 22 },
+  title: { ...voice.card, color: brand.paper },
+  level: { ...displayText(42), color: brand.accent, marginTop: 4 },
+  lead: { fontSize: 16, lineHeight: 23, fontWeight: '500', letterSpacing: -0.25, color: '#E4E4E8', marginTop: 4 },
+  facts: { marginTop: 22 },
+  expertise: { marginTop: 22, gap: 10 },
+  expertiseTitle: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.paper },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { borderRadius: 19, paddingHorizontal: 14, paddingVertical: 8, backgroundColor: brand.inkLine },
+  chipText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.paper },
 });
 
 export default ContributionCard;

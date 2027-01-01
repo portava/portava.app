@@ -11,7 +11,7 @@ jest.mock('react-native', () => {
   const R = require('react');
   const MockModal = ({ children, visible }: any) => (visible ? R.createElement(actual.View, null, children) : null);
   const immediate = () => ({ start: (cb?: (r: { finished: boolean }) => void) => cb?.({ finished: true }), stop() {}, reset() {} });
-  const MockAnimated = Object.assign({}, actual.Animated, { timing: immediate, spring: immediate });
+  const MockAnimated = Object.assign({}, actual.Animated, { timing: immediate, spring: immediate, loop: immediate });
   return new Proxy(actual, { get(target, prop, receiver) {
     if (prop === 'Modal') return MockModal;
     if (prop === 'ActivityIndicator') return () => null;
@@ -68,7 +68,7 @@ it('fills in the written day and hour of a source, and sends them as they were',
 
 it('names the meetup\'s own time and offers no other: a picked one was never sent', async () => {
   await choose({ id: 'm1', type: 'meetup', title: 'Dinner', confirmedTime: '2031-05-10T19:00:00' });
-  expect(screen.getByText("At the meetup's own time: Sat, May 10 · 07:00 PM.")).toBeTruthy();
+  expect(screen.getByText("At the meetup's own time: Sat, May 10 · 7:00 PM.")).toBeTruthy();
   expect(mockPickers).toEqual({});
 });
 

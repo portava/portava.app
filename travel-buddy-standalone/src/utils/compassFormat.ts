@@ -76,7 +76,7 @@ export function formatCompassEventDateRange(startsAt?: string | null, endsAt?: s
   const end = parseIso(endsAt);
   if (!end || end.getTime() <= start.getTime()) return eventWhen(startsAt, zone);
   const sameDay = splitIso(startsAt!, zone).dateStr === splitIso(endsAt!, zone).dateStr;
-  return `${eventWhen(startsAt, zone, false)} – ${sameDay ? eventClock(endsAt, zone) : eventWhen(endsAt, zone)}`;
+  return `${eventWhen(startsAt, zone, false)} to ${sameDay ? eventClock(endsAt, zone) : eventWhen(endsAt, zone)}`;
 }
 
 /** Compute a status label for an event based on its start/end times. */

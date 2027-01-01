@@ -147,14 +147,14 @@ describe('Gem detail — duplicate/missing canonical place', () => {
     useGemDetail.mockReturnValue({gem:baseGem, loading:false, error:null, refresh:jest.fn()});
     await render(<GemDetailScreen />);
     const button = (name: string) => screen.getByRole('button',{name});
-    const target = (name: string) => expect(button(name)).toHaveStyle({width:48,height:48});
+    const target = (name: string, size = 48) => expect(button(name)).toHaveStyle({width:size,height:size});
     target('Go Back');
     await fireEvent.press(button('Check In'));
-    target('Close visit verification');
+    target('Close visit verification', 44); // the close button all sheets share
     await fireEvent.press(button('Close visit verification'));
     expect(screen.queryByText('Verify Your Visit')).toBeNull();
     await fireEvent.press(button('Report'));
-    target('Close report');
+    target('Close report', 44);
     expect(button('Submit Report')).toBeDisabled();
     const choice = screen.getByRole('radio',{name:'Duplicate listing',checked:false});
     await fireEvent.press(choice);
@@ -192,13 +192,14 @@ describe('Gem detail — duplicate/missing canonical place', () => {
     );
 
     // Screen must not crash — gem name is visible.
-    expect(screen.getByText('Hidden Cove')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Hidden Cove' })).toBeTruthy();
 
     // About section renders using the gem's own description.
+    expect(screen.getByTestId('gem-about')).toBeTruthy();
     expect(screen.getByText('A peaceful hidden cove away from the crowds.')).toBeTruthy();
 
     // No enriched contact fields should appear — the place fetch returned null.
-    expect(screen.queryByText(/Provisional — verify on arrival/i)).toBeNull();
+    expect(screen.queryByText(/Provisional\. Verify on arrival/i)).toBeNull();
   });
 
   it('omits the About section entirely when the place resolves null and the gem has no description or category', async () => {
@@ -227,10 +228,10 @@ describe('Gem detail — duplicate/missing canonical place', () => {
     );
 
     // Screen must not crash — gem name is still visible.
-    expect(screen.getByText('Hidden Cove')).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'Hidden Cove' })).toBeTruthy();
 
-    // About section header must be absent — nothing to render in it.
-    expect(screen.queryByText('About')).toBeNull();
+    // The About section must be absent — nothing to render in it.
+    expect(screen.queryByTestId('gem-about')).toBeNull();
   });
 
   it('does not call getCanonicalPlace when the gem has no canonicalPlaceId', async () => {
@@ -250,7 +251,7 @@ describe('Gem detail — duplicate/missing canonical place', () => {
     });
 
     await render(<GemDetailScreen />);
-    await waitFor(() => expect(screen.getByText('Hidden Cove')).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('header', { name: 'Hidden Cove' })).toBeTruthy());
 
     // Effect guard (if (!gem?.canonicalPlaceId)) must prevent the fetch.
     expect(mockGetCanonicalPlace).not.toHaveBeenCalled();

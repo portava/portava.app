@@ -38,7 +38,8 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { space, radius, type as t } from '../../../theme/tokens.ts';
+import { space, type as t } from '../../../theme/tokens.ts';
+import { corner } from '../../../theme/brand.ts';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
 import { INBOX_BANDS_REFRESH_MS, deriveInboxBands, fetchInboxBandsRaw, fetchPlanZones, type InboxBandsData, type InboxBandsRaw, type PlanZones } from './inboxBandsApi.ts'; import { showMeetupDayTime } from '../../../lib/meetupTime.ts'; import { spokenValue } from '../../../lib/spokenValue.ts'; import { useTelegraphConnection } from '../connection/connectionMonitor.ts'; import { useReconnectCatchUp } from '../hooks/useReconnectCatchUp.ts';
 
@@ -138,7 +139,7 @@ export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: I
     <View style={styles.wrap} testID="telegraph-inbox-bands">
       {status !== null || statusFailed ? (
         <View testID="telegraph-band-status">
-          <Text style={styles.label}>YOUR STATUS</Text>
+          <Text style={styles.label}>Your status</Text>
           {statusFailed ? (
             <View style={styles.failedRow}>
               <Text style={styles.failed} testID="telegraph-band-status-failed">
@@ -156,7 +157,7 @@ export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: I
 
       {nearby ? (
         <View testID="telegraph-band-nearby">
-          <Text style={styles.label}>AVAILABLE NEARBY</Text>
+          <Text style={styles.label}>Available nearby</Text>
           <Text style={styles.line}>
             {nearby.count === 1 ? '1 person' : `${nearby.count} people`} from your circles and trips
             {nearby.availableNow > 0 ? ` · ${nearby.availableNow} free now` : ''}
@@ -166,14 +167,14 @@ export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: I
 
       {sessions.length > 0 ? (
         <View testID="telegraph-band-now">
-          <Text style={styles.label}>NOW</Text>
+          <Text style={styles.label}>Now</Text>
           {sessions.slice(0, 3).map((s) => (
             <Pressable
               key={s.sessionId}
               testID={`telegraph-band-now-${s.sessionId}`}
               accessibilityRole="button"
               accessibilityLabel={`Open ${s.title}`} accessibilityValue={spokenValue(s.state && s.state.toLowerCase())}
-              disabled={!onOpenThread}
+              disabled={!onOpenThread} style={({ pressed }) => [styles.open, pressed && styles.pressed]}
               onPress={() => onOpenThread?.(s.threadId)}
             >
               <Text style={styles.line} numberOfLines={1}>
@@ -187,7 +188,7 @@ export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: I
 
       {upcoming.length > 0 ? (
         <View testID="telegraph-band-upcoming">
-          <Text style={styles.label}>UPCOMING</Text>
+          <Text style={styles.label}>Upcoming</Text>
           {upcoming.slice(0, 3).map((m) => {
             const when = m.startsAt ? timeWord(m.startsAt, now) : showMeetupDayTime(m.chosen); // no moment: the day and hour that were chosen
             return (
@@ -196,7 +197,7 @@ export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: I
                 testID={`telegraph-band-upcoming-${m.id}`}
                 accessibilityRole="button"
                 accessibilityLabel={`Open ${m.title}`} accessibilityValue={spokenValue(when)}
-                disabled={!onOpenThread || !m.chatThreadId}
+                disabled={!onOpenThread || !m.chatThreadId} style={({ pressed }) => [styles.open, pressed && styles.pressed]}
                 onPress={() => (m.chatThreadId ? onOpenThread?.(m.chatThreadId) : undefined)}
               >
                 <Text style={styles.line} numberOfLines={1}>
@@ -216,18 +217,21 @@ function makeStyles(p: TelegraphPalette) {
   return StyleSheet.create({
     wrap: {
       marginHorizontal: space.lg,
-      marginBottom: space.sm,
-      padding: space.md,
-      borderRadius: radius.md,
-      backgroundColor: p.surfaceRaised,
-      gap: space.sm,
+      marginBottom: space.md,
+      paddingHorizontal: 18,
+      paddingVertical: space.lg,
+      borderRadius: corner.tile,
+      backgroundColor: p.haze,
+      gap: space.md,
     },
-    label: { ...t.small, color: p.mute, letterSpacing: 0.6, fontWeight: '700' },
-    line: { ...t.body, color: p.recvText },
+    label: { fontSize: 14, lineHeight: 19, letterSpacing: -0.15, color: p.mute, fontWeight: '600' },
+    line: { fontSize: 17, lineHeight: 23, letterSpacing: -0.35, fontWeight: '700', color: p.recvText },
+    open: { minHeight: 44, justifyContent: 'center' },
+    pressed: { opacity: 0.7 },
     failedRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' },
     failed: { ...t.body, color: p.mute, flexShrink: 1 },
     retry: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'flex-end' },
-    retryText: { ...t.body, color: p.operational, fontWeight: '600' },
+    retryText: { ...t.body, color: p.recvText, fontWeight: '800' },
   });
 }
 

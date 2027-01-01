@@ -68,10 +68,11 @@ describe('CREATE_PROPOSAL as the product builds it', () => {
 describe('mounted', () => {
   it('the votes card mounts the composer in both of its read states, and the trip screen mounts the votes card', () => {
     const card = readFileSync(join(HERE, '..', 'TripBallotsCard.tsx'), 'utf8');
-    assert.equal(card.match(/<TripProposalComposer key="proposal-composer" tripId=\{tripId\} propose=\{propose\} onProposed=\{\(\) => void rereadAfterProposal\(\)\} \/>/g)?.length, 2);
+    assert.equal(card.match(/const composer = <TripProposalComposer key="proposal-composer" tripId=\{tripId\} propose=\{propose\} onProposed=\{\(\) => void rereadAfterProposal\(\)\} \/>;/g)?.length, 1);
+    assert.equal(card.match(/^\s*\{composer\}$/gm)?.length, 2);
     const screen = readFileSync(join(HERE, '..', '..', '..', '..', '..', 'app', 'trip', '[id].tsx'), 'utf8');
     // The poll deep link scrolls to the measured container around the live card.
-    const poll = screen.match(/\{live && trip\.id \? <View onLayout=\{e => \{ sectionY\.current\.poll = e\.nativeEvent\.layout\.y; \}\}>([\s\S]*?)<\/View> : null\}/);
+    const poll = screen.match(/\{live && trip\.id \? <View ref=\{\(view\) => \{ spots\.current\.poll = view; \}\} onLayout=\{e => \{ sectionY\.current\.poll = e\.nativeEvent\.layout\.y; \}\}>([\s\S]*?)<\/View> : null\}/);
     assert.equal(poll?.[1].trim(), '<TripBallotsCard tripId={trip.id} load={cardReads?.decisions} isOwner={realTrip.ownerId === userId} />');
   });
 });

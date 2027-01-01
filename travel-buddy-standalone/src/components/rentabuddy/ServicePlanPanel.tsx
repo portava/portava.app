@@ -1,7 +1,6 @@
 import {RecurringDatesPanel} from './RecurringDatesPanel.tsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, Alert } from 'react-native';
-import { TextBox } from '../ui/TextBox.tsx';
+import { Alert, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 import {
   bookingServicePlans,
@@ -13,7 +12,10 @@ import {
   type ServiceOccurrence,
 } from '../../services/rentABuddy.ts';
 import { noReply } from '../../services/rentABuddyBookingErrors.ts';
-import { color, space, type as typography } from '../../theme/tokens.ts';
+import { brand, corner } from '../../theme/brand.ts';
+import { SettingsButton } from '../settings/SettingsUI.tsx';
+import { FieldBox } from './BookingForm.tsx';
+import { OfferRow, PAD, Panel, Words } from './BookingKit.tsx';
 import { buddyServiceName } from '../../lib/buddyServices.ts';
 import { formatISODay } from '../../lib/dateTime/formatters.ts';
 import { showClock } from '../../lib/meetupTime.ts'; import { typedToMinor } from '../../lib/currencyDigits.ts';
@@ -28,27 +30,7 @@ const dateTime = (value: string, zone?: string) =>
     minute: '2-digit',
     timeZoneName: 'short',
   });
-function Action({
-  label,
-  onPress,
-  disabled = false,
-}: {
-  label: string;
-  onPress: () => void;
-  disabled?: boolean;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={{ paddingVertical: space.sm }}
-    >
-      <Text style={{ ...typography.bodyStrong, color: disabled ? color.ink : color.deep }}>{label}</Text>
-    </Pressable>
-  );
-}
+const Action = SettingsButton;
 function Decision({
   plan,
   zone,
@@ -106,17 +88,14 @@ function Decision({
     });
   }
   return (
-    <View style={{ gap: space.xs }}>
-      <Text style={typography.bodyStrong}>
-        {handoff ? 'In-service handoff' : plan.kind==='team'?'Team service':'Multi-day service'} · {plan.state}
-      </Text>
+    <Panel style={styles.plan} title={`${handoff ? 'In-service handoff' : plan.kind==='team'?'Team service':'Multi-day service'} · ${plan.state}`}>
       {plan.occurrences.map((x) => (
-        <View key={x.id}>
-          <Text>
-            {dateTime(x.start, x.zone ?? zone)} – {dateTime(x.end, x.zone ?? zone)} · {x.buddy || x.buddyId} ·{' '}
+        <View key={x.id} style={styles.date}>
+          <Words as="strong">
+            {dateTime(x.start, x.zone ?? zone)} to {dateTime(x.end, x.zone ?? zone)} · {x.buddy || x.buddyId} ·{' '}
             {x.service}
-          </Text>
-          <Text>
+          </Words>
+          <Words>
             {x.place} · {money(x.price)} ·{' '}
             {x.role === 'date' ? 'Occurrence' : x.role === 'outgoing' ? 'Outgoing Buddy' : 'Incoming Buddy'} ·{' '}
             {x.failed
@@ -126,24 +105,25 @@ function Decision({
               : x.ready
                 ? 'Buddy accepted'
                 : x.status.replaceAll('_', ' ')}
-          </Text>
+          </Words>
           {x.settlementTerms && <View>
-            <Text>Designated tip for {x.buddy || x.buddyId} · {money(x.settlementTerms.tipMinor)}</Text>
-            {x.settlementTerms.milestones.map(m => <Text key={m.id}>{m.label} · {money(m.amountMinor)}</Text>)}
+            <Words>Designated tip for {x.buddy || x.buddyId} · {money(x.settlementTerms.tipMinor)}</Words>
+            {x.settlementTerms.milestones.map(m => <Words key={m.id}>{m.label} · {money(m.amountMinor)}</Words>)}
           </View>}
-          {x.replaces && <Text>Replacement offer for this occurrence</Text>}
+          {x.replaces && <Words>Replacement offer for this occurrence</Words>}
           {x.servedUntil && (
-            <Text>
-              Served {dateTime(x.servedFrom!, x.zone ?? zone)} – {dateTime(x.servedUntil, x.zone ?? zone)}
+            <Words>
+              Served {dateTime(x.servedFrom!, x.zone ?? zone)} to {dateTime(x.servedUntil, x.zone ?? zone)}
               {x.agreedMinor != null ? ' · ' + money(x.agreedMinor) : ' · Amount pending Finance review'}
-            </Text>
+            </Words>
           )}
-          {x.teamRole && <Text>{x.teamRole} · {x.essential?'Required':'Optional'}{plan.kind==='team'?(x.roleAccepted?' · Role accepted':' · Role acceptance pending'):''}</Text>}
+          {x.teamRole && <Words>{x.teamRole} · {x.essential?'Required':'Optional'}{plan.kind==='team'?(x.roleAccepted?' · Role accepted':' · Role acceptance pending'):''}</Words>}
           {plan.kind==='team' && x.mine && !x.roleAccepted && x.status==='requested' && reviewing &&
-            <Action label={'Accept role · '+x.teamRole} disabled={busy} onPress={()=>void run(()=>decideServicePlan(plan,'acceptTeamRole',undefined,undefined,undefined,x.id))}/>}
-          {x.financeHold && <Text>Settlement on hold</Text>}
+            <Action tone="ink" label={'Accept role · '+x.teamRole} disabled={busy} onPress={()=>void run(()=>decideServicePlan(plan,'acceptTeamRole',undefined,undefined,undefined,x.id))}/>}
+          {x.financeHold && <Words as="strong">Settlement on hold</Words>}
           {reviewing && plan.traveler && !handoff && x.ready && (
             <Action
+              tone="quiet"
               label={(keep.includes(x.id) ? 'Remove ' : 'Include ') + x.date}
               disabled={busy}
               onPress={() => toggle(x)}
@@ -152,21 +132,22 @@ function Decision({
         </View>
       ))}
       {handoff && (
-        <Text>
+        <Words>
           Agreed amount for outgoing service · {money(plan.outgoingMinor!)}. The incoming Buddy starts after a
           new in-person verification.
-        </Text>
+        </Words>
       )}
       {plan.traveler && reviewing && (
         <>
-          <Text>
+          <Words as="lead">
             Original {money(original)} · selected known total {money(total)}
-          </Text>
+          </Words>
           {missing.length>0 && <>
-            <Text>Missing required service · {missing.map(x=>x.date+' '+x.teamRole).join(', ')}</Text>
-            <Action label={partial?'Withdraw partial-plan consent':'Agree to omit these requirements at '+money(total)} onPress={()=>setPartial(!partial)}/>
+            <Words as="strong">Missing required service · {missing.map(x=>x.date+' '+x.teamRole).join(', ')}</Words>
+            <Action tone="paper" label={partial?'Withdraw partial-plan consent':'Agree to omit these requirements at '+money(total)} onPress={()=>setPartial(!partial)}/>
           </>}
           <Action
+            tone="ink"
             label={handoff ? 'Approve handoff terms'  : 'Confirm selected dates and total'}
             disabled={busy || !keep.length || unaccepted || (missing.length>0 && !partial) || (handoff && !plan.outgoingAgreed)}
             onPress={() => void run(() => partial ? decideServicePlan(plan,'confirm',keep,total,true) : decideServicePlan(plan,'confirm',keep,total))}
@@ -175,6 +156,7 @@ function Decision({
       )}
       {plan.traveler && ['review', 'reserved'].includes(plan.state) && (
         <Action
+          tone="danger"
           label="Decline proposed plan"
           disabled={busy}
           onPress={() =>
@@ -195,6 +177,7 @@ function Decision({
         plan.occurrences.some((x) => x.mine && x.role === 'outgoing') &&
         !plan.outgoingAgreed && (
           <Action
+            tone="ink"
             label="Agree to outgoing segment and amount"
             disabled={busy}
             onPress={() => void run(() => decideServicePlan(plan, 'agreeOutgoing'))}
@@ -205,6 +188,7 @@ function Decision({
         plan.state === 'review' &&
         plan.occurrences.some((x) => x.mine && x.role === 'incoming' && !x.ready) && (
           <Action
+            tone="ink"
             label="Accept remaining service and price"
             disabled={busy}
             onPress={() => void run(() => decideServicePlan(plan, 'acceptRemainder'))}
@@ -212,6 +196,7 @@ function Decision({
         )}
       {handoff && plan.state === 'reserved' && plan.traveler && (
         <Action
+          tone="ink"
           label="Open incoming booking for meetup"
           onPress={() =>
             router.push({
@@ -223,18 +208,18 @@ function Decision({
       )}
       {plan.traveler &&
         plan.history?.slice(0, -1).map((h) => (
-          <Text key={h.recordedAt}>
+          <Words key={h.recordedAt}>
             Earlier agreement · {h.selected.length} dates · {money(h.totalMinor)}
-          </Text>
+          </Words>
         ))}
       {decision && (
-        <Text>
+        <Words>
           Accepted plan · {money(decision.totalMinor)}
           {decision.pendingSettlement?.length ? ' known, additional settlement pending' : ''} · reference{' '}
           {plan.id}
-        </Text>
+        </Words>
       )}
-    </View>
+    </Panel>
   );
 }
 
@@ -339,7 +324,7 @@ export function ServicePlanPanel({
   }
   const retained = typedToMinor(share, 'USD');
   return (
-    <View style={{ paddingHorizontal: space.lg, gap: space.xs }}>
+    <View style={plans.length > 0 || booking.viewerIsTraveler || error ? styles.panel : undefined}>
       {plans.map((plan) => (
         <Decision key={plan.id + plan.token} plan={plan} zone={booking.timeZone} run={run} busy={busy} />
       ))}
@@ -360,11 +345,11 @@ export function ServicePlanPanel({
           {kind==='series' && recurring && <RecurringDatesPanel anchor={booking} choices={choices}
             onSelect={ids=>{setPicked(ids);setRecurring(false);}}/>}
           {choices.length === 0 && (
-            <Text>
+            <Words>
               {kind === 'handoff'
                 ? 'Request a new exact offer from the incoming Buddy for the remaining time.'
                 : 'Request exact offers for the dates you want to review together.'}
-            </Text>
+            </Words>
           )}
           {choices.length === 0 && (
             <Action
@@ -378,8 +363,9 @@ export function ServicePlanPanel({
             />
           )}
           {choices.map((b) => (
-            <Action
+            <OfferRow
               key={b.id}
+              chosen={picked.includes(b.id)}
               label={`${picked.includes(b.id) ? 'Selected' : 'Select'} · ${formatISODay(b.bookingDate, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' })} ${b.startTime ? showClock(b.startTime, 'numeric') : ''} · ${buddyServiceName(b.category)} · ${money(b.totalMinor ?? Math.round(b.totalUsd * 100))}`}
               onPress={() =>
                 setPicked((ids) =>
@@ -394,13 +380,13 @@ export function ServicePlanPanel({
           ))}
           {kind!=='handoff' && picked.length>0 && [booking,...choices.filter(b=>picked.includes(b.id))].map(b=>{
             const position=roles[b.id]??{name:b.category,essential:true};
-            return <View key={b.id}><Text>{formatISODay(b.bookingDate, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · {buddyServiceName(b.category)} · {b.meetingPlace}</Text>
-              <TextBox accessibilityLabel={'Service role for '+b.id} maxLength={80} value={position.name} onChangeText={name=>setRoles(r=>({...r,[b.id]:{...position,name}}))}/>
+            return <View key={b.id} style={styles.role}><Words as="strong">{formatISODay(b.bookingDate, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · {buddyServiceName(b.category)} · {b.meetingPlace}</Words>
+              <FieldBox accessibilityLabel={'Service role for '+b.id} maxLength={80} value={position.name} onChangeText={name=>setRoles(r=>({...r,[b.id]:{...position,name}}))}/>
               <Action label={position.essential?'Required · make optional':'Optional · make required'} onPress={()=>setRoles(r=>({...r,[b.id]:{...position,essential:!position.essential}}))}/>
             </View>;
           })}
           {kind === 'handoff' && choices.length > 0 && (
-            <TextBox
+            <FieldBox
               accessibilityLabel="Amount for outgoing service in USD"
               placeholder="Outgoing service amount in USD"
               keyboardType="decimal-pad"
@@ -410,6 +396,7 @@ export function ServicePlanPanel({
           )}
           {picked.length > 0 && (
             <Action
+              tone="ink"
               label="Prepare plan for review"
               disabled={
                 busy ||
@@ -426,10 +413,17 @@ export function ServicePlanPanel({
           )}
         </>
       )}
-      {!!error && <Text accessibilityRole="alert">{error}</Text>}
+      {!!error && <Words as="strong" accessibilityRole="alert">{error}</Words>}
       {(plans.length > 0 || !!error) && (
         <Action label="Refresh service plan" disabled={busy} onPress={() => void read()} />
       )}
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  panel: { paddingHorizontal: PAD, marginTop: 28, gap: 12 },
+  plan: { marginHorizontal: 0, marginTop: 0 },
+  date: { gap: 6, borderRadius: corner.ticket, padding: 16, backgroundColor: brand.paper },
+  role: { gap: 8 },
+});

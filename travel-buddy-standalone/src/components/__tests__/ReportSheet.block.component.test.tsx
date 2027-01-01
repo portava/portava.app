@@ -164,7 +164,7 @@ describe('ReportSheet — step-3 block CTA', () => {
 
     await waitFor(() => {
       expect(alertSpy).toHaveBeenCalledTimes(1);
-      expect(alertSpy).toHaveBeenCalledWith('Error', 'Block service unavailable');
+      expect(alertSpy).toHaveBeenCalledWith('There was a problem', 'Block service unavailable');
     });
   });
 
@@ -176,7 +176,7 @@ describe('ReportSheet — step-3 block CTA', () => {
     fireEvent.press(getByTestId('report-sheet-block-cta'));
 
     await waitFor(() => {
-      expect(alertSpy).toHaveBeenCalledWith('Error', 'Could not block user');
+      expect(alertSpy).toHaveBeenCalledWith('There was a problem', 'Could not block user');
     });
   });
 

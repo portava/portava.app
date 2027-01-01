@@ -7,12 +7,12 @@ const mockPressHandlers = new Map<string, () => void>();
 jest.mock('react-native', () => {
   const actual = jest.requireActual('react-native');
   const react = jest.requireActual<typeof import('react')>('react');
-  function RecordedTouchableOpacity(props: { testID?: string; onPress?: () => void }) {
+  function RecordedPressable(props: { testID?: string; onPress?: () => void }) {
     if (props.testID && props.onPress) mockPressHandlers.set(props.testID, props.onPress);
-    return react.createElement(actual.TouchableOpacity, props);
+    return react.createElement(actual.Pressable, props);
   }
   return new Proxy(actual, {get(target, name, receiver) {
-    return name === 'TouchableOpacity' ? RecordedTouchableOpacity : Reflect.get(target, name, receiver);
+    return name === 'Pressable' ? RecordedPressable : Reflect.get(target, name, receiver);
   }});
 });
 jest.mock('react-native-safe-area-context', () => ({
@@ -127,7 +127,7 @@ async function reason(text:string) {
   await fireEvent.changeText(await screen.findByTestId('reason-input'),text);
   await fireEvent.press(screen.getByTestId('reason-confirm-btn'));
 }
-const pages=[['flags',Flags,user],['reviews',Reviews,user],['settings',Settings,'Trust Settings'],['detail',Detail,'Confirm']] as const;
+const pages=[['flags',Flags,user],['reviews',Reviews,user],['settings',Settings,'Category weights'],['detail',Detail,'Confirm']] as const;
 for(const [title,Screen,item] of pages) {
   it(title+' waits for the admin role, then retires data on role loss',async()=>{
     mockRole=null;
@@ -259,7 +259,7 @@ it('denies a gaming action on an appeal returned in a flag page',async()=>{
   responder=()=>ok({flags:[{...row(),review_type:'appeal'}],total:1,page:1});
   await render(<Flags/>);
   await screen.findByTestId('gaming-flags-error');
-  expect(screen.queryByText('Mark Reviewed')).toBeNull();
+  expect(screen.queryByText('Mark reviewed')).toBeNull();
 });
 it('clears a flag note on backgrounding and checks permission when returning',async()=>{
   const listener=jest.spyOn(AppState,'addEventListener');
@@ -268,7 +268,7 @@ it('clears a flag note on backgrounding and checks permission when returning',as
   });
   responder=read;
   await render(<Flags/>);
-  await fireEvent.press(await screen.findByText('Mark Reviewed'));
+  await fireEvent.press(await screen.findByText('Mark reviewed'));
   await fireEvent.changeText(screen.getByTestId('reason-input'),'private note');
   await send('background');
   expect(screen.queryByTestId('reason-input')).toBeNull();
@@ -316,7 +316,7 @@ it('reconciles a mismatched gaming receipt without repeating the decision', asyn
   responder = c => c.init?.method === 'POST'
     ? ok({ ok: true, reviewId: other, status: 'dismissed' }) : read();
   await render(<Flags />);
-  await fireEvent.press(await screen.findByText('Mark Reviewed'));
+  await fireEvent.press(await screen.findByText('Mark reviewed'));
   await reason('close after review');
   await screen.findByTestId('gaming-flags-error');
   expect(screen.queryByText(user)).toBeNull();
@@ -328,7 +328,7 @@ it('reconciles a mismatched gaming receipt without repeating the decision', asyn
 it('rechecks the operator before posting a decision after delayed token renewal', async () => {
   responder = read;
   await render(<Flags />);
-  await fireEvent.press(await screen.findByText('Mark Reviewed'));
+  await fireEvent.press(await screen.findByText('Mark reviewed'));
   const token = hold<string>();
   jest.mocked(freshToken).mockReturnValueOnce(token.promise);
   await reason('reviewed by first operator');
@@ -379,7 +379,7 @@ it('shows the unseen flag after the last loaded decision, without an empty queue
   await render(<Flags />);
   await screen.findByTestId('gaming-flags-list');
   for (let i = 0; i < 30; i++) {
-    await fireEvent.press(screen.getAllByText('Mark Reviewed')[0]!);
+    await fireEvent.press(screen.getAllByText('Mark reviewed')[0]!);
     await fireEvent.press(screen.getByTestId('reason-confirm-btn'));
   }
   expect(posted()).toHaveLength(30);
@@ -415,7 +415,7 @@ describe('lifting a restriction', () => {
     jest.mocked(freshToken).mockResolvedValue(observedOwnerAccessToken(viewer, 'initial'));
     await render(<Detail/>);
     await reason('review account');
-    await screen.findByText('pending_review');
+    await screen.findByText('Pending review');
     expect(['Confirm', 'Dismiss', 'Lift'].map(seen)).toEqual([offered, offered, offered]);
     expect(seen(/your own trust score\. Another administrator/)).toBe(!offered);
   });

@@ -64,7 +64,7 @@ const removes = () => screen.queryAllByRole('button', { name: 'Remove attachment
 async function edit(photos: string[] | undefined, change: () => Promise<void>) {
   mine = written(photos);
   await render(<ReviewComposerScreen />);
-  await screen.findByText('Edit Your Review');
+  await screen.findByRole('header', { name: 'Edit Your Review' });
   await change();
   await act(async () => { fireEvent.press(screen.getByRole('button', { name: 'Update Review' })); });
   await waitFor(() => expect(sent).toHaveLength(1));

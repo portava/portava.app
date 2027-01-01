@@ -4,7 +4,7 @@
  *
  *   OFF — exactly today: Stamp is the first rail control, and Stamp, comment,
  *         save and the Stamp It count are all drawn; no Compass control; the
- *         place is a chip under the caption.
+ *         place opens the page of that place.
  *   ON  — Ask Compass is the first rail control; no Stamp/comment/save count
  *         and no Stamp It count; the place leads the left column and opens
  *         that place's perspectives through the §14 entry context.
@@ -91,7 +91,7 @@ describe('WatchItemOverlay — F2 overlay flag OFF is exactly today', () => {
     expect(labels).not.toContain('Ask Compass about this');
     expect(labels.indexOf('Stamp')).toBeLessThan(labels.indexOf('Comment'));
     for (const count of ['57', '23', '31', '44']) expect(screen.getByText(count)).toBeTruthy();
-    // the place is today's chip under the caption, not a header
+    // the place opens its own page, not its perspectives
     expect(screen.queryByTestId('watch-context-place')).toBeNull();
     expect(screen.getByLabelText('Go to An Thuong')).toBeTruthy();
   });
@@ -121,14 +121,16 @@ describe('WatchItemOverlay — F2 overlay flag ON', () => {
     expect(screen.getByTestId('watch-context-place')).toBeTruthy();
     expect(screen.getByLabelText("See An Thuong's perspectives")).toBeTruthy();
     expect(screen.queryByLabelText('Go to An Thuong')).toBeNull();
-    const texts = screen.getAllByText(/An Thuong · Da Nang|Jane Doe/).map((t) => t.props.children);
-    expect(texts[0]).toBe('An Thuong · Da Nang');
+    // The name in large print, its city under it, and only then the person.
+    const texts = screen.getAllByText(/^(An Thuong|Da Nang|Jane Doe)$/).map((t) => t.props.children);
+    expect(texts).toEqual(['An Thuong', 'Da Nang', 'Jane Doe']);
   });
 
   it('a label-only place (no canonical id) is drawn but not tappable', async () => {
     mockFlags = { MEDIA_WATCH_CONTEXT_OVERLAY_ENABLED: true };
     await render(<WatchItemOverlay item={makeItem({ id: 'item-4', place: { name: 'Kuta Beach', city: 'Denpasar', country: 'Indonesia' } })} {...PROPS} />);
-    expect(screen.getByText('Kuta Beach · Denpasar')).toBeTruthy();
+    expect(screen.getByText('Kuta Beach')).toBeTruthy();
+    expect(screen.getByText('Denpasar')).toBeTruthy();
     expect(screen.queryByLabelText("See Kuta Beach's perspectives")).toBeNull();
   });
 

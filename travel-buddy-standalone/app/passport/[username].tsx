@@ -1,15 +1,15 @@
 /**
  * app/passport/[username].tsx
- * Public-facing Passport viewer — passport document design.
- * Works without auth (read-only). Preserves all existing functionality.
+ * Somebody else's passport: the cover, the identity page and the travel story of the owner's own page, told from what
+ * the server sends this viewer. Works without auth (read-only).
  */
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
-  View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet, Alert, Platform,
+  View, Text, ScrollView, Pressable, StyleSheet, Alert, Platform, type FlatList,
 } from 'react-native'; import { Modal } from '../../src/components/ui/Modal.tsx';
 import { Redirect, useLocalSearchParams, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, MoreVertical } from 'lucide-react-native';
+import { Ban, Flag, MoreHorizontal, X } from 'lucide-react-native';
 import { getPublicShowcase, type ShowcaseStamp } from '../../src/services/stampShowcase';
 import { blockUser } from '../../src/services/blocks';
 import { openDirectThread } from '../../src/services/messaging'; import { chatNotOpened } from '../../src/features/telegraph/sharing/chatNotOpened.ts';
@@ -20,21 +20,21 @@ import { useFollow } from '../../src/hooks/useFollow';
 import { useHighlightRingState } from '../../src/hooks/useHighlightRingState';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { usePublicPassport } from '../../src/hooks/usePublicPassport';
-import { usePassportProjection } from '../../src/hooks/usePassportProjection.ts';
+import { usePassportProjection } from '../../src/hooks/usePassportProjection.ts'; import { readsPageAgain, type PassportNo } from '../../src/services/passportProjectionAsk.ts'; import { captureObservedOwnerSnapshot } from '../../src/services/observedOwnerSnapshot.ts'; import { useProjectionKeptFresh } from '../../src/hooks/useProjectionKeptFresh.ts';
 import {
+  MemoryDetail,
   PassportHomePreviews,
   PassportViewerMemoriesList,
   PassportViewerPlansList,
 } from '../../src/components/passport/PassportHomePreviews.tsx';
-import { PrivateProfileWall } from '../../src/components/privacy/PrivateProfileWall';
 import { HighlightViewer } from '../../src/components/HighlightViewer';
 import { PostcardsTab } from '../../src/components/PostcardsTab';
 import { StampsTab } from '../../src/components/StampsTab';
-import { MapTab } from '../../src/components/MapTab';
+import { MapTab } from '../../src/components/MapTab'; import { MapSentinelView } from '../../src/components/passport/TravelMapParts.tsx';
 import { resolveTabOrder, type PassportTabKey, TAB_LABELS } from '../../src/components/passport/passportTabs';
 import { resolveDisplayName, formatHandle, truncateDisplayName } from '../../src/utils/identity';
-import { space, radius, dot } from '../../src/theme/tokens';
-import { PP, PP_LABEL } from '../../src/theme/passportTokens';
+import { avatar, dot } from '../../src/theme/tokens';
+import { brand, corner, voice } from '../../src/theme/brand.ts';
 import type { PublicProfile } from '../../src/types/models';
 import { resolveViewerActions } from '../../src/features/passport/viewerActions.ts';
 import { usePassportViewedTelemetry } from '../../src/features/passport/usePassportViewedTelemetry.ts';
@@ -49,18 +49,25 @@ import { TripInvitePickerSheet } from '../../src/features/passport/TripInvitePic
 import { useCurrentTravelerState } from '../../src/components/passport/TravelerStateChip.tsx';
 import { PassportScrollView } from '../../src/components/passport/PassportScrollView.tsx';
 // New passport design components
-import { PublicStampShowcaseSection } from '../../src/components/stamps/PublicStampShowcaseSection';
+import { PassportStampShowcase } from '../../src/components/passport/PassportStampShowcase.tsx';
 import { PassportIdentityCard, PassportStatsRow } from '../../src/components/passport/PassportIdentityCard';
-import { PassportDivider } from '../../src/components/passport/PassportDivider';
+import { COVER_LAP, PASSPORT_COVER, PassportCover } from '../../src/components/passport/PassportCover.tsx';
+import { PassportWaitingPage } from '../../src/components/passport/PassportWaitingPage.tsx';
+import { PassportClosedPage, PassportSealedPage, PassportViewerBar } from '../../src/components/passport/PassportViewerPages.tsx';
+import { PassportTravelerWords } from '../../src/components/passport/PassportTravelerWords.tsx';
+import { PassportStory } from '../../src/components/passport/PassportStory.tsx';
+import { buildTravelStory } from '../../src/components/passport/travelStory.ts';
+import { visitorStory } from '../../src/components/passport/visitorStory.ts';
+import { useTripWindowClock } from '../../src/hooks/useTripWindowClock.ts';
 import { CircleSection } from '../../src/components/profile/CircleSection';
 import { UuidHandleRedirect, isUuidParam } from '../../src/components/profile/UuidHandleRedirect';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { usePlainBottomInset } from '../../src/hooks/useBottomInset'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { TryAgain } from '../../src/components/ui/TryAgain.tsx';
+import { usePlainBottomInset } from '../../src/hooks/useBottomInset'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 
 // Tab order is resolved from the owner's saved preference at render time.
 
 export default function PassportDeepLinkScreen() {
-  const scope = usePrivateSurfaceKey();
+  const scope = usePrivateSurfaceKey(); const [refused, setRefused] = useState<{ page: string; times: number; no: PassportNo } | null>(null); // the page begins again when the server says no to what stands on it
   const { username: rawUsername, stamp } = useLocalSearchParams<{ username: string; stamp?: string }>();
   if (typeof stamp === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(stamp)) {
     return <Redirect href={{pathname: '/stamp/[stampId]', params: {stampId: stamp}}} />;
@@ -71,7 +78,8 @@ export default function PassportDeepLinkScreen() {
   if (isUuidParam(rawUsername)) {
     return <UuidHandleRedirect userId={rawUsername} pathPrefix="/passport" />;
   }
-  return <PassportDocumentScreenInner key={JSON.stringify([scope, rawUsername])} />;
+  const page = JSON.stringify([scope, rawUsername]), before = refused?.page === page ? refused : null;
+  return <PassportDocumentScreenInner key={`${page}${before?.times ?? 0}`} answered={before?.no ?? null} onRefused={(no) => setRefused({ page, times: (before?.times ?? 0) + 1, no })} />;
 }
 
 function returnFromPassport() {
@@ -79,7 +87,10 @@ function returnFromPassport() {
   else router.replace('/(tabs)/' as any);
 }
 
-function PassportDocumentScreenInner() {
+const NO_TRIPS: { endDate: string | null }[] = [];
+
+function PassportDocumentScreenInner({ answered, onRefused }: { answered: PassportNo | null; onRefused: (no: PassportNo) => void }) {
+  'use no memo'; // The story is told from today, and today is not a dependency that a compiler can see.
   const { username: rawUsername, via } = useLocalSearchParams<{ username: string; via?: string }>();
   const username = (rawUsername ?? '').replace(/^@/, '');
 
@@ -89,7 +100,7 @@ function PassportDocumentScreenInner() {
   // fetch: the scan happened whether or not the passport then loads. The
   // marker never changes what is shown — the projection is re-fetched under
   // normal privacy policy (§25 "Scanning a QR never bypasses privacy policy").
-  const qrEmittedRef = React.useRef(false);
+  const qrEmittedRef = React.useRef(answered !== null);
   useEffect(() => {
     if (qrEmittedRef.current) return;
     if (!isQrScanEntry(via)) return;
@@ -98,7 +109,7 @@ function PassportDocumentScreenInner() {
   }, [via]);
 
   const {
-    profile, postcards, loading, error, isPrivate, isFriend, friendRequestPending,
+    profile, postcards, postcardsLoading, loading, error, isPrivate, isFriend, friendRequestPending,
     previewProfile, privateProfileId, notFound, isBlocked, postcardSentinel, reload,
   } = usePublicPassport(username);
   const { isAuthed, userId: viewerUserId } = useSession();
@@ -109,7 +120,6 @@ function PassportDocumentScreenInner() {
   const [showcaseItems, setShowcaseItems] = useState<ShowcaseStamp[] | null>(null);
   const [highlightViewerOpen, setHighlightViewerOpen] = useState(false);
   const [tab, setTab] = useState<PassportTabKey>('postcards');
-  const [statsIconOnly, setStatsIconOnly] = useState(false);
   const [availStatusSheetOpen, setAvailStatusSheetOpen] = useState(false);
   // Tracks a request sent this session so the header badge can flip to "Pending"
   // without a full data reload. Must live here — above all early returns.
@@ -140,7 +150,18 @@ function PassportDocumentScreenInner() {
   // TWO" Shared-Context entry / §18 Make-a-Plan, and the permitted Memories /
   // Plans the tabs render (F3). All privacy filtering is server-side; a
   // null/own id makes it a no-op. Called before any early return (Rules of Hooks).
-  const projection = usePassportProjection(profile?.id ?? null);
+  const projection = usePassportProjection(profile?.id ?? null); useProjectionKeptFresh(projection, isAuthed && !!profile && !isOwner);
+  // The server said no to this Passport after its name, photo and postcards had come: none of it stays. The page is read again from the
+  // beginning, before the next picture is drawn, and shows what the server says now. A block or a report chosen before still goes through.
+  const readSince = React.useRef(false), begunAgain = React.useRef<ReturnType<typeof captureObservedOwnerSnapshot>>(null);
+  React.useLayoutEffect(() => {
+    if (projection.data) readSince.current = true;
+    const no = projection.refused ?? null;
+    if (!no || !readsPageAgain({ no, answered, readSince: readSince.current })) return;
+    begunAgain.current = captureObservedOwnerSnapshot({ loginOnly: true });
+    onRefused(no);
+  }, [projection.data, projection.refused]); // eslint-disable-line react-hooks/exhaustive-deps
+  const stillTheirs = () => menuOwner.active || begunAgain.current?.isCurrent() === true;
 
   // F7 / §30: which viewer actions this Passport may OFFER comes from the
   // server projection's capabilities.actions — never from `isAuthed`. Fail
@@ -163,6 +184,24 @@ function PassportDocumentScreenInner() {
 
   const [inviteSheetOpen, setInviteSheetOpen] = useState(false);
 
+  // The travel story, from what this viewer was sent: the public postcards and the projection. Never more.
+  const here = currentTravelerState?.city ?? null;
+  const told = useMemo(() => (profile ? visitorStory(profile, postcards, projection.data, here) : null), [profile, postcards, projection.data, here]);
+  const now = useTripWindowClock(told?.input.trips ?? NO_TRIPS);
+  const today = new Date(now).toDateString();
+  // A new day, not a new millisecond.
+  const story = useMemo(() => (told ? buildTravelStory(told.input, now) : null), [told, today]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [openMemoryId, setOpenMemoryId] = useState<string | null>(null);
+  // Read from the projection each time: a memory that is no longer shared with this viewer closes.
+  const openMemory = openMemoryId ? projection.data?.memories?.find(memory => memory.id === openMemoryId) ?? null : null;
+  useEffect(() => { if (openMemoryId && !openMemory) setOpenMemoryId(null); }, [openMemoryId, openMemory]); // and it stays closed when it can be read again
+  const pageRef = React.useRef<FlatList<{ key: string }>>(null);
+  const tabsY = React.useRef(0);
+  const openTab = (key: PassportTabKey) => {
+    setTab(key);
+    requestAnimationFrame(() => pageRef.current?.scrollToOffset({ offset: Math.max(0, tabsY.current - 12), animated: true }));
+  };
+
   // Fetch the public showcase after profile is resolved.
   // Reset to null immediately so switching between users never shows stale stamps.
   useEffect(() => {
@@ -176,11 +215,6 @@ function PassportDocumentScreenInner() {
     });
     return () => { alive = false; };
   }, [profile, username]);
-
-  const handleScroll = useCallback((e: any) => {
-    navBarScrollHandler(e);
-    setStatsIconOnly(e.nativeEvent.contentOffset.y > 60);
-  }, [navBarScrollHandler]);
 
   // §32 follow_from_passport — a follow (not an unfollow) initiated here.
   const handleFollowPress = useCallback(async () => {
@@ -207,12 +241,12 @@ function PassportDocumentScreenInner() {
         });
         router.push(`/messages/${res.data.threadId}?${params.toString()}` as any);
       } else {
-        Alert.alert("Couldn't start conversation", chatNotOpened(res));
+        Alert.alert("Couldn't start conversation", chatNotOpened(res)); if (res.errorKind === 'forbidden') projection.reload(); // the server said no: what this page may offer is asked again at once
       }
     } finally {
       setMessageStarting(false);
     }
-  }, [profile, messageStarting]);
+  }, [profile, messageStarting, projection.reload]);
 
   const handleMorePress = useCallback(() => {
     if (!profile) return;
@@ -235,13 +269,13 @@ function PassportDocumentScreenInner() {
         {
           text: 'Block', style: 'destructive',
           onPress: async () => {
-            if (confirmed || !menuOwner.active) return;
+            if (confirmed || !stillTheirs()) return;
             confirmed = true;
             const res = await blockUser(profile.id).catch(() => ({ ok: false, error: undefined }));
             if (res.ok) {
               if (mounted.current) router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any);
             } else {
-              Alert.alert('Error', errorCopy(res.error, 'Could not block user'));
+              Alert.alert('There was a problem', errorCopy(res.error, 'Could not block user'));
             }
           },
         },
@@ -252,7 +286,7 @@ function PassportDocumentScreenInner() {
   async function doReport(reason: ReportReason) {
     if (!profile) return;
     const res = await submitReport({ targetUserId: profile.id, reason }).catch(() => ({ ok: false, error: undefined }));
-    if (!menuOwner.active) return;
+    if (!stillTheirs()) return;
     if (res.ok) Alert.alert('Report submitted', 'Thank you for helping keep the community safe.');
     else Alert.alert('Could not submit report', errorCopy(res.error, 'Please try again.'));
   }
@@ -261,40 +295,25 @@ function PassportDocumentScreenInner() {
 
   if (loading) {
     return (
-      <View style={[vs.container, { backgroundColor: PP.paperDeep, paddingTop: insets.top }]}>
-        <View style={vs.header}>
-          <Pressable onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel="Back" style={vs.backBtn} hitSlop={8}>
-            <ArrowLeft size={22} color={PP.ink} />
-          </Pressable>
-          <Text style={vs.headerTitle}>{formatHandle(username) ?? 'Passport'}</Text>
-          <View style={{ width: 38 }} />
-        </View>
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          <ActivityIndicator color={PP.ink} />
-        </View>
+      <View style={vs.container}>
+        <PassportViewerBar title={formatHandle(username) ?? 'Passport'} onBack={returnFromPassport} />
+        <PassportCover {...PASSPORT_COVER} overlap={COVER_LAP} />
+        <PassportWaitingPage />
       </View>
     );
   }
 
   if (notFound) {
     return (
-      <View style={[vs.container, { backgroundColor: PP.paperDeep, paddingTop: insets.top }]}>
-        <View style={vs.header}>
-          <Pressable onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel="Back" style={vs.backBtn} hitSlop={8}>
-            <ArrowLeft size={22} color={PP.ink} />
-          </Pressable>
-          <Text style={vs.headerTitle}>Not Found</Text>
-          <View style={{ width: 38 }} />
-        </View>
-        <View style={vs.stateCenter}>
-          <Text style={vs.stateIcon}>🔍</Text>
-          <Text style={vs.stateTitle}>No one here</Text>
-          <Text style={vs.stateSub}>@{username} doesn't exist.</Text>
-          <Pressable style={vs.homeBtn} accessibilityRole="button" onPress={() => router.replace('/(tabs)/' as any)}>
-            <Text style={vs.homeBtnText}>Go home</Text>
-          </Pressable>
-        </View>
-      </View>
+      <PassportClosedPage
+        title="Not found"
+        onBack={returnFromPassport}
+        scene="road"
+        lead="No one"
+        accent="here"
+        body={`@${username} doesn't exist.`}
+        action={{ label: 'Go home', onPress: () => router.replace('/(tabs)/' as any) }}
+      />
     );
   }
 
@@ -321,30 +340,21 @@ function PassportDocumentScreenInner() {
       createdAt: null,
     };
     return (
-      <View style={[vs.container, { backgroundColor: PP.paperDeep, paddingTop: insets.top }]}>
-        <View style={vs.header}>
-          <Pressable onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel="Back" style={vs.backBtn} hitSlop={8}>
-            <ArrowLeft size={22} color={PP.ink} />
-          </Pressable>
-          <Text style={vs.headerTitle}>{formatHandle(username) ?? 'Passport'}</Text>
-          <View style={{ width: 38 }} />
-        </View>
-        <View style={vs.headerRule} />
-        <ScrollView showsVerticalScrollIndicator={false}>
+      <View style={vs.container}>
+        <PassportViewerBar title={formatHandle(username) ?? 'Passport'} onBack={returnFromPassport} />
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: bottomInset + 32 }}>
+          <PassportCover {...PASSPORT_COVER} overlap={COVER_LAP} />
           {/* Header always visible — private only gates the content below */}
-          <PassportIdentityCard
-            profile={minProfile}
-            isOwner={false}
-          />
+          <View style={vs.lapped}>
+            <PassportIdentityCard
+              profile={minProfile}
+              isOwner={false}
+            />
+          </View>
           {/* Lock message + Add Friend CTA */}
-          <PrivateProfileWall
-            profile={{
-              id: wallPreviewId,
-              handle: wallPreviewHandle,
-              displayName: previewProfile?.displayName ?? null,
-              avatarUrl: previewProfile?.avatarUrl ?? null,
-            }}
-            friendRequestPending={friendRequestPending || requestSent}
+          <PassportSealedPage
+            userId={wallPreviewId}
+            pending={friendRequestPending || requestSent}
             isOwnProfile={isOwner}
             onRequestSent={() => setRequestSent(true)}
           />
@@ -355,39 +365,26 @@ function PassportDocumentScreenInner() {
 
   if (isBlocked) {
     return (
-      <View style={[vs.container, { backgroundColor: PP.paperDeep, paddingTop: insets.top }]}>
-        <View style={vs.header}>
-          <Pressable onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel="Back" style={vs.backBtn} hitSlop={8}>
-            <ArrowLeft size={22} color={PP.ink} />
-          </Pressable>
-          <Text style={vs.headerTitle}>{formatHandle(username) ?? 'Passport'}</Text>
-          <View style={{ width: 38 }} />
-        </View>
-        <View style={vs.stateCenter}>
-          <Text style={vs.stateIcon}>🚫</Text>
-          <Text style={vs.stateTitle}>Passport unavailable</Text>
-          <Text style={vs.stateSub}>This profile isn't available to you.</Text>
-        </View>
-      </View>
+      <PassportClosedPage
+        title={formatHandle(username) ?? 'Passport'}
+        onBack={returnFromPassport}
+        lead="Passport"
+        accent="unavailable"
+        body="This profile isn't available to you."
+      />
     );
   }
 
-  if (error || !profile) {
+  if (error || !profile || !story || !told) {
     return (
-      <View style={[vs.container, { backgroundColor: PP.paperDeep, paddingTop: insets.top }]}>
-        <View style={vs.header}>
-          <Pressable onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel="Back" style={vs.backBtn} hitSlop={8}>
-            <ArrowLeft size={22} color={PP.ink} />
-          </Pressable>
-          <Text style={vs.headerTitle}>Passport</Text>
-          <View style={{ width: 38 }} />
-        </View>
-        <View style={vs.stateCenter}>
-          <Text style={vs.stateTitle}>Couldn't load Passport</Text>
-          <Text style={vs.stateSub}>Check your connection.</Text>
-          <TryAgain onPress={reload} />
-        </View>
-      </View>
+      <PassportClosedPage
+        title="Passport"
+        onBack={returnFromPassport}
+        lead="Couldn't load"
+        accent="Passport"
+        body="Check your connection."
+        action={{ label: 'Try again', onPress: reload }}
+      />
     );
   }
 
@@ -407,38 +404,28 @@ function PassportDocumentScreenInner() {
     ...(showcaseItems ?? []).map((s) => s.city).filter(Boolean),
   ]).size;
 
+  // A wall that did not load, or that this visitor may not see, was not counted: a 0 would say there is nothing.
+  const uncounted = postcardSentinel !== null || postcardsLoading; const readAgain = postcardSentinel === 'load_failed' ? reload : undefined;
   const visitorStats = [
-    { n: postcards.length, label: 'Postcards' },
-    { n: countries,        label: 'Countries' },
-    { n: cities,           label: 'Cities' },
-    { n: follow.followersCount ?? '—', label: 'Followers' },
+    { n: uncounted ? '—' : postcards.length, label: 'Postcards' },
+    { n: uncounted && !countries ? '—' : countries, label: 'Countries' },
+    { n: uncounted && !cities ? '—' : cities, label: 'Cities' },
+    { n: follow.followersCount ?? '—', label: 'Followers', onPress: isAuthed ? () => router.push(`/followers?userId=${profile.id}&title=${encodeURIComponent(name)}` as any) : undefined },
   ];
 
-  return (
-    <View style={[vs.container, { backgroundColor: PP.paperDeep }]}>
-      {/* Nav header */}
-      <View style={[vs.header, { paddingTop: insets.top + 6 }]}>
-        <Pressable
-          onPress={returnFromPassport} accessibilityRole="button" accessibilityLabel="Back"
-          style={vs.backBtn}
-          hitSlop={8}
-        >
-          <ArrowLeft size={20} color={PP.ink} />
-        </Pressable>
-        <Text style={vs.headerTitle} numberOfLines={1}>
-          {truncateDisplayName(resolveDisplayName(profile))}
-        </Text>
-        {isAuthed && !isOwner ? (
-          <Pressable ref={menuFocus.opener} accessibilityRole="button" accessibilityState={{ expanded: moreMenuOpen }} style={vs.moreBtn} onPress={handleMorePress} hitSlop={8} accessibilityLabel="More options">
-            <MoreVertical size={20} color={PP.ink} />
-          </Pressable>
-        ) : (
-          <View style={{ width: 38 }} />
-        )}
-      </View>
+  const name = truncateDisplayName(resolveDisplayName(profile));
 
-      {/* Header rule */}
-      <View style={vs.headerRule} />
+  return (
+    <View style={vs.container}>
+      <PassportViewerBar
+        title={name}
+        onBack={returnFromPassport}
+        right={isAuthed && !isOwner ? (
+          <Pressable ref={menuFocus.opener} accessibilityRole="button" accessibilityState={{ expanded: moreMenuOpen }} aria-expanded={moreMenuOpen} style={({ pressed }) => [vs.moreBtn, pressed && vs.pressed]} onPress={handleMorePress} hitSlop={8} accessibilityLabel="More options">
+            <MoreHorizontal size={25} strokeWidth={2.3} color={brand.paper} />
+          </Pressable>
+        ) : undefined}
+      />
 
       {/* Overflow menu — Modal-based (not Alert.alert, which doesn't render
           multi-button dialogs reliably on web) */}
@@ -454,53 +441,62 @@ function PassportDocumentScreenInner() {
           menuFocus.onDismiss(); next?.();
         }}
       >
-        <View testID="passport-actions-content" style={vs.menuOverlay} accessibilityViewIsModal onAccessibilityEscape={dismissMenu}>
+        <View testID="passport-actions-content" style={[vs.menuOverlay, { paddingTop: insets.top + 54 }]} accessibilityViewIsModal onAccessibilityEscape={dismissMenu}>
           <Pressable style={StyleSheet.absoluteFill} accessible={false}
             onPress={dismissMenu} />
-          <View style={vs.menuCard}>
-            {reportPickerOpen ? (
-              (['spam', 'harassment', 'fake_account', 'other'] as ReportReason[]).map((reason, i) => (
-                <Pressable
-                  key={reason}
-                  accessibilityRole="button"
-                  style={[vs.menuItem, i > 0 && vs.menuItemBorder]}
-                  onPress={() => presentAfterMenu(() => void doReport(reason))}
-                >
-                  <Text style={vs.menuItemText}>
-                    {reason === 'spam' ? 'Spam'
-                      : reason === 'harassment' ? 'Harassment'
-                      : reason === 'fake_account' ? 'Fake account'
-                      : 'Other'}
-                  </Text>
-                </Pressable>
-              ))
-            ) : (
-              <>
-                <Pressable accessibilityRole="button" style={vs.menuItem} onPress={handleReportPress}>
-                  <Text style={vs.menuItemText}>Report</Text>
-                </Pressable>
-                <Pressable accessibilityRole="button" style={[vs.menuItem, vs.menuItemBorder]}
-                  onPress={() => presentAfterMenu(handleBlockPress)}>
-                  <Text style={[vs.menuItemText, { color: '#B91C1C' }]}>Block</Text>
-                </Pressable>
-              </>
-            )}
-            <Pressable accessibilityRole="button" style={[vs.menuItem, vs.menuItemBorder]}
-              onPress={dismissMenu}>
-              <Text style={vs.menuItemText}>Cancel</Text>
-            </Pressable>
+          <View style={vs.menuColumn} pointerEvents="box-none">
+            <View style={vs.menuCard}>
+              {reportPickerOpen ? (
+                (['spam', 'harassment', 'fake_account', 'other'] as ReportReason[]).map((reason) => (
+                  <Pressable
+                    key={reason}
+                    accessibilityRole="button"
+                    style={({ pressed }) => [vs.menuItem, pressed && vs.menuItemPressed]}
+                    onPress={() => presentAfterMenu(() => void doReport(reason))}
+                  >
+                    <Text style={vs.menuItemText}>
+                      {reason === 'spam' ? 'Spam'
+                        : reason === 'harassment' ? 'Harassment'
+                        : reason === 'fake_account' ? 'Fake account'
+                        : 'Other'}
+                    </Text>
+                  </Pressable>
+                ))
+              ) : (
+                <>
+                  <Pressable accessibilityRole="button" style={({ pressed }) => [vs.menuItem, pressed && vs.menuItemPressed]} onPress={handleReportPress}>
+                    <Flag size={20} strokeWidth={2.2} color={brand.ink} />
+                    <Text style={vs.menuItemText}>Report</Text>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" style={({ pressed }) => [vs.menuItem, pressed && vs.menuItemPressed]}
+                    onPress={() => presentAfterMenu(handleBlockPress)}>
+                    <Ban size={20} strokeWidth={2.2} color="#B91C1C" />
+                    <Text style={[vs.menuItemText, { color: '#B91C1C' }]}>Block</Text>
+                  </Pressable>
+                </>
+              )}
+              <Pressable accessibilityRole="button" style={({ pressed }) => [vs.menuItem, pressed && vs.menuItemPressed]}
+                onPress={dismissMenu}>
+                {reportPickerOpen ? null : <X size={20} strokeWidth={2.2} color={brand.ink} />}
+                <Text style={vs.menuItemText}>Cancel</Text>
+              </Pressable>
+            </View>
           </View>
         </View>
       </Modal>
 
       <PassportScrollView
+        scrollRef={pageRef}
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingBottom: bottomInset }}
+        contentContainerStyle={{ paddingBottom: bottomInset + 24 }}
         showsVerticalScrollIndicator={false}
-        onScroll={handleScroll}
+        onScroll={navBarScrollHandler}
         scrollEventThrottle={16}
       >
+        <PassportCover {...PASSPORT_COVER} overlap={COVER_LAP} />
+
         {/* ── Passport Identity Card ── */}
+        <View style={vs.lapped}>
         <PassportIdentityCard
           profile={profile}
           isOwner={false}
@@ -529,38 +525,57 @@ function PassportDocumentScreenInner() {
           travelerState={projection.data?.travelerState ?? null}
           onTravelerStatePress={currentTravelerState ? () => setAvailStatusSheetOpen(true) : undefined}
         />
+        </View>
         <PassportStatsRow
           profile={profile}
           isOwner={false}
           overrideStats={visitorStats}
-          onStatPress={(label) => {
-            if (label === 'Countries') setTab('map');
-            else if (label === 'Followers') {
-              router.push(`/followers?userId=${profile.id}&title=${encodeURIComponent(truncateDisplayName(resolveDisplayName(profile)))}` as any);
-            }
-          }}
-          iconOnly={statsIconOnly}
         />
 
+        {/* ── Who they are, in the words of their profile ── */}
+        <PassportTravelerWords profile={profile} />
+
         {/* ── Circle — mutual connections (visitor only) ── */}
-        {!isOwner && <CircleSection targetUserId={profile.id} />}
+        {!isOwner && <View style={vs.circle}><CircleSection targetUserId={profile.id} /></View>}
+
+        {/* ── The story so far ──
+             The recent stamps, the next trip and the memories of the projection are told here, with the postcards.
+             Its stamps have no page of their own to open: the projection sends no ids for them. Without an account
+             nothing but the postcards may be read, so an empty story would say more than we know: it is left out. */}
+        {isAuthed || !story.blank || postcardSentinel === 'load_failed' ? (
+          <PassportStory
+            story={story}
+            now={now}
+            name={name}
+            loading={(projection.loading || postcardsLoading) && story.blank}
+            unreadable={(isAuthed && !!projection.error) || postcardSentinel === 'load_failed'}
+            onRetry={() => { projection.reload(); if (postcardSentinel === 'load_failed') reload(); }}
+            olderStamps={told.olderStamps}
+            onOpenMemory={(memory) => setOpenMemoryId(memory.id)}
+            onOpenPostcards={() => openTab('postcards')}
+            onOpenTrips={() => openTab('plans')}
+          />
+        ) : null}
 
         {/* ── §3 Passport Home previews + §17/§18 viewer affordances ──
-             Recent stamps / Featured Journey / next Trip / memories, plus (for a
-             non-owner viewer) the "YOU TWO" Shared-Context entry and the
-             capability-gated Make-a-Plan action. Reads the shared projection
+             The Featured Journey, plus (for a non-owner viewer) the "YOU TWO"
+             Shared-Context entry and the capability-gated Make-a-Plan action. The
+             recent stamps, the next trip and the memories are in the story above.
+             Reads the shared projection
              fetched above; fails soft to nothing when the aggregate is
              unavailable. This is what makes SharedContextScreen reachable (F1). */}
         <PassportHomePreviews
           userId={profile.id}
           isOwner={isOwner}
-          otherName={truncateDisplayName(resolveDisplayName(profile))}
+          otherName={name}
           hookOverride={projection}
+          besideStory
         />
 
         {/* ── Featured stamps showcase (public, read-only) ── */}
         {isFlagEnabled('stamp_showcase_enabled') && showcaseItems && showcaseItems.length > 0 && (
-          <PublicStampShowcaseSection
+          <PassportStampShowcase
+            visitor
             items={showcaseItems}
             onPress={(item) => {
               router.push(`/stamp/${item.userStampId}` as any);
@@ -570,10 +585,11 @@ function PassportDocumentScreenInner() {
 
         {/* ── Document-style tab bar — order from owner's saved preference ── */}
         {(() => {
-          const tabOrder = resolveTabOrder(profile.passportTabOrder).filter(key => key !== 'destinations');
+          // The travel map is read for the person who looks (GET /me/passport/map). On somebody else's passport it
+          // would show the viewer's own countries and cities under that person's name, so only its owner gets it.
+          const tabOrder = resolveTabOrder(profile.passportTabOrder).filter(key => key !== 'destinations' && (isOwner || key !== 'map'));
           return (
-            <>
-              <PassportDivider />
+            <View onLayout={({ nativeEvent }) => { tabsY.current = nativeEvent.layout.y; }}>
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
@@ -582,21 +598,17 @@ function PassportDocumentScreenInner() {
               >
                 {tabOrder.map((key) => (
                   <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: Boolean(tab === key) }}
-                    key={key} style={vs.tabItem} onPress={() => setTab(key)}>
-                    <Text style={[vs.tabText, tab === key && vs.tabTextActive]}>
-                      {TAB_LABELS[key].toUpperCase()}
-                    </Text>
-                    {tab === key && <View style={vs.tabIndicator} />}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: Boolean(tab === key) }} aria-selected={tab === key}
+                    key={key} style={({ pressed }) => [vs.tabItem, tab === key && vs.tabItemActive, pressed && vs.pressed]} onPress={() => setTab(key)}>
+                    <Text style={[vs.tabText, tab === key && vs.tabTextActive]}>{TAB_LABELS[key]}</Text>
                   </Pressable>
                 ))}
               </ScrollView>
-              <View style={vs.tabRule} />
-              <View style={{ marginTop: space.md }}>
-                {tab === 'postcards' && <PostcardsTab postcards={postcards} isOwner={false} sentinel={postcardSentinel ?? undefined} />}
+              <View>
+                {tab === 'postcards' && <PostcardsTab postcards={postcards} isOwner={false} sentinel={postcardSentinel ?? undefined} loading={postcardsLoading} onRetry={readAgain} />}
                 {tab === 'stamps'    && <StampsTab stamps={[]} viewingUsername={username} viewingUserId={profile?.id} />}
-                {tab === 'map'       && <MapTab postcards={postcards} sentinel={postcardSentinel ?? undefined} />}
+                {tab === 'map' && isOwner && (postcardSentinel ? <MapSentinelView kind={postcardSentinel} onRetry={readAgain} /> : <MapTab postcards={postcards} />)}
                 {/* F3: render the memories/plans THIS viewer is permitted to
                     see from the server-filtered projection (not a hardcoded []).
                     The projection returns nothing when the owner hasn't shared
@@ -605,20 +617,22 @@ function PassportDocumentScreenInner() {
                 {tab === 'memories'  && (<>
                   <PassportViewerMemoriesList
                     memories={projection.data?.memories ?? []}
-                    loading={projection.loading}
+                    loading={projection.loading} onRetry={isAuthed && projection.error ? projection.reload : undefined}
                   />
                   <ProfileMemoryAlbums userId={profile.id} /></>)}
                 {tab === 'plans'     && (
                   <PassportViewerPlansList
                     plans={projection.data?.upcomingPlans ?? []}
-                    loading={projection.loading}
+                    loading={projection.loading} onRetry={isAuthed && projection.error ? projection.reload : undefined}
                   />
                 )}
               </View>
-            </>
+            </View>
           );
         })()}
       </PassportScrollView>
+
+      {openMemory ? <MemoryDetail memory={openMemory} onClose={() => setOpenMemoryId(null)} /> : null}
 
       <HighlightViewer
         visible={highlightViewerOpen}
@@ -633,7 +647,7 @@ function PassportDocumentScreenInner() {
           visible={inviteSheetOpen}
           onClose={() => setInviteSheetOpen(false)}
           subjectId={profile.id}
-          subjectName={truncateDisplayName(resolveDisplayName(profile))}
+          subjectName={name}
           viewerUserId={viewerUserId ?? null}
         />
       ) : null}
@@ -646,11 +660,11 @@ function PassportDocumentScreenInner() {
         animationType="fade"
         onRequestClose={() => setAvailStatusSheetOpen(false)}
       >
-        <View style={vs.sheetBackdrop}>
+        <View style={[vs.sheetBackdrop, { paddingBottom: insets.bottom + 16 }]}>
           <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={() => setAvailStatusSheetOpen(false)} />
           <View style={vs.sheetCard} testID="traveler-state-sheet">
             <View style={vs.sheetDot} />
-            <View style={{ flex: 1 }}>
+            <View style={vs.sheetText}>
               <Text style={vs.sheetPrimary}>
                 {currentTravelerState?.label ?? ''}
               </Text>
@@ -661,8 +675,8 @@ function PassportDocumentScreenInner() {
                 <Text style={vs.sheetSecondary}>Open to plans</Text>
               ) : null}
             </View>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close traveler status" onPress={() => setAvailStatusSheetOpen(false)} hitSlop={13}>
-              <ArrowLeft size={18} color={PP.inkMuted} style={{ transform: [{ rotate: '180deg' }] }} />
+            <Pressable accessibilityRole="button" accessibilityLabel="Close traveler status" onPress={() => setAvailStatusSheetOpen(false)} hitSlop={8} style={({ pressed }) => [vs.sheetClose, pressed && vs.pressed]}>
+              <X size={24} strokeWidth={2.3} color={brand.ink} />
             </Pressable>
           </View>
         </View>
@@ -672,91 +686,37 @@ function PassportDocumentScreenInner() {
 }
 
 const vs = StyleSheet.create({
-  container: { flex: 1 },
-  menuOverlay: {
-    flex: 1, backgroundColor: 'rgba(17,17,15,0.3)',
-    alignItems: 'flex-end', paddingTop: 60, paddingRight: 16,
-  },
-  menuCard: {
-    backgroundColor: PP.paper, borderRadius: radius.md,
-    borderWidth: 1, borderColor: PP.inkFaint, minWidth: 160, overflow: 'hidden',
-  },
-  menuItem: { minHeight: 48, justifyContent: 'center', paddingVertical: 12, paddingHorizontal: 16 },
-  menuItemText: { fontSize: 14, fontWeight: '600', color: PP.ink },
-  menuItemBorder: { borderTopWidth: 1, borderTopColor: PP.inkFaint },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 16, paddingBottom: 10,
-    backgroundColor: PP.paper,
-  },
-  headerRule: { height: 2, backgroundColor: PP.ink },
-  backBtn: { padding: 6, width: 38 },
-  headerTitle: {
-    fontFamily: 'Courier', fontSize: 13, fontWeight: '700',
-    color: PP.ink, flex: 1, textAlign: 'center',
-    letterSpacing: 0.5,
-  },
-  moreBtn: { padding: 6, width: 38, alignItems: 'center' },
+  // One column on a wide window, as wide as the traveler's own page beside the sidebar.
+  container: { flex: 1, width: '100%', maxWidth: 720, alignSelf: 'center', backgroundColor: brand.paper },
+  pressed: { opacity: 0.88, transform: [{ scale: 0.975 }] },
+  // The first page of the passport, over the lower edge of the cover. The page has a top margin of its own.
+  lapped: { marginTop: -COVER_LAP },
+  circle: { marginTop: 14 },
+  moreBtn: { width: avatar.s44, height: avatar.s44, alignItems: 'center', justifyContent: 'center' },
 
-  stateCenter: {
-    flex: 1, alignItems: 'center', justifyContent: 'center',
-    paddingHorizontal: space.xl, gap: space.md, minHeight: 300,
-  },
-  stateIcon: { fontSize: 48 },
-  stateTitle: { fontSize: 18, fontWeight: '700', color: PP.ink, textAlign: 'center' },
-  stateSub: { fontSize: 14, color: PP.inkMuted, textAlign: 'center', lineHeight: 20 },
-  homeBtn: {
-    marginTop: space.sm,
-    paddingVertical: space.md, paddingHorizontal: space.xl,
-    backgroundColor: PP.ink, borderRadius: radius.pill,
-  },
-  homeBtnText: { color: PP.paper, fontWeight: '700', fontSize: 14 },
+  menuOverlay: { flex: 1, backgroundColor: 'rgba(20,20,22,0.5)' },
+  menuColumn: { width: '100%', maxWidth: 720, alignSelf: 'center', alignItems: 'flex-end', paddingRight: 12 },
+  menuCard: { backgroundColor: brand.paper, borderRadius: corner.tile, minWidth: 230, maxWidth: 340, paddingVertical: 8, overflow: 'hidden' },
+  menuItem: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 13, paddingVertical: 12, paddingHorizontal: 20 },
+  menuItemPressed: { backgroundColor: brand.soft },
+  menuItemText: { ...voice.button, fontSize: 17, lineHeight: 22, color: brand.ink, flexShrink: 1 },
 
-  tabBar: { marginHorizontal: 16, marginTop: 4 },
-  tabBarContent: { flexDirection: 'row' },
-  tabItem: { paddingHorizontal: 12, alignItems: 'center', paddingVertical: 10, position: 'relative' },
-  tabText: { ...PP_LABEL, fontSize: 10, color: PP.inkMuted, letterSpacing: 1.5 },
-  tabTextActive: { color: PP.ink },
-  tabIndicator: {
-    position: 'absolute', bottom: 0, left: '20%', right: '20%',
-    height: 2, borderRadius: 1, backgroundColor: PP.inkLight,
-  },
-  tabRule: { height: 1, backgroundColor: PP.borderLight, marginHorizontal: 16 },
+  tabBar: { marginTop: 40, marginBottom: 18 },
+  tabBarContent: { flexDirection: 'row', paddingHorizontal: 16, gap: 6 },
+  tabItem: { minHeight: 46, justifyContent: 'center', paddingHorizontal: 17, borderRadius: 23, backgroundColor: brand.soft },
+  tabItemActive: { backgroundColor: brand.ink },
+  tabText: { ...voice.button, color: brand.ink },
+  tabTextActive: { color: brand.paper },
 
-  /* Read-only availability status sheet */
-  sheetBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.35)',
-    justifyContent: 'flex-end',
-    paddingHorizontal: 16,
-    paddingBottom: 32,
-  },
-  sheetCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: '#F0FAF4',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(34,197,94,0.3)',
-    padding: 16,
-  },
-  sheetDot: {
-    width: dot.s12,
-    height: dot.s12,
-    borderRadius: dot.s12 / 2,
-    backgroundColor: '#22C55E',
-  },
-  sheetPrimary: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#166534',
-  },
-  sheetSecondary: {
-    fontSize: 13,
-    color: '#166534',
-    marginTop: 2,
-  },
+  /* Read-only traveler status sheet */
+  sheetBackdrop: { flex: 1, backgroundColor: 'rgba(20,20,22,0.5)', justifyContent: 'flex-end', alignItems: 'center', paddingHorizontal: 12 },
+  sheetCard: { width: '100%', maxWidth: 560, flexDirection: 'row', alignItems: 'flex-start', gap: 14, backgroundColor: brand.paper, borderRadius: corner.card, paddingLeft: 22, paddingRight: 12, paddingTop: 18, paddingBottom: 24 },
+  // Green is the state itself: it is live.
+  sheetDot: { width: dot.s12, height: dot.s12, borderRadius: dot.s12 / 2, backgroundColor: '#22C55E', marginTop: 16 },
+  sheetText: { flex: 1, paddingTop: 6, gap: 4 },
+  sheetPrimary: { ...voice.section, color: brand.ink },
+  sheetSecondary: { fontSize: 17, lineHeight: 23, fontWeight: '500', color: brand.secondary },
+  sheetClose: { width: avatar.s44, height: avatar.s44, alignItems: 'center', justifyContent: 'center' },
 });
 
 // Testing mode WP-06 (HM-F14): the `memories` albums this viewer may see, under the

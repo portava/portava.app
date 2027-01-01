@@ -21,17 +21,17 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { WritingAssistControl } from '../../../src/platform/input-assistance/compass/WritingAssistControl.tsx';
 import { AI_WRITING_FIELD_IDS } from '../../../src/platform/input-assistance/compass/compassFields.ts';
 import {
-  View, Text, TextInput, Pressable, StyleSheet,
-  Switch, Alert, ActivityIndicator, Image, Platform,
+  View, Text, Pressable, StyleSheet,
+  Alert, ActivityIndicator, Image, Platform,
 } from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useMediaPicker } from '../../../src/hooks/useMediaPicker.ts'; import { useLeaveQuestion } from '../../../src/hooks/useLeaveQuestion.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  ArrowLeft, ChevronRight, ChevronLeft,
-  CalendarClock, MapPin, Settings2, Eye, FileEdit,
-  Users, Lock, Clock, Shield, Ticket, UserPlus, Camera, X, Sparkles,
+  ArrowLeft, ArrowRight, Check, Circle, CircleCheck, RotateCw,
+  CalendarClock, MapPin, Eye, FileEdit,
+  Users, Lock, Clock, Shield, Ticket, UserPlus, Camera, X, Sparkles, type LucideIcon,
 } from 'lucide-react-native';
 import {
   createEvent, createDraft, updateDraft, publishDraft, getDraft, inviteUserToEvent,
@@ -54,7 +54,18 @@ import { GEO_FIELD_IDS } from '../../../src/platform/input-assistance/geographic
 import { useInputAccountEpoch } from '../../../src/platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { currentDiscoveryScope } from '../../../src/services/discoveryViewerScope.ts';
 import { Avatar } from '../../../src/components/ui';
-import { color, space, radius, type as t, shadow, aspect, dot} from '../../../src/theme/tokens';
+import { aspect, avatar } from '../../../src/theme/tokens';
+import { brand, corner } from '../../../src/theme/brand.ts';
+import { PAGE_EDGE, PillButton, RoundButton } from '../../../src/components/events/EventKit.tsx';
+import { HangingName } from '../../../src/components/events/EventHero.tsx';
+import { EventPhoto } from '../../../src/components/events/EventPhoto.tsx';
+import { PhotoShade } from '../../../src/components/events/PhotoShade.tsx';
+import { ageWords, untilWords } from '../../../src/components/events/eventWords.ts';
+import { Choice, Choices, FieldGroup, FieldName, FieldNote } from '../../../src/components/events/FormKit.tsx';
+import { CoverBusy, CoverEmpty, Fact, PlaceButton, Remark, StepFoot, StepProgress, StepQuestion, SwitchRow, WhenTile, remarkText } from '../../../src/components/events/StepKit.tsx';
+import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
+import { FieldInput, people } from '../../../src/components/ui/formKit.tsx';
+import { TicketTear } from '../../../src/components/ui/Ticket.tsx';
 // Global Input Intelligence — Phase 5 (Creation). Inline, NON-BLOCKING duplicate
 // detection (§20/§55) + §23 validation on the event title. Degrades to nothing
 // when the (parallel-PR) endpoint is absent; never blocks or changes submit.
@@ -100,7 +111,19 @@ const STEP_LABELS: Record<Step, string> = {
   preview:   'Preview',
 };
 
-const VISIBILITIES: { key: EventVisibility; label: string; desc: string; icon: any }[] = [
+/** The one question of each step. Its last word hangs. */
+const QUESTIONS: Record<Exclude<Step, 'preview'>, { lead: string; accent: string; children?: string }> = {
+  basics:    { lead: 'What are you', accent: 'planning?' },
+  datetime:  { lead: 'When does it', accent: 'start?' },
+  location:  { lead: 'Where do people', accent: 'meet?' },
+  capacity:  { lead: 'How many can', accent: 'come?' },
+  age_trust: { lead: 'Who is it', accent: 'for?' },
+  privacy:   { lead: 'Who can see this', accent: 'event?' },
+  tickets:   { lead: 'Is this event free or', accent: 'ticketed?' },
+  invite:    { lead: 'Invite', accent: 'friends', children: 'Search by name or handle. Invites go out when you publish, and you can invite more from the event afterwards.' },
+};
+
+const VISIBILITIES: { key: EventVisibility; label: string; desc: string; icon: LucideIcon }[] = [
   { key: 'public',       label: 'Public',         desc: 'Anyone can discover & RSVP',                  icon: Eye },
   { key: 'friends_only', label: 'Friends only',    desc: 'Only your friends can see it',                icon: Users },
   { key: 'invite_only',  label: 'Invite only',     desc: 'Requires your approval to join',              icon: Lock },
@@ -265,6 +288,8 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
   const invitedIds = new Set(invitees.map((u) => u.id));
   const inviteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const [previewWidth, setPreviewWidth] = useState(300);
+
   const stepIndex = STEPS.indexOf(step);
   const isFirst = stepIndex === 0;
   const isLast = stepIndex === STEPS.length - 1;
@@ -425,8 +450,8 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     setCoverUploading(false);
     if (!up.ok || !up.url) {
       const uploadMsg =
-        up.errorKind === 'rate_limited' ? 'Too many uploads — please wait a moment and try again.' :
-        up.errorKind === 'invalid_payload' ? "This file couldn't be read — try a different photo." :
+        up.errorKind === 'rate_limited' ? 'Too many uploads. Please wait a moment and try again.' :
+        up.errorKind === 'invalid_payload' ? "This file couldn't be read. Try a different photo." :
         errorCopy(up.message, 'Could not upload cover photo');
       Alert.alert('Upload failed', uploadMsg);
       setCoverUri(null);
@@ -551,7 +576,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     if (state.pending === pending) state.pending = null;
     if (!currentDraft() || state.version !== revision) return false;
     if (failure) { setError(failure); return false; }
-    setDraftSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    setDraftSavedAt(new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
     return true;
   }
 
@@ -647,7 +672,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
       return;
     }
     if (!locationName.trim()) {
-      setError('Venue or location is required — pick a place on the Location step.');
+      setError('Venue or location is required. Pick a place on the Location step.');
       setStep('location');
       return;
     } if (!canChoose(visibility)) { setError(CHOOSE_AGAIN); setStep('privacy'); return; }
@@ -748,263 +773,218 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
   // The iPhone's swipe and Android's back button ask the same; not once this screen is done with its draft.
   useLeaveQuestion(!!title.trim() || draftBegun, go => { if (currentDraft()) handleDiscard(go); else go(); });
 
+  /** What is missing here is ringed as well as said at the foot. */
+  const missing = (words: RegExp) => !!error && words.test(error);
+
   return (
     <KeyboardSafeScrollView>
       <View style={[styles.container, { paddingTop: insets.top }]}>
+        <FrontStatusBar style="dark" />
         {/* Header */}
         <View style={styles.header}>
-          <Pressable onPress={() => handleDiscard()} hitSlop={8} style={styles.headerBtn} accessibilityRole="button" accessibilityLabel="Leave event creation">
-            <ArrowLeft size={22} color={color.ink} />
-          </Pressable>
+          <RoundButton icon={ArrowLeft} label="Leave event creation" onPress={() => handleDiscard()} />
           <View style={styles.headerMid}>
             <Text style={styles.headerTitle}>New Event</Text>
             {draftSavedAt && <Text style={styles.headerSaved}>Draft saved {draftSavedAt}</Text>}
           </View>
-          <Pressable
-            style={styles.headerBtn} hitSlop={10}
+          <RoundButton
+            icon={FileEdit} label="Save draft" busy={drafting}
+            tint={title.trim() ? brand.ink : '#8A8A92'}
             onPress={handleSaveDraft}
             disabled={drafting || !title.trim()}
-            accessibilityRole="button"
-            accessibilityLabel="Save draft"
-            accessibilityState={{ disabled: drafting || !title.trim(), busy: drafting }}
-          >
-            {drafting
-              ? <ActivityIndicator size="small" color={color.mute} />
-              : <FileEdit size={16} color={title.trim() ? color.ink : color.faint} />}
-          </Pressable>
+          />
         </View>
-
-        {/* Progress bar */}
-        <View style={styles.stepBar}>
-          {STEPS.map((st, i) => (
-            <View key={st} style={[styles.stepSeg, i <= stepIndex && styles.stepSegActive]} />
-          ))}
-        </View>
-        <View style={styles.stepLabelRow}>
-          <Text style={styles.stepCounter}>Step {stepIndex + 1} of {STEPS.length}</Text>
-          <Text style={styles.stepLabel}>{STEP_LABELS[step]}</Text>
-        </View>
+        <StepProgress at={stepIndex} of={STEPS.length} name={STEP_LABELS[step]} />
 
         <FormScrollView
+          key={step}
           style={{ flex: 1 }}
           contentContainerStyle={styles.body}
           keyboardShouldPersistTaps="handled"
         >
+          {step === 'preview' ? null : <StepQuestion {...QUESTIONS[step]} />}
 
           {/* ── Step 1: Basics ── */}
           {step === 'basics' && (
             <>
-              {/* Cover photo picker — Remove sits beside the picker, not inside it: a press
+              <FieldGroup>
+                <FieldName>Event title *</FieldName>
+                <FieldInput
+                  style={[styles.title, !title && styles.titleAsk]} wrong={missing(/^Title is required/)}
+                  placeholder="e.g. Sunset hike at Mount Batang" accessibilityLabel="Event title"
+                  value={title}
+                  onChangeText={(v) => { setTitle(v); scheduleSave(); }}
+                  maxLength={200}
+                  autoFocus
+                />
+                <CreationAssist
+                  duplicates={titleAssist.duplicates}
+                  validation={titleAssist.validation}
+                  onPickExisting={handlePickExistingEvent}
+                />
+                <StructuredValueChips
+                  chips={titleAssist.structuredValues.filter((c) => eventFormPatch(c.value, { startDateStr, startTime, endDateStr, endTime }) !== null)}
+                  onApply={applyStructuredValue}
+                />
+              </FieldGroup>
+
+              {/* Cover photo picker. Remove sits beside the picker, not inside it: a press
                   target is one accessibility element, so a nested button is unreachable. */}
-              <Text style={styles.label}>Cover photo</Text>
-              <View style={[styles.coverPicker, coverUri && styles.coverPickerFilled]}>
-                <Pressable
-                  style={styles.coverPickerAction}
-                  onPress={coverUploading ? undefined : handlePickCoverPhoto}
-                  disabled={coverUploading}
-                  accessibilityRole="button"
-                  accessibilityLabel={coverUri ? 'Replace cover photo' : 'Add cover photo'} accessibilityHint={coverUri ? undefined : '16:9 ratio looks best'}
-                  accessibilityState={{ disabled: coverUploading, busy: coverUploading }}
-                >
-                  {coverUri ? (
-                    <>
-                      <Image source={{ uri: coverUri }} style={styles.coverPickerImage} resizeMode="cover" />
-                      {coverUploading && (
-                        <View style={styles.coverPickerOverlay}>
-                          <ActivityIndicator color="#fff" />
-                          <Text style={styles.coverUploadingText}>Uploading…</Text>
-                        </View>
-                      )}
-                    </>
-                  ) : (
-                    <View style={styles.coverPickerEmpty}>
-                      <Camera size={28} color={color.mute} />
-                      <Text style={styles.coverPickerHint}>Tap to add a cover photo</Text>
-                      <Text style={styles.coverPickerSub}>16:9 ratio looks best</Text>
-                    </View>
-                  )}
-                </Pressable>
-                {coverUri && !coverUploading && (
-                  <Pressable style={styles.coverRemoveBtn} onPress={handleRemoveCoverPhoto} hitSlop={{ top: 8, right: 8, bottom: 14, left: 14 }} accessibilityRole="button" accessibilityLabel="Remove cover photo">
-                    <X size={14} color="#fff" />
+              <FieldGroup>
+                <FieldName>Cover photo</FieldName>
+                <View style={styles.cover}>
+                  <Pressable
+                    style={({ pressed }) => [styles.coverPress, pressed && styles.pressed]}
+                    onPress={coverUploading ? undefined : handlePickCoverPhoto}
+                    disabled={coverUploading}
+                    accessibilityRole="button"
+                    accessibilityLabel={coverUri ? 'Replace cover photo' : 'Add cover photo'} accessibilityHint={coverUri ? undefined : '16:9 ratio looks best'}
+                    accessibilityState={{ disabled: coverUploading, busy: coverUploading }}
+                  >
+                    {coverUri ? (
+                      <>
+                        <Image source={{ uri: coverUri }} style={styles.coverImage} resizeMode="cover" />
+                        {coverUploading ? <CoverBusy /> : (
+                          <View style={styles.coverReplace}>
+                            <Camera size={18} color={brand.ink} strokeWidth={2.4} />
+                            <Text style={styles.coverReplaceText}>Replace</Text>
+                          </View>
+                        )}
+                      </>
+                    ) : (
+                      <CoverEmpty category={category} text="Tap to add a cover photo" note="16:9 ratio looks best" />
+                    )}
                   </Pressable>
+                  {coverUri && !coverUploading && (
+                    <RoundButton icon={X} on="glass" label="Remove cover photo" onPress={handleRemoveCoverPhoto} style={styles.coverRemove} />
+                  )}
+                </View>
+                {coverUrl && !coverUploading && (
+                  <View style={styles.coverDone}>
+                    <Check size={18} color={brand.ink} strokeWidth={2.6} />
+                    <Text style={styles.coverDoneText}>Cover photo uploaded</Text>
+                  </View>
                 )}
-              </View>
-              {coverUrl && !coverUploading && (
-                <View style={styles.coverUploadedRow}>
-                  <Text style={styles.coverUploadedText}>✓ Cover photo uploaded</Text>
-                </View>
-              )}
+              </FieldGroup>
 
-              <Text style={styles.label}>Event title *</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="e.g. Sunset hike at Mount Batang" accessibilityLabel="Event title"
-                placeholderTextColor={color.mute}
-                value={title}
-                onChangeText={(v) => { setTitle(v); scheduleSave(); }}
-                maxLength={200}
-                autoFocus
-              />
+              <FieldGroup>
+                <FieldName>Description</FieldName>
+                <FieldInput
+                  placeholder="Tell people what to expect, what to bring, what's included…" accessibilityLabel="Description"
+                  value={description}
+                  onChangeText={(v) => { setDescription(v); scheduleSave(); }}
+                  maxLength={2000}
+                  multiline
+                  numberOfLines={5}
+                  textAlignVertical="top"
+                />
+                <WritingAssistControl context="event_description" fieldId={AI_WRITING_FIELD_IDS.eventDescription}
+                  text={description} disabled={saving} onInsert={value => { setDescription(value); scheduleSave(); }} />
+              </FieldGroup>
 
-              <CreationAssist
-                duplicates={titleAssist.duplicates}
-                validation={titleAssist.validation}
-                onPickExisting={handlePickExistingEvent}
-              />
-              <StructuredValueChips
-                chips={titleAssist.structuredValues.filter((c) => eventFormPatch(c.value, { startDateStr, startTime, endDateStr, endTime }) !== null)}
-                onApply={applyStructuredValue}
-              />
-
-              {/* ── Compass category hints ── */}
-              {compassSuggestions.filter((s) => !dismissedSuggestions.has(s.category)).length > 0 && (
-                <View style={styles.compassHintsRow}>
-                  <View style={styles.compassHintsLabel}>
-                    <Sparkles size={10} color={color.signal} />
-                    <Text style={styles.compassHintsLabelText}>Compass suggests:</Text>
+              <FieldGroup>
+                <FieldName>Category</FieldName>
+                <FieldInput
+                  placeholder="e.g. Hiking, Food, Nightlife, Music…" accessibilityLabel="Category"
+                  value={category}
+                  onChangeText={(v) => { setCategory(v); scheduleSave(); }}
+                  maxLength={60}
+                />
+                {/* ── Compass category hints ── */}
+                {compassSuggestions.filter((s) => !dismissedSuggestions.has(s.category)).length > 0 && (
+                  <View style={styles.hints}>
+                    <View style={styles.hintsName}>
+                      <Sparkles size={18} color={brand.ink} strokeWidth={2.2} />
+                      <Text style={styles.hintsText}>Compass suggests:</Text>
+                    </View>
+                    <View style={styles.hintChips}>
+                      {compassSuggestions
+                        .filter((s) => !dismissedSuggestions.has(s.category))
+                        .map((s) => (
+                          <View key={s.category} style={styles.hintChip}>
+                            <Pressable accessibilityRole="button"
+                              style={styles.hintTake}
+                              onPress={() => {
+                                setCategory(s.category);
+                                if (s.vibe) setVibe(s.vibe);
+                                setDismissedSuggestions((prev) => {
+                                  const next = new Set(prev);
+                                  next.add(s.category);
+                                  return next;
+                                });
+                                scheduleSave();
+                              }}
+                            >
+                              <Text style={styles.hintChipText}>{codeWords(s.category)}</Text>
+                            </Pressable>
+                            <Pressable
+                              style={styles.hintDrop}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Dismiss ${s.category} suggestion`}
+                              onPress={() => {
+                                setDismissedSuggestions((prev) => {
+                                  const next = new Set(prev);
+                                  next.add(s.category);
+                                  return next;
+                                });
+                              }}
+                            >
+                              <X size={16} color={brand.ink} strokeWidth={2.4} />
+                            </Pressable>
+                          </View>
+                        ))}
+                    </View>
                   </View>
-                  <View style={styles.compassChips}>
-                    {compassSuggestions
-                      .filter((s) => !dismissedSuggestions.has(s.category))
-                      .map((s) => (
-                        <View key={s.category} style={styles.compassChip}>
-                          <Pressable accessibilityRole="button"
-                            style={styles.compassChipInner}
-                            onPress={() => {
-                              setCategory(s.category);
-                              if (s.vibe) setVibe(s.vibe);
-                              setDismissedSuggestions((prev) => {
-                                const next = new Set(prev);
-                                next.add(s.category);
-                                return next;
-                              });
-                              scheduleSave();
-                            }}
-                          >
-                            <Text style={styles.compassChipText}>{codeWords(s.category)}</Text>
-                          </Pressable>
-                          <Pressable
-                            hitSlop={6}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Dismiss ${s.category} suggestion`}
-                            onPress={() => {
-                              setDismissedSuggestions((prev) => {
-                                const next = new Set(prev);
-                                next.add(s.category);
-                                return next;
-                              });
-                            }}
-                          >
-                            <X size={10} color={color.mute} />
-                          </Pressable>
-                        </View>
-                      ))}
-                  </View>
-                </View>
-              )}
-
-              <Text style={styles.label}>Description</Text>
-              <TextInput
-                style={[styles.input, styles.textarea]}
-                placeholder="Tell people what to expect, what to bring, what's included…" accessibilityLabel="Description"
-                placeholderTextColor={color.mute}
-                value={description}
-                onChangeText={(v) => { setDescription(v); scheduleSave(); }}
-                maxLength={2000}
-                multiline
-                numberOfLines={5}
-                textAlignVertical="top"
-              />
-              <WritingAssistControl context="event_description" fieldId={AI_WRITING_FIELD_IDS.eventDescription}
-                text={description} disabled={saving} onInsert={value => { setDescription(value); scheduleSave(); }} />
-              <Text style={styles.label}>Category</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="e.g. Hiking, Food, Nightlife, Music…" accessibilityLabel="Category"
-                placeholderTextColor={color.mute}
-                value={category}
-                onChangeText={(v) => { setCategory(v); scheduleSave(); }}
-                maxLength={60}
-              />
+                )}
+              </FieldGroup>
             </>
           )}
 
           {/* ── Step 2: Date & Time ── */}
           {step === 'datetime' && (
             <>
-              <Text style={styles.label}>Start date & time</Text>
-              <View style={{ flexDirection: 'row', gap: space.sm }}>
-                <Pressable
-                  style={[styles.input, styles.locationRow, { flex: 1.4 }]}
-                  onPress={() => setDtPicker('startDate')}
-                  accessibilityRole="button"
-                  accessibilityLabel={startDateStr ? `Start date: ${formatDateLabel(startDateStr)}` : 'Pick a start date'}
-                >
-                  <CalendarClock size={14} color={startDateStr ? color.signal : color.mute} />
-                  <Text style={[styles.locationText, !startDateStr && styles.placeholder]} numberOfLines={1}>
-                    {startDateStr ? formatDateLabel(startDateStr) : 'Pick date'}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  style={[styles.input, styles.locationRow, { flex: 1 }]}
-                  onPress={() => setDtPicker('startTime')}
-                  accessibilityRole="button"
-                  accessibilityLabel={startTime ? `Start time: ${formatTimeLabel(startTime)}` : 'Pick a start time'}
-                >
-                  <Clock size={14} color={startTime ? color.signal : color.mute} />
-                  <Text style={[styles.locationText, !startTime && styles.placeholder]} numberOfLines={1}>
-                    {startTime ? formatTimeLabel(startTime) : 'Pick time'}
-                  </Text>
-                </Pressable>
-              </View>
+              <FieldGroup>
+                <FieldName>Start date & time</FieldName>
+                <View style={styles.pair}>
+                  <WhenTile icon={CalendarClock} empty="Pick date" value={startDateStr ? formatDateLabel(startDateStr) : null} wrong={!!error && !startDateStr}
+                    onPress={() => setDtPicker('startDate')}
+                    label={startDateStr ? `Start date: ${formatDateLabel(startDateStr)}` : 'Pick a start date'} />
+                  <WhenTile icon={Clock} empty="Pick time" value={startTime ? formatTimeLabel(startTime) : null} wrong={!!error && !startTime}
+                    onPress={() => setDtPicker('startTime')}
+                    label={startTime ? `Start time: ${formatTimeLabel(startTime)}` : 'Pick a start time'} />
+                </View>
+              </FieldGroup>
 
-              <Text style={styles.label}>End date & time (optional)</Text>
-              <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center' }}>
-                <Pressable
-                  style={[styles.input, styles.locationRow, { flex: 1.4 }]}
-                  onPress={() => setDtPicker('endDate')}
-                  accessibilityRole="button"
-                  accessibilityLabel={endDateStr ? `End date: ${formatDateLabel(endDateStr)}` : 'Pick an end date'}
-                >
-                  <CalendarClock size={14} color={endDateStr ? color.signal : color.mute} />
-                  <Text style={[styles.locationText, !endDateStr && styles.placeholder]} numberOfLines={1}>
-                    {endDateStr ? formatDateLabel(endDateStr) : 'Pick date'}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  style={[styles.input, styles.locationRow, { flex: 1 }]}
-                  onPress={() => setDtPicker('endTime')}
-                  accessibilityRole="button"
-                  accessibilityLabel={endTime ? `End time: ${formatTimeLabel(endTime)}` : 'Pick an end time'}
-                >
-                  <Clock size={14} color={endTime ? color.signal : color.mute} />
-                  <Text style={[styles.locationText, !endTime && styles.placeholder]} numberOfLines={1}>
-                    {endTime ? formatTimeLabel(endTime) : 'Pick time'}
-                  </Text>
-                </Pressable>
-                {(endDateStr || endTime) ? (
+              <FieldGroup>
+                <FieldName right={(endDateStr || endTime) ? (
                   <Pressable
-                    hitSlop={8}
+                    style={styles.clear}
                     onPress={() => { setEndDateStr(''); setEndTime(''); scheduleSave(); }}
                     accessibilityRole="button"
                     accessibilityLabel="Clear end date and time"
                   >
-                    <X size={15} color={color.mute} />
+                    <Text style={styles.clearText}>Clear</Text>
                   </Pressable>
-                ) : null}
-              </View>
+                ) : null}>End date & time (optional)</FieldName>
+                <View style={styles.pair}>
+                  <WhenTile icon={CalendarClock} empty="Pick date" value={endDateStr ? formatDateLabel(endDateStr) : null}
+                    onPress={() => setDtPicker('endDate')}
+                    label={endDateStr ? `End date: ${formatDateLabel(endDateStr)}` : 'Pick an end date'} />
+                  <WhenTile icon={Clock} empty="Pick time" value={endTime ? formatTimeLabel(endTime) : null}
+                    onPress={() => setDtPicker('endTime')}
+                    label={endTime ? `End time: ${formatTimeLabel(endTime)}` : 'Pick an end time'} />
+                </View>
+              </FieldGroup>
 
               {startDate && (
-                <View style={styles.infoBox}>
-                  <Clock size={14} color={color.mute} />
-                  <Text style={styles.infoText}>
+                <Remark icon={Clock}>
+                  <Text style={remarkText}>
                     {eventWhen(startDate.toISOString(), locationTimezone, false)}
-                    {endDate ? ` – ${eventWhen(endDate.toISOString(), locationTimezone, false)}` : ''}
+                    {endDate ? ` to ${eventWhen(endDate.toISOString(), locationTimezone, false)}` : ''}
                     {` · ${zoneWords(locationTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone)}`}
-                    {!locationTimezone ? ' (device time — pick a location in Step 3 for local time)' : ''}
+                    {!locationTimezone ? ' (device time, pick a location in Step 3 for local time)' : ''}
                   </Text>
-                </View>
+                </Remark>
               )}
 
               <GlobalCalendarPicker
@@ -1069,22 +1049,18 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
           {/* ── Step 3: Location ── */}
           {step === 'location' && (
             <>
-              {/* QA round 2, bug 5: the server requires this field; the form never said so. */}
-              <Text style={styles.label}>Venue or location *</Text>
-              <Pressable accessibilityRole="button"
-                style={[styles.input, styles.locationRow]}
-                onPress={() => {
-                  locationLifetime.current.generation += 1;
-                  locationLifetime.current.open = true;
-                  setLocationPickerVisible(true);
-                }}
-              >
-                <MapPin size={14} color={color.mute} />
-                <Text style={[styles.locationText, !locationName && styles.placeholder]} numberOfLines={1}>
-                  {locationName || 'Search for a venue, landmark, or address…'}
-                </Text>
-                <ChevronRight size={14} color={color.mute} />
-              </Pressable>
+              <FieldGroup>
+                {/* QA round 2, bug 5: the server requires this field; the form never said so. */}
+                <FieldName>Venue or location *</FieldName>
+                <PlaceButton
+                  name={locationName} city={city} empty="Search for a venue, landmark, or address…" wrong={missing(/^Venue or location/)}
+                  onPress={() => {
+                    locationLifetime.current.generation += 1;
+                    locationLifetime.current.open = true;
+                    setLocationPickerVisible(true);
+                  }}
+                />
+              </FieldGroup>
               <GlobalPlacePicker
                 key={`${draftIdParam ?? 'new'}:${locationAccountEpoch}:${locationGeneration}`}
                 visible={locationPickerVisible}
@@ -1148,277 +1124,199 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   setLocationPickerVisible(false);
                 }}
               />
-              <Text style={styles.label}>City (optional — auto-filled from location)</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="e.g. Cebu City" accessibilityLabel="City (optional)"
-                placeholderTextColor={color.mute}
-                value={city}
-                onChangeText={(v) => { setCity(v); scheduleSave(); }}
-                maxLength={100}
-              />
-              <Text style={styles.label}>Country (optional)</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="e.g. Philippines" accessibilityLabel="Country (optional)"
-                placeholderTextColor={color.mute}
-                value={country}
-                onChangeText={(v) => { setCountry(v); scheduleSave(); }}
-                maxLength={100}
-              />
+              <View style={styles.pair}>
+                <FieldGroup half>
+                  <FieldName>City (optional)</FieldName>
+                  <FieldInput
+                    placeholder="e.g. Cebu City" accessibilityLabel="City (optional)"
+                    value={city}
+                    onChangeText={(v) => { setCity(v); scheduleSave(); }}
+                    maxLength={100}
+                  />
+                </FieldGroup>
+                <FieldGroup half>
+                  <FieldName>Country (optional)</FieldName>
+                  <FieldInput
+                    placeholder="e.g. Philippines" accessibilityLabel="Country (optional)"
+                    value={country}
+                    onChangeText={(v) => { setCountry(v); scheduleSave(); }}
+                    maxLength={100}
+                  />
+                </FieldGroup>
+              </View>
+              <FieldNote>City and country are filled in from the location you pick.</FieldNote>
             </>
           )}
 
           {/* ── Step 4: Capacity ── */}
           {step === 'capacity' && (
             <>
-              <Text style={styles.label}>Max attendees (optional)</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Leave blank for unlimited" accessibilityLabel="Max attendees (optional)"
-                placeholderTextColor={color.mute}
-                value={maxAttendees}
-                onChangeText={(v) => { setMaxAttendees(v); scheduleSave(); }}
-                keyboardType="numeric"
-                maxLength={6}
-              />
+              <FieldGroup>
+                <FieldName>Max attendees (optional)</FieldName>
+                <FieldInput
+                  style={maxAttendees ? styles.number : null}
+                  placeholder="Leave blank for unlimited" accessibilityLabel="Max attendees (optional)"
+                  value={maxAttendees}
+                  onChangeText={(v) => { setMaxAttendees(v); scheduleSave(); }}
+                  keyboardType="numeric"
+                  maxLength={6}
+                />
+                {/* The traveller was offered "How can people join?" (Open RSVP / Request to join / Invite only), but the
+                    server has no join mode: it dropped the choice and published every event as open RSVP. The only
+                    approval the server enforces is visibility 'invite_only' (events.ts RSVP gate), chosen in Privacy. */}
+                <FieldNote testID="event-create-approval-hint">
+                  Want to approve each attendee? Choose "Invite only" in the Privacy step.
+                </FieldNote>
+              </FieldGroup>
 
-              {/* The traveller was offered "How can people join?" (Open RSVP / Request to join / Invite only), but the
-                  server has no join mode: it dropped the choice and published every event as open RSVP. The only
-                  approval the server enforces is visibility 'invite_only' (events.ts RSVP gate), chosen in Privacy. */}
-              <Text style={styles.optDesc} testID="event-create-approval-hint">
-                Want to approve each attendee? Choose "Invite only" in the Privacy step.
-              </Text>
+              <Choices stack>
+                <SwitchRow title="Enable waitlist" note="Allow people to queue when capacity is full" value={waitlistEnabled} onChange={(v) => { setWaitlistEnabled(v); scheduleSave(); }} />
+                <SwitchRow title="Enable group chat" note="Creates a chat for confirmed attendees" value={chatEnabled} onChange={(v) => { setChatEnabled(v); scheduleSave(); }} />
+              </Choices>
 
-              <View style={styles.toggleRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.toggleLabel}>Enable waitlist</Text>
-                  <Text style={styles.toggleSub}>Allow people to queue when capacity is full</Text>
-                </View>
-                <Switch accessibilityLabel="Enable waitlist" value={waitlistEnabled} onValueChange={(v) => { setWaitlistEnabled(v); scheduleSave(); }} />
-              </View>
-
-              <View style={styles.toggleRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.toggleLabel}>Enable group chat</Text>
-                  <Text style={styles.toggleSub}>Creates a chat for confirmed attendees</Text>
-                </View>
-                <Switch accessibilityLabel="Enable group chat" value={chatEnabled} onValueChange={(v) => { setChatEnabled(v); scheduleSave(); }} />
-              </View>
-
-              <Text style={styles.label}>RSVP options for attendees</Text>
-              {RSVP_OPTION_KEYS.map((opt) => {
-                const active = rsvpOptions.includes(opt.key);
-                return (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: Boolean(active) }}
-                    key={opt.key}
-                    style={[styles.rsvpOptRow, active && styles.rsvpOptRowActive]}
-                    onPress={() => {
-                      if (active && rsvpOptions.length > 1) {
-                        setRsvpOptions((prev) => prev.filter((k) => k !== opt.key));
-                        scheduleSave();
-                      } else if (!active) {
-                        setRsvpOptions((prev) => [...prev, opt.key]);
-                        scheduleSave();
-                      }
-                    }}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.optLabel, active && styles.optLabelActive]}>{opt.label}</Text>
-                      <Text style={styles.optDesc}>{opt.desc}</Text>
-                    </View>
-                    {active && <Text style={styles.checkMark}>✓</Text>}
-                  </Pressable>
-                );
-              })}
+              <FieldGroup>
+                <FieldName>RSVP options for attendees</FieldName>
+                <Choices stack>
+                  {RSVP_OPTION_KEYS.map((opt) => {
+                    const active = rsvpOptions.includes(opt.key);
+                    return (
+                      <Choice
+                        key={opt.key} label={opt.label} note={opt.desc} icon={active ? CircleCheck : Circle} chosen={active}
+                        onPress={() => {
+                          if (active && rsvpOptions.length > 1) {
+                            setRsvpOptions((prev) => prev.filter((k) => k !== opt.key));
+                            scheduleSave();
+                          } else if (!active) {
+                            setRsvpOptions((prev) => [...prev, opt.key]);
+                            scheduleSave();
+                          }
+                        }}
+                      />
+                    );
+                  })}
+                </Choices>
+              </FieldGroup>
             </>
           )}
 
           {/* ── Step 5: Age & Trust ── */}
           {step === 'age_trust' && (
             <>
-              <Text style={styles.label}>Age range (optional)</Text>
-              <View style={styles.row}>
-                <TextInput
-                  style={[styles.input, { flex: 1 }]}
-                  placeholder="Min age" accessibilityLabel="Min age (optional)"
-                  placeholderTextColor={color.mute}
-                  value={ageMin}
-                  onChangeText={(v) => { setAgeMin(v); scheduleSave(); }}
+              <FieldGroup>
+                <FieldName>Age range (optional)</FieldName>
+                <View style={styles.pair}>
+                  <View style={styles.half}>
+                    <FieldInput
+                      placeholder="Min age" accessibilityLabel="Min age (optional)"
+                      value={ageMin}
+                      onChangeText={(v) => { setAgeMin(v); scheduleSave(); }}
+                      keyboardType="numeric"
+                      maxLength={3}
+                    />
+                  </View>
+                  <Text style={styles.to}>to</Text>
+                  <View style={styles.half}>
+                    <FieldInput
+                      placeholder="Max age" accessibilityLabel="Max age (optional)"
+                      value={ageMax}
+                      onChangeText={(v) => { setAgeMax(v); scheduleSave(); }}
+                      keyboardType="numeric"
+                      maxLength={3}
+                    />
+                  </View>
+                </View>
+                {ageMin ? <Remark icon={Shield}>{`Shown on event card: "${ageWords(parseInt(ageMin), ageMax ? parseInt(ageMax) : null) ?? ''}"`}</Remark> : null}
+              </FieldGroup>
+
+              <FieldGroup>
+                <FieldName>Minimum trust score (0 to 100, optional)</FieldName>
+                <FieldInput
+                  placeholder="e.g. 60" accessibilityLabel="Minimum trust score (0 to 100, optional)"
+                  value={trustScoreMin}
+                  onChangeText={(v) => { setTrustScoreMin(v); scheduleSave(); }}
                   keyboardType="numeric"
-                  maxLength={3}
+                  maxLength={5}
                 />
-                <Text style={styles.rangeSep}>–</Text>
-                <TextInput
-                  style={[styles.input, { flex: 1 }]}
-                  placeholder="Max age" accessibilityLabel="Max age (optional)"
-                  placeholderTextColor={color.mute}
-                  value={ageMax}
-                  onChangeText={(v) => { setAgeMax(v); scheduleSave(); }}
-                  keyboardType="numeric"
-                  maxLength={3}
+                <FieldNote>Users below this score cannot join.</FieldNote>
+              </FieldGroup>
+
+              <SwitchRow title="Require verified identity" note="Only users who verified their ID can join" value={verifiedOnly} onChange={(v) => { setVerifiedOnly(v); scheduleSave(); }} />
+
+              <FieldGroup>
+                <FieldName>Safety notes (optional)</FieldName>
+                <FieldInput
+                  placeholder="Rules, safety expectations, what to bring, emergency contact…" accessibilityLabel="Safety notes (optional)"
+                  value={safetyNotes}
+                  onChangeText={(v) => { setSafetyNotes(v); scheduleSave(); }}
+                  maxLength={1000}
+                  multiline
+                  numberOfLines={4}
+                  textAlignVertical="top"
                 />
-              </View>
-              {ageMin ? (
-                <View style={styles.gatePreview}>
-                  <Shield size={13} color="#059669" />
-                  <Text style={styles.gatePreviewText}>
-                    Shown on event card: "Ages {ageMin}+{ageMax ? `–${ageMax}` : ''}"
-                  </Text>
-                </View>
-              ) : null}
-
-              <Text style={styles.label}>Minimum trust score (0–100, optional)</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="e.g. 60 — users below this score cannot join" accessibilityLabel="Minimum trust score (0–100, optional)"
-                placeholderTextColor={color.mute}
-                value={trustScoreMin}
-                onChangeText={(v) => { setTrustScoreMin(v); scheduleSave(); }}
-                keyboardType="numeric"
-                maxLength={5}
-              />
-
-              <View style={styles.toggleRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.toggleLabel}>Require verified identity</Text>
-                  <Text style={styles.toggleSub}>Only users who verified their ID can join</Text>
-                </View>
-                <Switch accessibilityLabel="Require verified identity" value={verifiedOnly} onValueChange={(v) => { setVerifiedOnly(v); scheduleSave(); }} />
-              </View>
-
-              <Text style={styles.label}>Safety notes (optional)</Text>
-              <TextInput
-                style={[styles.input, styles.textarea]}
-                placeholder="Rules, safety expectations, what to bring, emergency contact…" accessibilityLabel="Safety notes (optional)"
-                placeholderTextColor={color.mute}
-                value={safetyNotes}
-                onChangeText={(v) => { setSafetyNotes(v); scheduleSave(); }}
-                maxLength={1000}
-                multiline
-                numberOfLines={4}
-                textAlignVertical="top"
-              />
-              {safetyNotes ? (
-                <View style={styles.safetyPreview}>
-                  <Shield size={13} color="#7C3AED" />
-                  <Text style={styles.safetyPreviewText}>This will appear as a "Safety notes" section on the event detail page.</Text>
-                </View>
-              ) : null}
+                {safetyNotes ? <Remark icon={Shield}>This will appear as a "Safety notes" section on the event detail page.</Remark> : null}
+              </FieldGroup>
             </>
           )}
 
           {/* ── Step 6: Privacy ── */}
           {step === 'privacy' && (
             <>
-              <Text style={styles.label}>Who can see this event?</Text>{!canChoose(visibility) && <View style={styles.infoBox}><Lock size={14} color={color.mute} /><Text style={styles.infoText}>{CHOOSE_AGAIN}</Text></View>}
-              {VISIBILITIES.map((v) => {
-                const Icon = v.icon;
-                return (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: Boolean(visibility === v.key) }}
-                    key={v.key}
-                    style={[styles.optRow, visibility === v.key && styles.optRowActive]}
-                    onPress={() => handleSetVisibility(v.key)}
-                  >
-                    <Icon size={16} color={visibility === v.key ? color.signal : color.mute} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.optLabel, visibility === v.key && styles.optLabelActive]}>{v.label}</Text>
-                      <Text style={styles.optDesc}>{v.desc}</Text>
-                    </View>
-                    {visibility === v.key && <View style={styles.optDot} />}
-                  </Pressable>
-                );
-              })}
+              {!canChoose(visibility) && <Remark icon={Lock}>{CHOOSE_AGAIN}</Remark>}
+              <Choices stack>
+                {VISIBILITIES.map((v) => (
+                  <Choice key={v.key} label={v.label} note={v.desc} icon={v.icon} chosen={visibility === v.key} onPress={() => handleSetVisibility(v.key)} />
+                ))}
+              </Choices>
 
-              {/* Circle picker — shown when 'circle' visibility is selected */}
+              {/* Circle picker, shown when 'circle' visibility is selected */}
               {visibility === 'circle' && canChoose(visibility) && (
-                <>
-                  <Text style={styles.label}>Which circle?</Text>
+                <FieldGroup>
+                  <FieldName>Which circle?</FieldName>
                   {circlesLoading ? (
-                    <ActivityIndicator size="small" color={color.signal} style={{ marginTop: space.sm }} />
+                    <ActivityIndicator size="small" color={brand.ink} style={styles.wheel} />
                   ) : circles.length === 0 ? (
-                    <View style={styles.infoBox}>
-                      <Users size={14} color={color.mute} />
-                      <Text style={styles.infoText}>You don't have any circles yet. Create one from your profile.</Text>
-                    </View>
+                    <Remark icon={Users}>You don't have any circles yet. Create one from your profile.</Remark>
                   ) : (
-                    circles.map((c) => (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: Boolean(circleId === c.id) }}
-                        key={c.id}
-                        style={[styles.optRow, circleId === c.id && styles.optRowActive]}
-                        onPress={() => { setCircleId(c.id); scheduleSave(); }}
-                      >
-                        <Users size={16} color={circleId === c.id ? color.signal : color.mute} />
-                        <View style={{ flex: 1 }}>
-                          <Text style={[styles.optLabel, circleId === c.id && styles.optLabelActive]}>{c.name}</Text>
-                        </View>
-                        {circleId === c.id && <View style={styles.optDot} />}
-                      </Pressable>
-                    ))
+                    <Choices stack>
+                      {circles.map((c) => (
+                        <Choice key={c.id} label={c.name} icon={Users} chosen={circleId === c.id} style={styles.wide} onPress={() => { setCircleId(c.id); scheduleSave(); }} />
+                      ))}
+                    </Choices>
                   )}
-                </>
+                </FieldGroup>
               )}
 
-              {/* Cover image privacy — only relevant for non-public events */}
+              {/* Cover image privacy, only relevant for non-public events */}
               {visibility !== 'public' && (
-                <View style={styles.toggleRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.toggleLabel}>Show cover image to non-members</Text>
-                    <Text style={styles.toggleSub}>
-                      When off, non-members see a generic placeholder instead of your cover photo
-                    </Text>
-                  </View>
-                  <Switch
-                    value={showHeaderPublicly}
-                    onValueChange={(v) => { setShowHeaderPublicly(v); scheduleSave(); }}
-                    trackColor={{ true: color.signal, false: color.haze }}
-                    thumbColor={color.paperRaised}
-                    accessibilityLabel="Show cover image to non-members"
-                  />
-                </View>
+                <SwitchRow
+                  title="Show cover image to non-members"
+                  note="When off, non-members see a generic placeholder instead of your cover photo"
+                  value={showHeaderPublicly}
+                  onChange={(v) => { setShowHeaderPublicly(v); scheduleSave(); }}
+                />
               )}
 
-              {/* Trip picker — shown when 'trip' visibility is selected */}
+              {/* Trip picker, shown when 'trip' visibility is selected */}
               {visibility === 'trip' && canChoose(visibility) && (
-                <>
-                  <Text style={styles.label}>Which trip?</Text>
+                <FieldGroup>
+                  <FieldName>Which trip?</FieldName>
                   {tripsLoading ? (
-                    <ActivityIndicator size="small" color={color.signal} style={{ marginTop: space.sm }} />
+                    <ActivityIndicator size="small" color={brand.ink} style={styles.wheel} />
                   ) : tripsUnread ? (
-                    <Pressable accessibilityRole="button" style={styles.infoBox} onPress={() => askTripsAgain((n) => n + 1)}>
-                      <MapPin size={14} color={color.mute} />
-                      <Text style={styles.infoText}>Your trips could not be loaded. Tap to try again.</Text>
+                    <Pressable accessibilityRole="button" onPress={() => askTripsAgain((n) => n + 1)}>
+                      <Remark icon={MapPin}>Your trips could not be loaded. Tap to try again.</Remark>
                     </Pressable>
                   ) : trips.length === 0 ? (
-                    <View style={styles.infoBox}>
-                      <MapPin size={14} color={color.mute} />
-                      <Text style={styles.infoText}>You don't have any trips yet. Create one from the Trips tab.</Text>
-                    </View>
+                    <Remark icon={MapPin}>You don't have any trips yet. Create one from the Trips tab.</Remark>
                   ) : (
-                    trips.map((trip) => (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: Boolean(tripId === trip.id) }}
-                        key={trip.id}
-                        style={[styles.optRow, tripId === trip.id && styles.optRowActive]}
-                        onPress={() => { setTripId(trip.id); scheduleSave(); }}
-                      >
-                        <MapPin size={16} color={tripId === trip.id ? color.signal : color.mute} />
-                        <View style={{ flex: 1 }}>
-                          <Text style={[styles.optLabel, tripId === trip.id && styles.optLabelActive]}>{trip.title}</Text>
-                          <Text style={styles.optDesc}>{trip.destinationCity}{trip.destinationCountry ? `, ${trip.destinationCountry}` : ''}</Text>
-                        </View>
-                        {tripId === trip.id && <View style={styles.optDot} />}
-                      </Pressable>
-                    ))
+                    <Choices stack>
+                      {trips.map((trip) => (
+                        <Choice key={trip.id} label={trip.title} note={`${trip.destinationCity}${trip.destinationCountry ? `, ${trip.destinationCountry}` : ''}`}
+                          icon={MapPin} chosen={tripId === trip.id} onPress={() => { setTripId(trip.id); scheduleSave(); }} />
+                      ))}
+                    </Choices>
                   )}
-                </>
+                </FieldGroup>
               )}
             </>
           )}
@@ -1426,339 +1324,209 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
           {/* ── Step 7: Tickets ── */}
           {step === 'tickets' && (
             <>
-              <Text style={styles.label}>Is this event free or ticketed?</Text>
-              <View style={styles.row}>
+              <Choices>
                 {(['free', 'external'] as const).map((p) => (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: Boolean(priceType === p) }}
-                    key={p}
-                    style={[styles.priceBtn, priceType === p && styles.priceBtnActive]}
-                    onPress={() => { setPriceType(p); scheduleSave(); }}
-                  >
-                    <Ticket size={14} color={priceType === p ? color.onInk : color.mute} />
-                    <Text style={[styles.priceBtnText, priceType === p && styles.priceBtnTextActive]}>
-                      {p === 'free' ? 'Free' : 'Ticketed (external)'}
-                    </Text>
-                  </Pressable>
+                  <Choice key={p} label={p === 'free' ? 'Free' : 'Ticketed (external)'} icon={p === 'free' ? Check : Ticket} chosen={priceType === p} style={styles.price}
+                    onPress={() => { setPriceType(p); scheduleSave(); }} />
                 ))}
-              </View>
+              </Choices>
 
               {priceType === 'external' ? (
                 <>
-                  <Text style={styles.label}>Ticket / booking link</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="https://tickets.example.com/…" accessibilityLabel="Ticket / booking link"
-                    placeholderTextColor={color.mute}
-                    value={priceUrl}
-                    onChangeText={(v) => { setPriceUrl(v); scheduleSave(); }}
-                    keyboardType="url"
-                    autoCapitalize="none"
-                  />
-                  <View style={styles.infoBox}>
-                    <Ticket size={14} color={color.mute} />
-                    <Text style={styles.infoText}>
-                      Rumazi does not process payments. Attendees will be directed to your external link for ticket purchase.
-                    </Text>
-                  </View>
+                  <FieldGroup>
+                    <FieldName>Ticket / booking link</FieldName>
+                    <FieldInput
+                      wrong={missing(/^Enter a valid URL/)}
+                      placeholder="https://tickets.example.com/…" accessibilityLabel="Ticket / booking link"
+                      value={priceUrl}
+                      onChangeText={(v) => { setPriceUrl(v); scheduleSave(); }}
+                      keyboardType="url"
+                      autoCapitalize="none"
+                    />
+                  </FieldGroup>
+                  <Remark icon={Ticket}>Rumazi does not process payments. Attendees will be directed to your external link for ticket purchase.</Remark>
                 </>
               ) : (
-                <View style={styles.infoBox}>
-                  <Ticket size={14} color={color.success} />
-                  <Text style={[styles.infoText, { color: color.success }]}>This event is free — no ticket or payment required.</Text>
-                </View>
+                <Remark icon={Ticket}>This event is free. No ticket or payment required.</Remark>
               )}
             </>
           )}
 
           {/* ── Step 8: Invite People ── */}
           {step === 'invite' && (
-            <View style={styles.inviteStep}>
-              <Text style={styles.label}>Invite friends</Text>
-              <Text style={styles.hint}>Search by name or handle. Invites go out when you publish, and you can invite more from the event afterwards.</Text>
-              <TextInput
-                style={[styles.input, { marginTop: space.sm }]}
-                placeholder="Search travellers…" accessibilityLabel="Search travellers"
-                placeholderTextColor={color.mute}
+            <>
+              <FieldInput
+                placeholder="Search travelers…" accessibilityLabel="Search travelers"
                 value={inviteQuery}
                 onChangeText={handleInviteQueryChange}
                 autoCapitalize="none"
                 autoCorrect={false}
               />
-              {inviteSearching && (
-                <ActivityIndicator size="small" color={color.signal} style={{ marginTop: space.sm }} />
-              )}{!inviteSearching && inviteOutcome === 'failed' && (<View style={styles.infoBox}><Text style={styles.infoText}>We couldn't search travellers just now.</Text><Pressable onPress={() => handleInviteQueryChange(inviteQuery)} accessibilityRole="button" accessibilityLabel="Retry" hitSlop={8}><Text style={[styles.infoText, { color: color.signal, fontWeight: '700' }]}>Try again</Text></Pressable></View>)}{!inviteSearching && inviteOutcome === 'ok' && inviteResults.length === 0 && !!inviteQuery.trim() && (<Text style={styles.hint}>No travellers found</Text>)}
+              {inviteSearching && <ActivityIndicator size="small" color={brand.ink} style={styles.wheel} />}
+              {!inviteSearching && inviteOutcome === 'failed' && (
+                <Remark icon={RotateCw}>
+                  <Text style={remarkText}>We couldn't search travelers just now.</Text>
+                  <PillButton small tone="ink" label="Try again" accessibilityLabel="Retry" onPress={() => handleInviteQueryChange(inviteQuery)} />
+                </Remark>
+              )}
+              {!inviteSearching && inviteOutcome === 'ok' && inviteResults.length === 0 && !!inviteQuery.trim() && (<Text style={styles.none}>No travelers found</Text>)}
               {inviteResults.length > 0 && (
-                <View style={styles.inviteResults}>
+                <View>
                   {inviteResults.map((u) => {
                     const picked = invitedIds.has(u.id);
                     return (
-                      <View key={u.id} style={styles.inviteRow}>
-                        <Avatar uri={u.avatarUrl ?? ''} user={u} size={36} />
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.inviteName} numberOfLines={1}>
+                      <View key={u.id} style={people.row}>
+                        <Avatar uri={u.avatarUrl ?? ''} user={u} size={avatar.s48} />
+                        <View style={people.words}>
+                          <Text style={people.name} numberOfLines={1}>
                             {knownIdentityText(u) ?? ''}
                           </Text>
                           {u.username && u.displayName && (
-                            <Text style={styles.inviteHandle}>@{u.username}</Text>
+                            <Text style={people.more} numberOfLines={1}>@{u.username}</Text>
                           )}
                         </View>
-                        <Pressable
-                          style={[styles.inviteBtn, picked && styles.inviteBtnSent]}
+                        <PillButton
+                          small tone={picked ? 'soft' : 'ink'} icon={picked ? Check : undefined} label={picked ? 'Added' : 'Invite'}
                           onPress={() => handleToggleInvitee(u)}
-                          accessibilityRole="button"
                           accessibilityState={{ selected: picked }}
-                          accessibilityLabel={picked ? `Remove ${knownIdentityText(u) ?? 'traveller'} from invites` : `Invite ${knownIdentityText(u) ?? 'traveller'}`}
-                        >
-                          <Text style={[styles.inviteBtnText, picked && { color: color.ink }]}>{picked ? 'Added ✓' : 'Invite'}</Text>
-                        </Pressable>
+                          accessibilityLabel={picked ? `Remove ${knownIdentityText(u) ?? 'traveler'} from invites` : `Invite ${knownIdentityText(u) ?? 'traveler'}`}
+                          style={styles.inviteButton}
+                        />
                       </View>
                     );
                   })}
                 </View>
               )}
               {invitees.length > 0 && (
-                <View style={styles.infoBox}>
-                  <UserPlus size={14} color={color.success} />
-                  <Text style={[styles.infoText, { color: color.success, flex: 1 }]}>
+                <Remark icon={UserPlus}>
+                  <Text style={remarkText}>
                     {invitees.length} {invitees.length !== 1 ? 'people' : 'person'} will be invited when you publish:{' '}
-                    {invitees.map((u) => knownIdentityText(u) ?? 'traveller').join(', ')}
+                    {invitees.map((u) => knownIdentityText(u) ?? 'traveler').join(', ')}
                   </Text>
-                </View>
+                </Remark>
               )}
-            </View>
+            </>
           )}
 
           {/* ── Step 9: Preview ── */}
           {step === 'preview' && (
             <>
-              <View style={styles.reviewCard}>
-                {coverUri ? (
-                  <Image source={{ uri: coverUri }} style={styles.reviewCover} resizeMode="cover" />
-                ) : null}
-                <Text style={styles.reviewTitle}>{title || 'Untitled event'}</Text>
-                {description ? <Text style={styles.reviewDesc} numberOfLines={3}>{description}</Text> : null}
-
-                {category ? (
-                  <View style={styles.reviewRow}>
-                    <Settings2 size={13} color={color.mute} />
-                    <Text style={styles.reviewMeta}>{category}</Text>
-                  </View>
-                ) : null}
-
-                <View style={styles.reviewRow}>
-                  <CalendarClock size={13} color={color.mute} />
-                  <Text style={styles.reviewMeta}>
+              {/* The event as it is going to look: its picture, its name, and what decides below the tear line. */}
+              <View style={styles.preview} onLayout={(e) => setPreviewWidth(e.nativeEvent.layout.width)}>
+                <View style={styles.previewTop}>
+                  {coverUri
+                    ? <Image source={{ uri: coverUri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+                    : <EventPhoto category={category} shade="none" width={600} style={StyleSheet.absoluteFill} />}
+                  <PhotoShade shade="hero" />
+                  <HangingName name={title || 'Untitled event'} room={previewWidth - 44} most={46} />
+                  {category ? <Text style={styles.previewKind}>{category}</Text> : null}
+                </View>
+                <TicketTear ground={brand.paper} line="#5A5A62" />
+                <View style={styles.previewWhen}>
+                  <Text style={styles.previewDate}>
                     {startDate
                       ? eventWhen(startDate.toISOString(), locationTimezone)
                       : 'Date TBD'}
-                    {endDate ? ` – ${eventWhen(endDate.toISOString(), locationTimezone, false)}` : ''}
                   </Text>
+                  {startDate && endDate ? <Text style={styles.previewUntil}>{untilWords(startDate.toISOString(), endDate.toISOString(), locationTimezone)}</Text> : null}
+                  {locationName ? (
+                    <View style={styles.previewPlace}>
+                      <MapPin size={20} color={brand.paper} strokeWidth={2.2} />
+                      <Text style={styles.previewPlaceText}>{formatEventLocation(locationName, city)}</Text>
+                    </View>
+                  ) : null}
                 </View>
+              </View>
+              {description ? <Text style={styles.previewText} numberOfLines={3}>{description}</Text> : null}
 
-                {locationName ? (
-                  <View style={styles.reviewRow}>
-                    <MapPin size={13} color={color.mute} />
-                    <Text style={styles.reviewMeta}>{formatEventLocation(locationName, city)}</Text>
-                  </View>
-                ) : null}
-
-                {maxAttendees ? (
-                  <View style={styles.reviewRow}>
-                    <Users size={13} color={color.mute} />
-                    <Text style={styles.reviewMeta}>Up to {maxAttendees} attendees</Text>
-                  </View>
-                ) : null}
-
-                <View style={styles.reviewRow}>
-                  <Eye size={13} color={color.mute} />
-                  <Text style={styles.reviewMeta}>
-                    {VISIBILITIES.find((v) => v.key === visibility)?.label ?? visibility}
-                  </Text>
-                </View>
-
-                {visibility === 'circle' && circleId && (
-                  <View style={styles.reviewRow}>
-                    <Users size={13} color={color.mute} />
-                    <Text style={styles.reviewMeta}>
-                      Circle: {circles.find((c) => c.id === circleId)?.name ?? circleId}
-                    </Text>
-                  </View>
-                )}
-                {visibility === 'trip' && tripId && (
-                  <View style={styles.reviewRow}>
-                    <MapPin size={13} color={color.mute} />
-                    <Text style={styles.reviewMeta}>
-                      Trip: {trips.find((tr) => tr.id === tripId)?.title ?? tripId}
-                    </Text>
-                  </View>
-                )}
-
-                {priceType === 'external' ? (
-                  <View style={styles.reviewRow}>
-                    <Ticket size={13} color={color.mute} />
-                    <Text style={styles.reviewMeta} numberOfLines={1}>Ticketed · {priceUrl || 'link pending'}</Text>
-                  </View>
-                ) : (
-                  <View style={styles.reviewRow}>
-                    <Ticket size={13} color={color.success} />
-                    <Text style={[styles.reviewMeta, { color: color.success }]}>Free event</Text>
-                  </View>
-                )}
-
+              <View>
+                {maxAttendees ? <Fact icon={Users}>Up to {maxAttendees} attendees</Fact> : null}
+                <Fact icon={Eye}>{VISIBILITIES.find((v) => v.key === visibility)?.label ?? visibility}</Fact>
+                {visibility === 'circle' && circleId && <Fact icon={Users}>Circle: {circles.find((c) => c.id === circleId)?.name ?? circleId}</Fact>}
+                {visibility === 'trip' && tripId && <Fact icon={MapPin}>Trip: {trips.find((tr) => tr.id === tripId)?.title ?? tripId}</Fact>}
+                {priceType === 'external'
+                  ? <Fact icon={Ticket} lines={1}>Ticketed · {priceUrl || 'link pending'}</Fact>
+                  : <Fact icon={Ticket}>Free event</Fact>}
                 {(ageMin || verifiedOnly || trustScoreMin) && (
-                  <View style={styles.reviewRow}>
-                    <Shield size={13} color="#7C3AED" />
-                    <Text style={styles.reviewMeta}>
-                      {[
-                        ageMin && `Age ${ageMin}+`,
-                        trustScoreMin && `Trust ≥${trustScoreMin}`,
-                        verifiedOnly && 'Verified only',
-                      ].filter(Boolean).join(' · ')}
-                    </Text>
-                  </View>
+                  <Fact icon={Shield}>
+                    {[
+                      ageMin && `Age ${ageMin}+`,
+                      trustScoreMin && `Trust ≥${trustScoreMin}`,
+                      verifiedOnly && 'Verified only',
+                    ].filter(Boolean).join(' · ')}
+                  </Fact>
                 )}
               </View>
 
-              {error ? <Text style={styles.errorText}>{error}</Text> : null}
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Publish event"
-                accessibilityState={{ busy: Boolean(saving) }}
-                style={[styles.publishBtn, saving && { opacity: 0.6 }]}
-                onPress={handlePublish}
-                disabled={saving}
-              >
-                {saving
-                  ? <ActivityIndicator color={color.onInk} />
-                  : <Text style={styles.publishBtnText}>Publish event</Text>}
-              </Pressable>
-
-              <Pressable accessibilityRole="button" accessibilityLabel="Save as draft" accessibilityState={{ busy: drafting }}
-                style={[styles.saveDraftBtn, drafting && { opacity: 0.6 }]}
-                onPress={handleSaveDraft}
-                disabled={drafting}
-              >
-                <Text style={styles.saveDraftBtnText}>Save as draft</Text>
-              </Pressable>
+              <PillButton label="Save as draft" accessibilityLabel="Save as draft" tone="soft" busy={drafting} onPress={handleSaveDraft} disabled={drafting} />
             </>
           )}
-
-          {step !== 'preview' && error ? <Text style={styles.errorText}>{error}</Text> : null}
         </FormScrollView>
 
         {/* Navigation */}
-        <View style={[styles.nav, { paddingBottom: insets.bottom + space.sm }]}>
-          {!isFirst ? (
-            <Pressable accessibilityRole="button" style={styles.navBack} onPress={prevStep}>
-              <ChevronLeft size={18} color={color.mute} />
-              <Text style={styles.navBackText}>Back</Text>
-            </Pressable>
-          ) : <View style={styles.navBack} />}
-          <View style={{ flex: 1 }} />
-          {!isLast && (
-            <Pressable accessibilityRole="button" style={styles.navNext} onPress={nextStep}>
-              <Text style={styles.navNextText}>{step === 'invite' ? 'Skip to preview' : 'Next'}</Text>
-              <ChevronRight size={18} color={color.onInk} />
-            </Pressable>
-          )}
-        </View>
+        <StepFoot bottom={insets.bottom} error={error}>
+          {!isFirst ? <PillButton tone="soft" label="Back" onPress={prevStep} style={styles.back} /> : null}
+          {!isLast
+            ? <PillButton label={step === 'invite' ? 'Skip to preview' : 'Next'} trailing={ArrowRight} onPress={nextStep} style={styles.next} />
+            : <PillButton label="Publish event" accessibilityLabel="Publish event" busy={saving} onPress={handlePublish} disabled={saving} style={styles.next} />}
+        </StepFoot>
       </View>
     </KeyboardSafeScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container:         { flex: 1, backgroundColor: color.paper },
-  header:            { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: color.haze, backgroundColor: color.paperRaised, gap: space.md },
-  headerBtn:         { padding: 4 },
-  headerMid:         { flex: 1 },
-  headerTitle:       { ...t.title, color: color.ink, fontWeight: '800' },
-  headerSaved:       { ...t.small, color: color.mute },
-  stepBar:           { flexDirection: 'row', height: 4, backgroundColor: color.haze, gap: 1 },
-  stepSeg:           { flex: 1, backgroundColor: color.haze },
-  stepSegActive:     { backgroundColor: color.signal },
-  stepLabelRow:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.lg, paddingTop: space.sm },
-  stepCounter:       { ...t.small, color: color.mute },
-  stepLabel:         { ...t.small, color: color.mute, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
-  body:              { padding: space.lg, gap: space.sm, paddingBottom: space.xxl },
-  label:             { ...t.small, color: color.mute, fontWeight: '700', marginTop: space.sm },
-  input:             { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: 10, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },
-  textarea:          { height: 100 },
-  locationRow:       { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  locationText:      { flex: 1, ...t.body, color: color.ink },
-  placeholder:       { color: color.mute },
-  row:               { flexDirection: 'row', gap: space.sm, alignItems: 'center' },
-  rangeSep:          { ...t.body, color: color.mute },
-  infoBox:           { flexDirection: 'row', alignItems: 'flex-start', gap: 8, backgroundColor: color.haze, borderRadius: radius.md, padding: space.md },
-  infoText:          { ...t.small, color: color.mute, flex: 1, lineHeight: 18 },
-  gatePreview:       { flexDirection: 'row', alignItems: 'center', gap: 6, padding: space.sm },
-  gatePreviewText:   { ...t.small, color: '#059669', flex: 1 },
-  safetyPreview:     { flexDirection: 'row', alignItems: 'flex-start', gap: 6, padding: space.sm },
-  safetyPreviewText: { ...t.small, color: '#7C3AED', flex: 1, lineHeight: 18 },
-  optRow:            { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised, marginBottom: space.xs },
-  optRowActive:      { borderColor: color.signal },
-  optLabel:          { ...t.body, color: color.mute, fontWeight: '600' },
-  optLabelActive:    { color: color.ink },
-  optDesc:           { ...t.small, color: color.mute },
-  optDot:            { width: dot.s8, height: dot.s8, borderRadius: dot.s8 / 2, backgroundColor: color.signal },
-  toggleRow:         { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
-  toggleLabel:       { ...t.body, color: color.ink, fontWeight: '600' },
-  toggleSub:         { ...t.small, color: color.mute },
-  rsvpOptRow:        { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised, marginBottom: space.xs },
-  rsvpOptRowActive:  { borderColor: color.signal },
-  checkMark:         { ...t.body, color: color.signal },
-  priceBtn:          { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 12, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
-  priceBtnActive:    { borderColor: color.signal, backgroundColor: color.signal },
-  priceBtnText:      { ...t.small, color: color.mute, fontWeight: '600' },
-  priceBtnTextActive:{ color: color.onInk },
-  comingSoon:        { alignItems: 'center', paddingVertical: space.xxl, gap: space.md },
-  comingSoonTitle:   { ...t.title, color: color.ink, fontWeight: '800' },
-  comingSoonText:    { ...t.body, color: color.mute, textAlign: 'center', maxWidth: 280 },
-  hint:              { ...t.small, color: color.mute },
-  inviteStep:        { gap: space.md },
-  inviteResults:     { borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, overflow: 'hidden' },
-  inviteRow:         { flexDirection: 'row', alignItems: 'center', padding: space.md, gap: space.md, borderBottomWidth: 1, borderBottomColor: color.haze },
-  inviteName:        { ...t.body, color: color.ink, fontWeight: '600' },
-  inviteHandle:      { ...t.small, color: color.mute },
-  inviteBtn:         { backgroundColor: color.signal, paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill },
-  inviteBtnSent:     { backgroundColor: color.haze },
-  inviteBtnText:     { ...t.small, color: color.onInk, fontWeight: '700' },
-  coverPicker:          { width: '100%', aspectRatio: aspect.wide, borderRadius: radius.md, borderWidth: 1.5, borderColor: color.haze, borderStyle: 'dashed', overflow: 'hidden', backgroundColor: color.paperRaised },
-  coverPickerFilled:    { borderStyle: 'solid', borderColor: color.haze },
-  coverPickerAction:    { ...StyleSheet.absoluteFillObject },
-  coverPickerImage:     { width: '100%', height: '100%' },
-  coverPickerOverlay:   { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  coverUploadingText:   { ...t.small, color: '#fff', fontWeight: '600' },
-  coverRemoveBtn:       { position: 'absolute', top: 8, right: 8, backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: 12, padding: 4 },
-  coverPickerEmpty:     { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 6 },
-  coverPickerHint:      { ...t.body, color: color.mute, fontWeight: '600' },
-  coverPickerSub:       { ...t.small, color: color.mute },
-  coverUploadedRow:     { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  coverUploadedText:    { ...t.small, color: color.success, fontWeight: '600' },
-  compassHintsRow:      { gap: space.xs, marginTop: space.xs },
-  compassHintsLabel:    { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  compassHintsLabelText:{ ...t.small, color: color.signal, fontSize: 11, fontWeight: '600' },
-  compassChips:         { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
-  compassChip:          { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: color.signal + '12', borderRadius: radius.pill, paddingHorizontal: space.sm, paddingVertical: 5 },
-  compassChipInner:     { flexDirection: 'row', alignItems: 'center' },
-  compassChipText:      { ...t.small, color: color.signal, fontSize: 12, fontWeight: '600' },
-  reviewCover:          { width: '100%', aspectRatio: aspect.wide, borderRadius: radius.md, marginBottom: space.xs },
-  reviewCard:           { backgroundColor: color.paperRaised, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, padding: space.md, gap: space.sm, marginBottom: space.md, overflow: 'hidden' },
-  reviewTitle:       { ...t.title, color: color.ink, fontWeight: '800', fontSize: 18 },
-  reviewDesc:        { ...t.body, color: color.mute },
-  reviewRow:         { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  reviewMeta:        { ...t.small, color: color.mute, flex: 1 },
-  errorText:         { ...t.small, color: '#DC2626', textAlign: 'center', marginTop: space.sm },
-  publishBtn:        { backgroundColor: color.signal, borderRadius: radius.pill, paddingVertical: space.md, alignItems: 'center', marginBottom: space.sm, ...shadow.card },
-  publishBtnText:    { ...t.body, color: color.onInk, fontWeight: '700' },
-  saveDraftBtn:      { backgroundColor: color.paperRaised, borderRadius: radius.pill, paddingVertical: space.md, alignItems: 'center', borderWidth: 1, borderColor: color.haze },
-  saveDraftBtnText:  { ...t.body, color: color.mute, fontWeight: '600' },
-  nav:               { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingTop: space.md, borderTopWidth: 1, borderTopColor: color.haze, backgroundColor: color.paperRaised, gap: space.md },
-  navBack:           { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: space.sm, minWidth: 70 },
-  navBackText:       { ...t.body, color: color.mute, fontWeight: '600' },
-  navNext:           { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: color.ink, paddingHorizontal: space.lg, paddingVertical: space.sm, borderRadius: radius.pill },
-  navNextText:       { ...t.body, color: color.onInk, fontWeight: '700' },
+  container:       { flex: 1, backgroundColor: brand.paper },
+  pressed:         { transform: [{ scale: 0.985 }], opacity: 0.88 },
+  header:          { width: '100%', maxWidth: 720, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 6 },
+  headerMid:       { flex: 1, alignItems: 'center' },
+  headerTitle:     { fontSize: 17, lineHeight: 22, fontWeight: '800', letterSpacing: -0.35, color: brand.ink },
+  headerSaved:     { fontSize: 14, lineHeight: 18, letterSpacing: -0.1, color: brand.secondary, fontVariant: ['tabular-nums'] },
+  body:            { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: PAGE_EDGE, paddingTop: 24, paddingBottom: 40, gap: 28 },
+  title:           { minHeight: 64, fontSize: 21, fontWeight: '700', letterSpacing: -0.6 },
+  titleAsk: { fontSize: 17, fontWeight: '600', letterSpacing: -0.35 },
+  number:          { minHeight: 84, fontSize: 46, fontWeight: '900', letterSpacing: -2, fontVariant: ['tabular-nums'] },
+  pair:            { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 },
+  half:            { flexGrow: 1, flexBasis: 110 },
+  to:              { fontSize: 16, lineHeight: 21, fontWeight: '600', letterSpacing: -0.25, color: brand.secondary },
+  wide:            { justifyContent: 'flex-start' },
+  wheel:           { alignSelf: 'flex-start', marginVertical: 8 },
+  clear:           { minHeight: 44, minWidth: 44, marginVertical: -10, alignItems: 'flex-end', justifyContent: 'center' },
+  clearText:       { fontSize: 15, lineHeight: 20, fontWeight: '800', letterSpacing: -0.25, color: brand.ink, textDecorationLine: 'underline' },
+
+  cover:           { borderRadius: corner.tile, overflow: 'hidden', aspectRatio: aspect.wide },
+  coverPress:      { flex: 1 },
+  coverImage:      { width: '100%', height: '100%' },
+  coverReplace:    { position: 'absolute', left: 12, bottom: 12, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 22, backgroundColor: brand.paper, paddingHorizontal: 16, paddingVertical: 11 },
+  coverReplaceText: { fontSize: 15, lineHeight: 20, fontWeight: '800', letterSpacing: -0.25, color: brand.ink },
+  coverRemove:     { position: 'absolute', top: 12, right: 12 },
+  coverDone:       { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  coverDoneText:   { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.2, color: brand.ink },
+
+  hints:           { gap: 10, marginTop: 4 },
+  hintsName:       { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  hintsText:       { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.2, color: brand.ink },
+  hintChips:       { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  hintChip:        { flexDirection: 'row', alignItems: 'center', borderRadius: 23, backgroundColor: brand.tint },
+  hintTake:        { minHeight: 46, justifyContent: 'center', paddingLeft: 18, paddingRight: 4 },
+  hintChipText:    { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.ink },
+  hintDrop:        { width: 44, height: 46, alignItems: 'center', justifyContent: 'center' },
+
+
+  price:           { flexGrow: 1, minHeight: 64 },
+  none:            { fontSize: 17, lineHeight: 24, letterSpacing: -0.25, color: brand.secondary },
+  inviteButton:    { alignSelf: 'center' },
+
+  preview:         { borderRadius: corner.card, overflow: 'hidden', backgroundColor: brand.ink },
+  previewTop:      { minHeight: 320, justifyContent: 'flex-end', paddingHorizontal: 22, paddingTop: 90, paddingBottom: 14, gap: 8 },
+  previewKind:     { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.3, color: brand.paper },
+  previewWhen:     { paddingHorizontal: 22, paddingTop: 4, paddingBottom: 24, gap: 12 },
+  previewDate:     { fontSize: 22, lineHeight: 28, fontWeight: '800', letterSpacing: -0.6, color: brand.paper, fontVariant: ['tabular-nums'] },
+  previewUntil:    { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.3, color: brand.onInk, marginTop: -8, fontVariant: ['tabular-nums'] },
+  previewPlace:    { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  previewPlaceText: { flex: 1, fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.3, color: brand.paper },
+  previewText:     { fontSize: 18, lineHeight: 26, letterSpacing: -0.35, color: brand.ink },
+
+  back:            { paddingHorizontal: 26 },
+  next:            { flex: 1 },
 });

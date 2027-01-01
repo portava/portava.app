@@ -153,13 +153,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
   },
   label: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontWeight: '700',
     textAlign: 'center',
     letterSpacing: 0,
   },
   caption: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     textAlign: 'center',
     letterSpacing: 0.5,
     opacity: 0.8,

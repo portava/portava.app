@@ -77,7 +77,7 @@ export type MeetRefusalReason =
 
 export const MEET_REFUSAL_TEXT: Record<MeetRefusalReason, string> = {
   aggregate_subject:
-    'This is an aggregate area, not a place — pick a specific spot to meet at.',
+    'This is an area, not a place. Pick a specific spot to meet at.',
   no_geometry: 'This has no location to meet at.',
   not_visible: 'You can’t share this location.',
 };

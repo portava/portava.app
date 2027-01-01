@@ -8,18 +8,12 @@
  * Requires admin role (enforced by useRequireAdmin hook + server-side).
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Alert, FlatList, RefreshControl, Text } from 'react-native';
 import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
+import { Clock, Sparkles, X } from 'lucide-react-native';
+import { AdminActions, AdminButton, AdminEmpty, AdminError, AdminFacts, AdminFilters, AdminLoading, AdminMore, AdminNotice, AdminPage, AdminRecord, StatusWord, adminLook, inWords, type AdminTone } from '../../src/components/admin/AdminKit';
+import { brand } from '../../src/theme/brand';
+import { ListNotRefreshed } from '../../src/components/ui/ListNotRefreshed';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { useSession } from '../../src/context/SessionContext';
 import { adminGet, adminPost } from '../../src/services/adminApi'; import { PROVIDER_ANSWER_MS } from '../../src/lib/answerWithin'; import { staffErrorCopy } from '../../src/lib/errorCopy';
@@ -68,27 +62,20 @@ interface ReseedResponse {
 const STATUS_FILTERS = [
   { key: '',                    label: 'All' },
   { key: 'live',                label: 'Live' },
-  { key: 'pending_permission',  label: 'Pending Permission' },
+  { key: 'pending_permission',  label: 'Waiting for permission' },
   { key: 'declined',            label: 'Declined' },
 ] as const;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function statusBadge(status: string): { label: string; bg: string; fg: string } {
-  switch (status) {
-    case 'live':               return { label: 'Live',               bg: '#D1FAE5', fg: '#059669' };
-    case 'pending_permission': return { label: 'Pending Permission', bg: '#FEF3C7', fg: '#D97706' };
-    case 'declined':           return { label: 'Declined',           bg: '#FEE2E2', fg: '#DC2626' };
-    default:                   return { label: status,               bg: '#F3F4F6', fg: '#6B7280' };
-  }
-}
-
-function fmtCategory(cat: string): string {
-  return cat.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-}
+const STATUS: Record<string, { label: string; tone: AdminTone; icon?: typeof X }> = {
+  live:               { label: 'Live',                   tone: 'good' },
+  pending_permission: { label: 'Waiting for permission', tone: 'wait', icon: Clock },
+  declined:           { label: 'Declined',               tone: 'bad', icon: X },
+};
 
 function fmtDate(iso: string | null): string {
-  if (!iso) return '—';
+  if (!iso) return 'Not known';
   return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
@@ -102,26 +89,13 @@ interface ReseedBannerProps {
 function ReseedBanner({ result, onDismiss }: ReseedBannerProps) {
   const noOp = result.seeded === 0;
   return (
-    <View style={[s.banner, noOp ? s.bannerInfo : s.bannerSuccess]}>
-      <View style={s.bannerContent}>
-        <Text style={[s.bannerTitle, noOp ? s.bannerTitleInfo : s.bannerTitleSuccess]}>
-          {noOp ? 'Nothing to seed' : `Seeded ${result.seeded} post${result.seeded === 1 ? '' : 's'}`}
-        </Text>
-        <Text style={s.bannerBody}>
-          {staffErrorCopy(
-            result.message,
-            `${result.seeded} new featured row${result.seeded === 1 ? '' : 's'} added, ${result.skipped} already live.`)}
-        </Text>
-        {result.categories && result.categories.length > 0 && (
-          <Text style={s.bannerCategories}>
-            Categories: {result.categories.map(fmtCategory).join(', ')}
-          </Text>
-        )}
-      </View>
-      <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" onPress={onDismiss} style={s.bannerClose}>
-        <Text style={s.bannerCloseText}>✕</Text>
-      </Pressable>
-    </View>
+    <AdminNotice tone={noOp ? 'info' : 'good'} polite title={noOp ? 'Nothing to seed' : `Seeded ${result.seeded} post${result.seeded === 1 ? '' : 's'}`}
+      action={<AdminButton icon={X} label="Dismiss" onPress={onDismiss} />}
+    >
+      {`${staffErrorCopy(
+        result.message,
+        `${result.seeded} new featured row${result.seeded === 1 ? '' : 's'} added, ${result.skipped} already live.`)}${result.categories && result.categories.length > 0 ? `\nCategories: ${result.categories.map(inWords).join(', ')}` : ''}`}
+    </AdminNotice>
   );
 }
 
@@ -137,6 +111,9 @@ export default function AdminFeaturedScreen() {
   const [loading, setLoading]       = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError]           = useState<string | null>(null);
+  // What got no answer while rows were on the screen: a refresh, or the next page. The rows stay, and the list says so.
+  const [stale, setStale] = useState(false), [cut, setCut] = useState(false), [adding, setAdding] = useState(false);
+  const turn = useRef(0), firstPage = useRef(false), wanted = useRef(0); // while the first page is read, the next one waits: `wanted` is its number
   const [statusFilter, setStatus]   = useState('');
   const [reseeding, setReseeding]   = useState(false);
   const [reseedResult, setReseedResult] = useState<ReseedResponse | null>(null);
@@ -147,34 +124,34 @@ export default function AdminFeaturedScreen() {
     return () => { mounted.current = false; };
   }, []);
 
-  const load = useCallback(async (p = 1, append = false) => {
-    if (!isAuthed) return;
-    setError(null);
+  const load = useCallback(async function read(p = 1, how: 'open' | 'refresh' | 'more' = 'open'): Promise<void> {
+    if (!isAuthed) return; if (how === 'more' && firstPage.current) { wanted.current = p; setAdding(true); return; }
+    const mine = ++turn.current; firstPage.current = how !== 'more';
+    if (how === 'open') { wanted.current = 0; setLoading(true); setRefreshing(false); } else if (how === 'more') setAdding(true);
     const qs = new URLSearchParams({ page: String(p), limit: '30' });
     if (statusFilter) qs.set('status', statusFilter);
     const res = await adminGet<ListResponse>(`/api/admin/featured?${qs}`);
-    if (!mounted.current) return;
-    if (!res.ok) { setError(staffErrorCopy(res.error, 'The featured posts could not be loaded.')); return; }
-    setItems((prev) => append ? [...prev, ...res.data.items] : res.data.items);
+    if (!mounted.current || mine !== turn.current) return; // a newer read took its place
+    const next = wanted.current; wanted.current = 0; firstPage.current = false; setLoading(false); setRefreshing(false); setAdding(false);
+    if (!res.ok && res.temporary && how !== 'open') { if (how === 'more') setCut(true); else setStale(true); if (next) void read(next, 'more'); return; }
+    setCut(false); if (how !== 'more') setStale(false);
+    setError(res.ok ? null : staffErrorCopy(res.error, 'The featured posts could not be loaded.'));
+    if (!res.ok) return;
+    setItems((prev) => how === 'more' ? [...prev, ...res.data.items] : res.data.items);
     setTotal(res.data.total);
-    setPage(p);
+    setPage(p); if (next && res.data.total > p * 30) void read(p + 1, 'more'); // the end of the list was reached meanwhile, and the list says that only once
   }, [isAuthed, statusFilter]);
 
   useEffect(() => {
     if (sessionLoading || !isAuthed) return;
-    setLoading(true);
-    load(1).finally(() => { if (mounted.current) setLoading(false); });
+    void load(1);
   }, [load, isAuthed, sessionLoading]);
 
-  const onRefresh = async () => {
-    setRefreshing(true);
-    await load(1);
-    if (mounted.current) setRefreshing(false);
-  };
+  const onRefresh = () => { setRefreshing(true); void load(1, 'refresh'); };
 
   const onLoadMore = () => {
     const totalPages = Math.ceil(total / 30);
-    if (page < totalPages && !loading) load(page + 1, true);
+    if (page < totalPages && !loading && !adding && !cut) void load(page + 1, 'more'); // after a failure only on "Try again"
   };
 
   const onReseed = () => {
@@ -198,7 +175,7 @@ export default function AdminFeaturedScreen() {
             }
             setReseedResult(res.data);
             // Reload the list to reflect newly seeded rows
-            load(1);
+            onRefresh();
           },
         },
       ],
@@ -206,176 +183,57 @@ export default function AdminFeaturedScreen() {
   };
 
   return (
-    <View style={s.container}>
-      {/* Header */}
-      <View style={s.header}>
-        <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen('/admin/portava-posts')} style={s.backBtn}>
-          <Text style={s.backText}>← Back</Text>
-        </Pressable>
-        <View style={s.headerRow}>
-          <View>
-            <Text style={s.title}>Featured by Rumazi</Text>
-            <Text style={s.subtitle}>{total} total</Text>
-          </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Reseed from Rumazi" accessibilityState={{ busy: reseeding }}
-            style={[s.reseedBtn, reseeding && s.reseedBtnDisabled]}
-            onPress={onReseed}
-            disabled={reseeding}
-          >
-            {reseeding ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
-            ) : (
-              <Text style={s.reseedBtnText}>Reseed from Rumazi</Text>
-            )}
-          </Pressable>
-        </View>
-      </View>
-
-      {/* Reseed result banner */}
-      {reseedResult && (
-        <ReseedBanner
-          result={reseedResult}
-          onDismiss={() => setReseedResult(null)}
-        />
-      )}
-
-      {/* Status filters */}
-      <View style={s.filterBar}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.filterRow}>
-          {STATUS_FILTERS.map((f) => (
-            <Pressable accessibilityRole="button" accessibilityState={{ selected: statusFilter === f.key }}
-              key={f.key || 'all'}
-              style={[s.chip, statusFilter === f.key && s.chipActive]}
-              onPress={() => setStatus(f.key)}
-            >
-              <Text style={[s.chipText, statusFilter === f.key && s.chipTextActive]}>{f.label}</Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-      </View>
-
-      {/* Body */}
-      {loading && !refreshing ? (
-        <View style={s.centered}>
-          <ActivityIndicator size="large" color="#3B82F6" />
-        </View>
-      ) : error ? (
-        <View style={s.centered}>
-          <Text style={s.errorText}>{error}</Text>
-          <Pressable accessibilityRole="button"
-            style={s.retryBtn}
-            onPress={() => { setLoading(true); load(1).finally(() => { if (mounted.current) setLoading(false); }); }}
-          >
-            <Text style={s.retryText}>Retry</Text>
-          </Pressable>
-        </View>
+    <AdminPage title="Featured by Rumazi" subtitle={loading || error ? undefined : `${total} total`} onBack={() => returnToPreviousScreen('/admin/portava-posts')}
+      top={<>
+        <AdminActions>
+          <AdminButton large tone="main" icon={Sparkles} label="Reseed from Rumazi" busy={reseeding} onPress={onReseed} disabled={reseeding} />
+        </AdminActions>
+        {reseedResult && (
+          <ReseedBanner
+            result={reseedResult}
+            onDismiss={() => setReseedResult(null)}
+          />
+        )}
+        <AdminFilters choices={STATUS_FILTERS} value={statusFilter} onChange={setStatus} />
+      </>}
+    >
+      {loading && !refreshing ? <AdminLoading label="Loading the featured posts" /> : error ? (
+        <AdminError message={error} retryLabel="Retry"
+          onRetry={() => { void load(1); }} />
       ) : (
         <FlatList
           data={items}
           keyExtractor={(item) => item.id}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={brand.orange} />}
           onEndReached={onLoadMore}
           onEndReachedThreshold={0.3}
-          contentContainerStyle={s.list}
-          ListEmptyComponent={
-            <View style={s.emptyWrap}>
-              <Text style={s.emptyTitle}>No featured rows yet</Text>
-              <Text style={s.emptyBody}>
-                Tap "Reseed from Rumazi" above to populate the Featured carousel from Rumazi's top posts.
-              </Text>
-            </View>
-          }
+          contentContainerStyle={adminLook.list}
+          ListHeaderComponent={stale && items.length > 0 ? <ListNotRefreshed onRetry={onRefresh} /> : null}
+          ListFooterComponent={<AdminMore what="featured posts" loading={adding} failed={cut} onRetry={() => { void load(page + 1, 'more'); }} />}
+          ListEmptyComponent={stale ? <AdminError inList message="The featured posts could not be loaded." retryLabel="Retry" onRetry={() => { void load(1); }} /> : <AdminEmpty inList icon={Sparkles} message="No featured rows yet" detail={`Press "Reseed from Rumazi" above to fill the Featured carousel from Rumazi's top posts.`} />}
           renderItem={({ item }) => {
-            const badge = statusBadge(item.status);
+            const status = STATUS[item.status];
             return (
-              <View style={s.card}>
-                {/* Top row: category + status badge */}
-                <View style={s.cardTop}>
-                  <Text style={s.category}>{fmtCategory(item.category)}</Text>
-                  <View style={[s.badge, { backgroundColor: badge.bg }]}>
-                    <Text style={[s.badgeText, { color: badge.fg }]}>{badge.label}</Text>
-                  </View>
-                </View>
-
-                {/* Post content preview */}
+              <AdminRecord
+                title={inWords(item.category)} status={<StatusWord state={item.status} label={status?.label} tone={status?.tone} icon={status?.icon} />}
+                side={<AdminFacts columns facts={[
+                  item.post?.city && ['City', item.post.city],
+                  item.post && ['Likes', item.post.likeCount],
+                  item.post && ['Saves', item.post.saveCount],
+                  item.post?.primaryMediaType && ['Media', inWords(item.post.primaryMediaType)],
+                  ['Featured', fmtDate(item.featuredAt)],
+                  item.status === 'pending_permission' && item.creatorPermissionRequestedAt && ['Permission requested', fmtDate(item.creatorPermissionRequestedAt)],
+                  item.status === 'live' && item.creatorPermissionGrantedAt && ['Permission granted', fmtDate(item.creatorPermissionGrantedAt)],
+                ]} />}
+              >
                 {item.post?.content ? (
-                  <Text style={s.content} numberOfLines={2}>{item.post.content}</Text>
+                  <Text style={adminLook.body} numberOfLines={2}>{item.post.content}</Text>
                 ) : null}
-
-                {/* Meta */}
-                <View style={s.meta}>
-                  {item.post?.city ? (
-                    <Text style={s.metaText}>📍 {item.post.city}</Text>
-                  ) : null}
-                  {item.post ? (
-                    <Text style={s.metaText}>
-                      ❤️ {item.post.likeCount}  🔖 {item.post.saveCount}
-                      {item.post.primaryMediaType ? `  · ${item.post.primaryMediaType}` : ''}
-                    </Text>
-                  ) : null}
-                  <Text style={s.metaText}>Featured: {fmtDate(item.featuredAt)}</Text>
-                  {item.status === 'pending_permission' && item.creatorPermissionRequestedAt ? (
-                    <Text style={s.metaText}>Permission requested: {fmtDate(item.creatorPermissionRequestedAt)}</Text>
-                  ) : null}
-                  {item.status === 'live' && item.creatorPermissionGrantedAt ? (
-                    <Text style={s.metaText}>Permission granted: {fmtDate(item.creatorPermissionGrantedAt)}</Text>
-                  ) : null}
-                </View>
-              </View>
+              </AdminRecord>
             );
           }}
         />
       )}
-    </View>
+    </AdminPage>
   );
 }
-
-const s = StyleSheet.create({
-  container:        { flex: 1, backgroundColor: '#F9FAFB' },
-  header:           { paddingHorizontal: 16, paddingTop: 56, paddingBottom: 12, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#E5E7EB' },
-  backBtn:          { marginBottom: 8 },
-  backText:         { fontSize: 14, color: '#3B82F6' },
-  headerRow:        { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 },
-  title:            { fontSize: 22, fontWeight: '700', color: '#111827' },
-  subtitle:         { fontSize: 13, color: '#6B7280', marginTop: 2 },
-  reseedBtn:        { backgroundColor: '#7C3AED', borderRadius: 8, paddingHorizontal: 14, paddingVertical: 9, alignItems: 'center', justifyContent: 'center', minWidth: 60 },
-  reseedBtnDisabled:{ opacity: 0.6 },
-  reseedBtnText:    { color: '#FFFFFF', fontWeight: '600', fontSize: 13 },
-  // Reseed result banner
-  banner:           { marginHorizontal: 16, marginTop: 12, borderRadius: 10, padding: 14, flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  bannerSuccess:    { backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#6EE7B7' },
-  bannerInfo:       { backgroundColor: '#F0F9FF', borderWidth: 1, borderColor: '#BAE6FD' },
-  bannerContent:    { flex: 1, gap: 2 },
-  bannerTitle:      { fontSize: 14, fontWeight: '700' },
-  bannerTitleSuccess: { color: '#065F46' },
-  bannerTitleInfo:  { color: '#0C4A6E' },
-  bannerBody:       { fontSize: 13, color: '#374151', lineHeight: 18 },
-  bannerCategories: { fontSize: 12, color: '#6B7280', marginTop: 2 },
-  bannerClose:      { padding: 4 },
-  bannerCloseText:  { fontSize: 14, color: '#9CA3AF' },
-  // Filters
-  filterBar:        { backgroundColor: '#FFFFFF', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#E5E7EB' },
-  filterRow:        { paddingHorizontal: 16, gap: 8 },
-  chip:             { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20, backgroundColor: '#F3F4F6', borderWidth: 1, borderColor: '#E5E7EB' },
-  chipActive:       { backgroundColor: '#EFF6FF', borderColor: '#3B82F6' },
-  chipText:         { fontSize: 13, color: '#6B7280' },
-  chipTextActive:   { color: '#3B82F6', fontWeight: '600' },
-  // List
-  list:             { padding: 16, gap: 12 },
-  card:             { backgroundColor: '#FFFFFF', borderRadius: 12, padding: 14, borderWidth: 1, borderColor: '#E5E7EB', gap: 8 },
-  cardTop:          { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  category:         { fontSize: 12, fontWeight: '600', color: '#7C3AED', textTransform: 'uppercase', letterSpacing: 0.5 },
-  badge:            { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
-  badgeText:        { fontSize: 11, fontWeight: '700' },
-  content:          { fontSize: 14, color: '#374151', lineHeight: 20 },
-  meta:             { gap: 2 },
-  metaText:         { fontSize: 12, color: '#6B7280' },
-  // States
-  centered:         { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 40 },
-  emptyWrap:        { paddingTop: 60, paddingHorizontal: 32, alignItems: 'center', gap: 10 },
-  emptyTitle:       { fontSize: 16, fontWeight: '600', color: '#374151', textAlign: 'center' },
-  emptyBody:        { fontSize: 14, color: '#6B7280', textAlign: 'center', lineHeight: 20 },
-  errorText:        { fontSize: 15, color: '#EF4444', textAlign: 'center', marginBottom: 12 },
-  retryBtn:         { paddingHorizontal: 20, paddingVertical: 8, backgroundColor: '#3B82F6', borderRadius: 8 },
-  retryText:        { color: '#FFFFFF', fontWeight: '600' },
-});

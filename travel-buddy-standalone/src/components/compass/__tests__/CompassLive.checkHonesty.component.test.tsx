@@ -85,11 +85,18 @@ describe('CompassLive — a live check that could not read something says so', (
     const view = await render(<CompassLive />);
     await waitFor(() => expect(view.getByTestId('live-active')).toBeTruthy());
     const issue = await view.findByTestId('live-check-issue-text');
-    expect(issue.props.children).toBe("Couldn't run the live check (http_503). Nothing was checked — this is not \"nothing happening\".");
+    expect(issue.props.children).toBe('The live check did not work. That does not mean nothing is happening.'); // no code of the server
     reply = CLEAN;
     fireEvent.press(view.getByTestId('live-check-retry'));
     await waitFor(() => expect(view.queryByTestId('live-check-issue')).toBeNull());
     expect(checks).toBe(2);
+  });
+
+  it('without an answer it says to check the connection, and shows no raw error', async () => {
+    serve(() => { throw new TypeError('Network request failed'); });
+    const view = await render(<CompassLive />);
+    const issue = await view.findByTestId('live-check-issue-text');
+    expect(issue.props.children).toBe('The live check did not work. That does not mean nothing is happening. Check your connection.');
   });
 
   it('a clean tick shows no issue line', async () => {

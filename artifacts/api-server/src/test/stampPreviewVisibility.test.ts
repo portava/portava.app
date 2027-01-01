@@ -397,6 +397,56 @@ describe("GET /users/:username/og-image.png?stamp=<id>", () => {
 });
 
 describe("personalized stamps", () => {
+  it("keeps the award readable and refuses edits before the style migration is available", async () => {
+    const state: FakeState = JSON.parse(JSON.stringify(baseState));
+    state.feature_flags = [{ flag: "stamp_system_v2_enabled", enabled: true }];
+    const base = makeClient(state);
+    const calls: string[] = [];
+    let code = "PGRST202";
+    const client = {
+      ...base,
+      from: (name: string) => name === "passport_stamp_styles"
+        ? { select: () => ({ in: async () => ({ data: null, error: { code: "42P01" } }) }) }
+        : base.from(name),
+      auth: { getUser: async () => ({ data: { user: { id: ALICE } }, error: null }) },
+      rpc: async (name: string) => {
+        calls.push(name);
+        return { data: null, error: { code, message: "internal schema detail" } };
+      },
+    };
+    const addr = server.address() as import("net").AddressInfo;
+    const url = `http://127.0.0.1:${addr.port}/stamps/${STAMP_PUBLIC}`;
+    const headers = { "content-type": "application/json", authorization: "Bearer style-test" };
+    _setTestClient(client as any, true);
+    _setTestServiceClient(client as any);
+    try {
+      const read = await fetch(url, { headers });
+      assert.equal(read.status, 200);
+      const body = await read.json() as { stamp: Record<string, unknown> };
+      assert.equal(body.stamp.userId, ALICE);
+      assert.ok(!("styleVersion" in body.stamp));
+      assert.ok(!("personalStyle" in body.stamp));
+      for (code of ["PGRST202", "42883", "42501"]) {
+        const response = await fetch(url + "/style", {
+          method: "PATCH", headers, body: JSON.stringify({ personalStyle: null, expectedVersion: 0 }),
+        });
+        if (code === "42501") assert.equal(response.status, 500);
+        else {
+          assert.equal(response.status, 503);
+          assert.deepEqual(await response.json(), {
+            error: "feature_not_available", message: "Stamp editing is temporarily unavailable.",
+          });
+        }
+      }
+      assert.deepEqual(calls, Array(3).fill("save_passport_stamp_style"));
+      assert.deepEqual(state.user_stamps, baseState.user_stamps);
+    } finally {
+      const restored = makeClient(baseState);
+      _setTestServiceClient(restored as any);
+      _setTestClient(restored as any, true);
+    }
+  });
+
   it("saves with the owner account, reads on a second device and shows only the public design on share links", async () => {
     const state: FakeState = JSON.parse(JSON.stringify(baseState));
     state.feature_flags = [{ flag: "stamp_system_v2_enabled", enabled: true }];

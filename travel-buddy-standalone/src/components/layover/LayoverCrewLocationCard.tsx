@@ -29,9 +29,9 @@
  * arrive from the server (`GET /crew/location`).
  */
 import React, { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
-import { MapPin } from 'lucide-react-native';
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { SettingsSwitch } from '../settings/SettingsUI.tsx'; import { FieldInput } from '../ui/formKit.tsx';
+import { brand } from '../../theme/brand.ts'; import { lay, press } from './layoverKit.tsx'; import { webState } from '../../lib/spokenOnWeb.ts';
 import { fmtClock } from './layoverFormat.ts';
 import { getPlanStops } from '../../services/layover.ts';
 import {
@@ -163,20 +163,17 @@ function CrewLocationCard({ sessionId, timezone, refreshKey = 0, onRead, only, a
 
   return (
     <View style={styles.block} testID="layover-crew-location">
-      <View style={styles.headRow}>
-        <MapPin size={14} color={color.deep} />
-        <Text style={styles.heading}>Where the crew is</Text>
-      </View>
+      <Text accessibilityRole="header" style={styles.heading}>Where the crew is</Text>
       <Text style={styles.note}>
-        Only your crew sees a share, and only until it ends — at most {durationLabel(read.maxShareMinutes)}{lastEnd(read, timezone)}.
+        Only your crew sees a share, and only until it ends, at most {durationLabel(read.maxShareMinutes)}{lastEnd(read, timezone)}.
       </Text>
 
       <View style={styles.switchRow}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.body}>Allow exact location with this crew</Text>
+        <View style={styles.words}>
+          <Text style={lay.lead}>Allow exact location with this crew</Text>
           {read.preciseControl ? <Text style={styles.note}>Off by default. Area and venue shares never need it.</Text> : <Text style={styles.note} testID="layover-crew-location-precise-unread">Could not check whether exact location is allowed.</Text>}
         </View>
-        {read.preciseControl ? <Switch
+        {read.preciseControl ? <SettingsSwitch
           testID="layover-crew-location-precise-switch"
           accessibilityLabel="Allow exact location with this crew"
           value={precise}
@@ -198,77 +195,76 @@ function CrewLocationCard({ sessionId, timezone, refreshKey = 0, onRead, only, a
           accessibilityRole="button"
           accessibilityLabel="Share where I am with my crew"
           onPress={() => { void openSheet(); }}
-          style={styles.secondaryBtn}
+          style={press(lay.button, lay.start)}
         >
-          <Text style={styles.secondaryText}>Share where I am</Text>
+          <Text style={lay.buttonText}>Share where I am</Text>
         </Pressable>
       ) : null}
 
       {open && !read.mine ? (
         <View style={styles.sheet} testID="layover-crew-location-sheet">
-          <TextInput
+          <FieldInput
             testID="layover-crew-location-label"
             value={label}
             onChangeText={(v) => { setLabel(v); if (picked && v !== picked.label) setPicked(null); }}
             placeholder="Where are you? e.g. Night market, by the north gate"
-            placeholderTextColor={color.mute}
             maxLength={200}
             accessibilityLabel="Where you are"
             style={styles.input}
           />
           {picks.length > 0 ? (
-            <View style={styles.row} accessibilityLabel="One of your plan stops">
+            <View style={lay.row} accessibilityLabel="One of your plan stops">
               {picks.map((p) => (
                 <Pressable
                   key={p.id}
                   testID={`layover-crew-location-pick-${p.id}`}
                   accessibilityRole="button"
-                  accessibilityState={{ selected: picked?.id === p.id }}
+                  accessibilityState={{ selected: picked?.id === p.id }} {...webState({ selected: picked?.id === p.id })}
                   onPress={() => { setPicked(p); setLabel(p.label); }}
-                  style={[styles.chip, picked?.id === p.id ? styles.chipOn : null]}
+                  style={press(lay.chip, lay.soft, picked?.id === p.id && lay.chipOn)}
                 >
-                  <Text style={[styles.chipText, picked?.id === p.id ? styles.chipTextOn : null]}>{p.label}</Text>
+                  <Text style={[lay.chipText, picked?.id === p.id && lay.chipTextOn]}>{p.label}</Text>
                 </Pressable>
               ))}
             </View>
           ) : null}
-          <View style={styles.row} accessibilityLabel="How precisely">
+          <View style={lay.row} accessibilityLabel="How precisely">
             {offered.map((p) => (
               <Pressable
                 key={p}
                 testID={`layover-crew-location-precision-${p}`}
                 accessibilityRole="button"
                 accessibilityLabel={PRECISION_TEXT[p]}
-                accessibilityState={{ selected: precision === p }}
+                accessibilityState={{ selected: precision === p }} {...webState({ selected: precision === p })}
                 onPress={() => setPrecision(p)}
-                style={[styles.chip, precision === p ? styles.chipOn : null]}
+                style={press(lay.chip, lay.soft, precision === p && lay.chipOn)}
               >
-                <Text style={[styles.chipText, precision === p ? styles.chipTextOn : null]}>{PRECISION_TEXT[p]}</Text>
+                <Text style={[lay.chipText, precision === p && lay.chipTextOn]}>{PRECISION_TEXT[p]}</Text>
               </Pressable>
             ))}
           </View>
           {precision === 'area' && picked ? (
-            <Text style={styles.note}>Approximate area shares the name only — no pin.</Text>
+            <Text style={styles.note}>Approximate area shares the name only, no pin.</Text>
           ) : null}
-          <View style={styles.row} accessibilityLabel="How long to share">
+          <View style={lay.row} accessibilityLabel="How long to share">
             {windows.map((m) => (
               <Pressable
                 key={m}
                 testID={`layover-crew-location-duration-${m}`}
                 accessibilityRole="button"
                 accessibilityLabel={`Share for ${durationLabel(m)}`}
-                accessibilityState={{ selected: minutes === m }}
+                accessibilityState={{ selected: minutes === m }} {...webState({ selected: minutes === m })}
                 onPress={() => setMinutes(m)}
-                style={[styles.chip, minutes === m ? styles.chipOn : null]}
+                style={press(lay.chip, lay.soft, minutes === m && lay.chipOn)}
               >
-                <Text style={[styles.chipText, minutes === m ? styles.chipTextOn : null]}>{durationLabel(m)}</Text>
+                <Text style={[lay.chipText, minutes === m && lay.chipTextOn]}>{durationLabel(m)}</Text>
               </Pressable>
             ))}
           </View>
           <Text style={styles.note}>Ends by itself after {durationLabel(minutes)}{lastEnd(read, timezone) || ' at the latest'}.{read.endsOnAirportReturn ? ' If you report that you left the airport, it also ends when you report that you are back.' : ''}</Text>
           <View style={styles.actions}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={reset} style={styles.secondaryBtn}>
-              <Text style={styles.secondaryText}>Cancel</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={reset} style={press(lay.second, lay.soft)}>
+              <Text style={lay.secondText}>Cancel</Text>
             </Pressable>
             <Pressable
               testID="layover-crew-location-send"
@@ -276,9 +272,9 @@ function CrewLocationCard({ sessionId, timezone, refreshKey = 0, onRead, only, a
               accessibilityLabel="Share with my crew" accessibilityState={{ busy: busy === 'share' }}
               disabled={busy !== null}
               onPress={send}
-              style={styles.primaryBtn}
+              style={press(lay.button, busy !== null && lay.off)}
             >
-              {busy === 'share' ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={styles.primaryText}>Share</Text>}
+              {busy === 'share' ? <ActivityIndicator size="small" color={brand.paper} /> : <Text style={lay.buttonText}>Share</Text>}
             </Pressable>
           </View>
         </View>
@@ -306,28 +302,20 @@ function CrewLocationCard({ sessionId, timezone, refreshKey = 0, onRead, only, a
 }
 
 const styles = StyleSheet.create({
-  block: { backgroundColor: color.paperRaised, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze, padding: space.lg, gap: space.sm },
-  headRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  heading: { ...t.bodyStrong, color: color.ink },
-  body: { ...t.small, color: color.ink },
-  note: { ...t.small, color: color.mute },
-  notice: { ...t.small, color: color.warn },
-  switchRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  mine: { gap: 6 },
-  sheet: { gap: space.sm, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md },
-  input: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 8, color: color.ink, minHeight: 44 },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  chip: { paddingHorizontal: space.md, paddingVertical: 5, borderRadius: radius.pill, backgroundColor: color.haze },
-  chipOn: { backgroundColor: color.deep },
-  chipText: { ...t.small, color: color.mute },
-  chipTextOn: { color: color.onInk, fontWeight: '700' },
-  actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.sm },
-  primaryBtn: { paddingHorizontal: space.lg, paddingVertical: 8, borderRadius: radius.pill, backgroundColor: color.deep },
-  primaryText: { ...t.small, color: color.onInk, fontWeight: '700' },
-  secondaryBtn: { alignSelf: 'flex-start', paddingVertical: 6 },
-  secondaryText: { ...t.small, color: color.deep, textDecorationLine: 'underline' },
-  list: { gap: 6 },
-  mate: { gap: 2 }, wide: { alignSelf: 'stretch' },
+  block: lay.panel,
+  heading: { ...lay.title, flex: undefined },
+  body: lay.body,
+  note: lay.quiet,
+  notice: lay.warn,
+  words: { flex: 1, minWidth: 0, gap: 4 },
+  switchRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 16, marginVertical: 6 },
+  // That my place is being shown to somebody, with its Stop: never smaller than anything else on this page.
+  mine: { ...lay.tint, borderRadius: 22, padding: 18, gap: 12 },
+  sheet: { ...lay.inset, gap: 14 },
+  input: { alignSelf: 'stretch' },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 10 },
+  list: { gap: 10 },
+  mate: { gap: 3 }, wide: { alignSelf: 'stretch' },
 });
 
 export default LayoverCrewLocationCard;
@@ -350,7 +338,7 @@ export function LayoverCrewProximityOffline({ sessionId, timezone, now = Date.no
   if (!cached || cached.sessionId !== sessionId || (onlyLiveShares && cached.crewmates.length === 0)) return null;
   return (
     <View style={styles.block} testID="layover-crew-proximity-offline">
-      <Text style={styles.note}>Offline — as of {fmtClock(cached.cachedAt, timezone)}. Only shares that have not ended are shown.</Text>
+      <Text style={styles.note}>Offline, as of {fmtClock(cached.cachedAt, timezone)}. Only shares that have not ended are shown.</Text>
       {cached.crewmates.length === 0 ? (
         <Text style={styles.note} testID="layover-crew-proximity-offline-none">{cached.someLeftOut ? 'No remembered share can be shown. A crewmate may still be sharing.' : 'No crewmate share is still running.'}</Text>
       ) : cached.crewmates.map((c) => (
@@ -539,9 +527,9 @@ function StopSharing({ busy, onStop }: { busy: boolean; onStop: () => void }) {
       accessibilityLabel="Stop sharing my location with the crew" accessibilityState={{ busy }}
       disabled={busy}
       onPress={onStop}
-      style={styles.secondaryBtn}
+      style={press(lay.button, lay.start, busy && lay.off)}
     >
-      {busy ? <ActivityIndicator size="small" color={color.deep} /> : <Text style={styles.secondaryText}>Stop sharing</Text>}
+      {busy ? <ActivityIndicator size="small" color={brand.paper} /> : <Text style={lay.buttonText}>Stop sharing</Text>}
     </Pressable>
   );
 }

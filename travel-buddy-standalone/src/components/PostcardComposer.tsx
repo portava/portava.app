@@ -21,7 +21,7 @@ import { isPostcardDraft, postcardDraftNonempty, type PostcardDraft } from '../s
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, Pressable, StyleSheet,
-  ActivityIndicator, Alert, Image, ScrollView, PanResponder,
+  Alert, Image, ScrollView, PanResponder,
 } from 'react-native'; import { Modal } from './ui/Modal.tsx'; import { ClockRoom } from './ui/ClockRoom.tsx';
 import { MentionInput, type MentionInputHandle } from './MentionInput.tsx';
 import { MentionSuggestionList } from './MentionSuggestionList.tsx';
@@ -30,7 +30,7 @@ import { AI_WRITING_FIELD_IDS } from '../platform/input-assistance/compass/compa
 import type { AnyMentionSuggestion } from '../services/tagging.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
-import { X, Camera, ImageIcon, PlayCircle, ChevronDown, MapPin, Minus, Plus, Stamp as StampIcon } from 'lucide-react-native';
+import { X, Camera, Check, ImageIcon, PlayCircle, ChevronDown, Eye, MapPin, Minus, Plus, Stamp as StampIcon } from 'lucide-react-native';
 import {
   validatePostcardMedia,
   type PostcardVisibility,
@@ -39,7 +39,7 @@ import { validateMedia } from '../services/media.ts';
 import { readFileBlob } from '../services/media/uploadHttp.ts';
 import { normalizePickedAsset, prepareImageForUpload } from '../services/media/mediaProcessing.ts';
 import { isResumableMediaUploadEnabled } from '../services/media/uploadTransportFlag.ts';
-import { color, space, radius, type as t, shadow, avatar } from '../theme/tokens.ts';
+import { aspect, avatar, color, layout } from '../theme/tokens.ts'; import { brand, displayText, voice } from '../theme/brand.ts'; import { choice, DANGER, DANGER_GROUND, sheet } from './ui/formKit.tsx'; import { TiltHeading } from './ui/TiltHeading.tsx'; import { IconTicket } from './WayTile.tsx';
 import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
 import { useMediaPicker } from '../hooks/useMediaPicker.ts';
 import { GlobalPlacePicker } from './selectors/GlobalPlacePicker.tsx';
@@ -562,37 +562,23 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
       <View style={s.root}>
         {/* Header */}
         <View style={s.header}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close postcard composer" style={s.headerBtn} onPress={handleClose} hitSlop={{ top: 11, right: 8, bottom: 11, left: 8 }}>
-            <X size={22} color={color.ink} />
+          <TiltHeading style={s.headerTitle} lead="New" accent="Postcard" size={42} accentColor={brand.strong} />
+          <Pressable accessibilityRole="button" accessibilityLabel="Close postcard composer" style={({ pressed }) => [sheet.close, pressed && choice.pressed]} onPress={handleClose} hitSlop={8}>
+            <X size={22} strokeWidth={2.3} color={brand.ink} />
           </Pressable>
-          <Text style={s.headerTitle}>New Postcard</Text>
-          {phase === 'pick' && !checkingJob && asset ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Publish postcard"
-              style={s.postBtn}
-              onPress={handlePost}
-              disabled={!asset || !draft.ready || recoveringUpload}
-            >
-              <Text style={s.postBtnText}>Post</Text>
-            </Pressable>
-          ) : (
-            <View style={{ width: 60 }} />
-          )}
         </View>
 
-        {draft.error ? <Text accessibilityRole="alert" style={[s.errorText, s.draftLine]}>{draft.error}</Text> : null}
-        {phase === 'pick' && !checkingJob && draft.ready && postcardDraftNonempty(draft.value) ? <Pressable accessibilityRole="button" accessibilityLabel="Discard postcard draft" style={s.draftLine} onPress={() => void discardDraft()}><Text style={s.discardText}>Discard draft</Text></Pressable> : null}
+        {draft.error ? <Text accessibilityRole="alert" style={[s.errorText, s.line]}>{draft.error}</Text> : null}
         {checkingJob && (
           <View style={s.uploadingWrap}>
             {error ? (
               <>
                 <Text accessibilityRole="alert" style={s.errorText}>{error}</Text>
-                <Pressable accessibilityRole="button" style={s.stampAddBtn} onPress={() => {
+                <Pressable accessibilityRole="button" style={({ pressed }) => [sheet.main, pressed && choice.pressed]} onPress={() => {
                   setError(null);
                   setRecoveryAttempt(attempt => attempt + 1);
                 }}>
-                  <Text style={s.stampAddText}>Check saved upload again</Text>
+                  <Text style={sheet.mainText}>Check saved upload again</Text>
                 </Pressable>
               </>
             ) : <Text accessibilityLiveRegion="polite" style={s.uploadingTitle}>Checking saved upload…</Text>}
@@ -606,13 +592,13 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
           >
             {/* Error */}
             {error && (
-              <View style={s.errorBanner}>
-                <Text style={s.errorText}>{error}</Text>
-              </View>
+              <Text accessibilityRole="alert" style={s.errorText}>{error}</Text>
             )}
 
             {/* Preview or picker */}
             {asset ? (
+              // The card as it will be: a picture with a white edge.
+              <View style={s.card}>
               <View
                 style={s.previewWrap}
                 onLayout={(e) => {
@@ -631,7 +617,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                 />
                 {asset.isVideo && (
                   <View style={s.playOverlay}>
-                    <PlayCircle size={48} color="#fff" />
+                    <PlayCircle size={54} strokeWidth={2} color={brand.paper} />
                   </View>
                 )}
                 {/* Placed stamp + invisible drag target (photos only) */}
@@ -656,20 +642,24 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                     )}
                   </>
                 )}
-                <Pressable accessibilityRole="button" style={s.changeBtn} onPress={pickPostcardMedia} hitSlop={8}>
+                <Pressable accessibilityRole="button" style={({ pressed }) => [s.changeBtn, pressed && choice.pressed]} onPress={pickPostcardMedia} hitSlop={8}>
                   <Text style={s.changeBtnText}>Change</Text>
                 </Pressable>
               </View>
+              </View>
             ) : (
-              <View style={s.pickerArea}>
-                <Text style={s.pickerHint}>Photo or video (up to 100 MB)</Text>
+              <View style={s.card}>
+                <View style={s.pickerArea}>
+                  <IconTicket icon={ImageIcon} width={96} />
+                  <Text style={s.pickerHint}>Photo or video (up to 100 MB)</Text>
+                </View>
                 <View style={s.pickerBtns}>
-                  <Pressable accessibilityRole="button" style={s.pickerBtn} onPress={pickPostcardMedia}>
-                    <Camera size={28} color={color.signal} />
+                  <Pressable accessibilityRole="button" style={({ pressed }) => [s.pickerBtn, s.pickerMain, pressed && choice.pressed]} onPress={pickPostcardMedia}>
+                    <Camera size={22} strokeWidth={2.3} color={brand.ink} />
                     <Text style={s.pickerBtnText}>Camera</Text>
                   </Pressable>
-                  <Pressable accessibilityRole="button" style={s.pickerBtn} onPress={pickPostcardMedia}>
-                    <ImageIcon size={28} color={color.signal} />
+                  <Pressable accessibilityRole="button" style={({ pressed }) => [s.pickerBtn, pressed && choice.pressed]} onPress={pickPostcardMedia}>
+                    <ImageIcon size={22} strokeWidth={2.3} color={brand.ink} />
                     <Text style={s.pickerBtnText}>Library</Text>
                   </Pressable>
                 </View>
@@ -693,7 +683,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                   value={caption}
                   onChangeText={setCaption}
                   placeholder="Where did you go? What did you do?"
-                  placeholderTextColor={color.mute}
+                  placeholderTextColor={brand.secondary}
                   multiline
                   maxLength={2000}
                   surface="post"
@@ -710,33 +700,25 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                 {/* City — universal canonical location picker */}
                 <Text style={s.label}>City</Text>
                 {layover ? (
-                  <View style={s.visSelector} testID="postcard-layover-place" accessible accessibilityRole="text">
-                    <View style={s.cityValue}>
-                      <MapPin size={16} color={color.mute} />
-                      <Text style={[s.visSelectorText, s.cityValueText]} numberOfLines={1}>
-                        {layoverPostcardPlaceLabel(layover)}
-                      </Text>
-                    </View>
+                  <View style={s.row} testID="postcard-layover-place" accessible accessibilityRole="text">
+                    <MapPin size={22} strokeWidth={2.3} color={brand.ink} />
+                    <Text style={s.rowText}>{layoverPostcardPlaceLabel(layover)}</Text>
                   </View>
                 ) : (
-                  <View style={[s.visSelector, { padding: 0 }]}>
+                  <View style={[s.row, place && s.rowSet]}>
                     <Pressable
-                      style={s.cityPicker}
+                      style={({ pressed }) => [s.cityPicker, pressed && choice.pressed]}
                       accessibilityRole="button"
                       accessibilityLabel={place ? `Change city, ${cityLabel}` : cityLabel}
                       onPress={() => setCityPickerOpen(true)}
                     >
-                      <View style={s.cityValue}>
-                        <MapPin size={16} color={place ? color.signal : color.mute} />
-                        <Text style={[s.visSelectorText, s.cityValueText, !place && s.cityPlaceholder]} numberOfLines={1}>
-                          {cityLabel}
-                        </Text>
-                      </View>
-                      {!place && <ChevronDown size={16} color={color.mute} />}
+                      <MapPin size={22} strokeWidth={2.3} color={place ? brand.accent : brand.ink} />
+                      <Text style={[s.rowText, place && s.rowTextSet]}>{cityLabel}</Text>
+                      {!place && <ChevronDown size={22} strokeWidth={2.3} color={brand.ink} />}
                     </Pressable>
                     {place && (
-                      <Pressable style={s.cityClear} accessibilityRole="button" accessibilityLabel="Clear city" onPress={() => setPlace(null)}>
-                        <X size={16} color={color.mute} />
+                      <Pressable style={({ pressed }) => [s.cityClear, pressed && choice.pressed]} accessibilityRole="button" accessibilityLabel="Clear city" onPress={() => setPlace(null)}>
+                        <X size={20} strokeWidth={2.3} color={brand.paper} />
                       </Pressable>
                     )}
                   </View>
@@ -747,9 +729,9 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                   <>
                     <Text style={s.label}>Passport stamp</Text>
                     {!stampOverlay ? (
-                      <Pressable style={s.stampAddBtn} accessibilityRole="button" onPress={() => setStampPickerOpen(true)}>
-                        <StampIcon size={16} color={color.signal} />
-                        <Text style={s.stampAddText}>Add a stamp (optional)</Text>
+                      <Pressable style={({ pressed }) => [s.row, pressed && choice.pressed]} accessibilityRole="button" onPress={() => setStampPickerOpen(true)}>
+                        <StampIcon size={22} strokeWidth={2.3} color={brand.ink} />
+                        <Text style={s.rowText}>Add a stamp (optional)</Text>
                       </Pressable>
                     ) : (
                       <View style={s.stampControls}>
@@ -775,24 +757,24 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                               }));
                             }}
                           >{stampOverlay.label}</Text>
-                          <Pressable accessibilityRole="button" accessibilityLabel="Replace stamp" onPress={() => setStampPickerOpen(true)} hitSlop={6}>
+                          <Pressable accessibilityRole="button" accessibilityLabel="Replace stamp" onPress={() => setStampPickerOpen(true)} style={s.stampActionBtn} hitSlop={6}>
                             <Text style={s.stampAction}>Replace</Text>
                           </Pressable>
-                          <Pressable accessibilityRole="button" accessibilityLabel="Remove stamp" onPress={() => setStampOverlay(null)} hitSlop={6}>
-                            <Text style={[s.stampAction, { color: color.mute }]}>Remove</Text>
+                          <Pressable accessibilityRole="button" accessibilityLabel="Remove stamp" onPress={() => setStampOverlay(null)} style={s.stampActionBtn} hitSlop={6}>
+                            <Text style={s.stampAction}>Remove</Text>
                           </Pressable>
                         </View>
-                        {stampOverlay.printId && <Text style={{fontSize:12,color:color.ink}}>This links to your public design, including its inscription. Editing it or making it private removes this print.</Text>}
+                        {stampOverlay.printId && <Text style={s.stampHint}>This links to your public design, including its inscription. Editing it or making it private removes this print.</Text>}
                         <View style={s.stampChipRow}>
                           {STAMP_OVERLAY_STYLES.filter(st => !stampOverlay.printId || st.key === 'original').map((st) => (
                             <Pressable
                               key={st.key}
                               accessibilityRole="button"
-                              accessibilityState={{ selected: stampOverlay.style === st.key }}
-                              style={[s.stampChip, stampOverlay.style === st.key && s.stampChipActive]}
+                              accessibilityState={{ selected: stampOverlay.style === st.key }} {...webState({ selected: stampOverlay.style === st.key })}
+                              style={[s.stampChip, stampOverlay.style === st.key && choice.on]}
                               onPress={() => setStampOverlay({ ...stampOverlay, style: st.key })}
                             >
-                              <Text style={[s.stampChipText, stampOverlay.style === st.key && s.stampChipTextActive]}>
+                              <Text style={[choice.text, stampOverlay.style === st.key && choice.textOn]}>
                                 {st.label}
                               </Text>
                             </Pressable>
@@ -808,7 +790,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                             onPress={() => resizeStamp(-1)}
                             hitSlop={6}
                           >
-                            <Minus size={14} color={color.ink} />
+                            <Minus size={20} strokeWidth={2.4} color={brand.ink} />
                           </Pressable>
                           <Pressable
                             style={s.stampTool}
@@ -819,16 +801,16 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                             onPress={() => resizeStamp(1)}
                             hitSlop={6}
                           >
-                            <Plus size={14} color={color.ink} />
+                            <Plus size={20} strokeWidth={2.4} color={brand.ink} />
                           </Pressable>
                           <View style={{ flex: 1 }} />
                           {STAMP_OVERLAY_CORNERS.map((c) => (
                             <Pressable
                               key={c.key}
-                              style={s.stampCorner}
+                              style={[s.stampCorner, stampOverlay.x === c.x && stampOverlay.y === c.y && s.stampCornerOn]}
                               accessibilityRole="button"
                               accessibilityLabel={`Move stamp, ${c.label}`}
-                              accessibilityState={{ selected: stampOverlay.x === c.x && stampOverlay.y === c.y }}
+                              accessibilityState={{ selected: stampOverlay.x === c.x && stampOverlay.y === c.y }} {...webState({ selected: stampOverlay.x === c.x && stampOverlay.y === c.y })}
                               onPress={() => setStampOverlay({ ...stampOverlay, x: c.x, y: c.y })}
                               hitSlop={4}
                             >
@@ -844,38 +826,53 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
 
                 {/* Visibility */}
                 <Text style={s.label}>Visibility</Text>
-                <Pressable accessibilityRole="button" accessibilityState={{ expanded: showVis }}
-                  style={s.visSelector}
+                <Pressable accessibilityRole="button" accessibilityState={{ expanded: showVis }} {...webState({ expanded: showVis })}
+                  style={({ pressed }) => [s.row, pressed && choice.pressed]}
                   onPress={() => setShowVis((v) => !v)}
                 >
-                  <Text style={s.visSelectorText}>{visLabel}</Text>
-                  <ChevronDown size={16} color={color.mute} />
+                  <Eye size={22} strokeWidth={2.3} color={brand.ink} />
+                  <Text style={s.rowText}>{visLabel}</Text>
+                  <ChevronDown size={22} strokeWidth={2.3} color={brand.ink} />
                 </Pressable>
                 {showVis && (
-                  <View style={s.visDropdown}>
+                  <View style={s.visOptions}>
                     {visibilities.map((v) => (
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityState={{ selected: Boolean(visibility === v.key) }}
+                        accessibilityState={{ selected: Boolean(visibility === v.key) }} {...webState({ selected: Boolean(visibility === v.key) })}
                         key={v.key}
-                        style={[s.visOption, visibility === v.key && s.visOptionActive]}
+                        style={({ pressed }) => [s.visOption, visibility === v.key && s.visOptionActive, pressed && choice.pressed]}
                         onPress={() => { setVisibility(v.key); setShowVis(false); }}
                       >
-                        <Text style={[s.visOptionText, visibility === v.key && s.visOptionTextActive]}>
+                        <Text style={[s.rowText, visibility === v.key && s.rowTextSet]}>
                           {v.label}
                         </Text>
+                        {visibility === v.key && <Check size={20} strokeWidth={2.4} color={brand.accent} />}
                       </Pressable>
                     ))}
                   </View>
                 )}
               </View>
             )}
+            {draft.ready && postcardDraftNonempty(draft.value) ? <Pressable accessibilityRole="button" accessibilityLabel="Discard postcard draft" style={({ pressed }) => [s.discard, pressed && choice.pressed]} onPress={() => void discardDraft()}><Text style={s.discardText}>Discard draft</Text></Pressable> : null}
           </KeyboardSafeView>
         )}
+        {phase === 'pick' && !checkingJob && asset ? (
+          <View style={[s.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Publish postcard"
+              style={({ pressed }) => [sheet.main, (!draft.ready || recoveringUpload) && sheet.mainOff, pressed && choice.pressed]}
+              onPress={handlePost}
+              disabled={!asset || !draft.ready || recoveringUpload}
+            >
+              <Text style={[sheet.mainText, (!draft.ready || recoveringUpload) && sheet.mainTextOff]}>Post</Text>
+            </Pressable>
+          </View>
+        ) : null}
 
         {phase === 'uploading' && (
           <View style={s.uploadingWrap}>
-            <ActivityIndicator size="large" color={color.signal} />
             <Text style={s.uploadingTitle}>
               {progressPct < 5 ? 'Preparing upload…' : `Uploading ${progressPct}%`}
             </Text>
@@ -887,10 +884,10 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
             {error && <Text accessibilityRole="alert" style={s.errorText}>{error}</Text>}
 
             <Pressable accessibilityRole="button"
-              style={s.cancelUploadBtn}
+              style={({ pressed }) => [sheet.second, pressed && choice.pressed]}
               onPress={() => { void cancelUpload(); }}
             >
-              <Text style={s.cancelUploadText}>Cancel</Text>
+              <Text style={sheet.secondText}>Cancel</Text>
             </Pressable>
           </View>
         )}
@@ -930,10 +927,10 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
 /** Dot position inside the little corner-preset buttons. */
 function cornerDotPos(key: string): { top?: number; bottom?: number; left?: number; right?: number } {
   switch (key) {
-    case 'tl': return { top: 3, left: 3 };
-    case 'tr': return { top: 3, right: 3 };
-    case 'bl': return { bottom: 3, left: 3 };
-    default: return { bottom: 3, right: 3 };
+    case 'tl': return { top: 7, left: 7 };
+    case 'tr': return { top: 7, right: 7 };
+    case 'bl': return { bottom: 7, left: 7 };
+    default: return { bottom: 7, right: 7 };
   }
 }
 
@@ -952,139 +949,72 @@ function stampOverlayErrorMessage(code?: string): string {
   }
 }
 
+const COLUMN = { width: '100%', maxWidth: layout.maxWidth, alignSelf: 'center' } as const;
+
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.paper },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: space.lg, paddingVertical: space.md,
-    borderBottomWidth: 1, borderBottomColor: color.haze,
+  header: { ...COLUMN, flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingHorizontal: 20, paddingTop: 14, paddingBottom: 14 },
+  headerTitle: { flex: 1 },
+  scrollContent: { ...COLUMN, paddingHorizontal: 20, paddingTop: 6, paddingBottom: 32, gap: 22 },
+  footer: { ...COLUMN, paddingHorizontal: 20, paddingTop: 10, backgroundColor: brand.paper },
+  line: { marginHorizontal: 20, marginBottom: 12 },
+  errorText: { fontSize: 16, lineHeight: 22, fontWeight: '600', letterSpacing: -0.25, color: DANGER, backgroundColor: DANGER_GROUND, borderRadius: 20, padding: 16, overflow: 'hidden' },
+
+  // The same card as in PostcardsTab and on the page of a postcard.
+  card: {
+    backgroundColor: brand.paper, borderRadius: 10, padding: 12,
+    shadowColor: brand.ink, shadowOpacity: 0.2, shadowRadius: 20, shadowOffset: { width: 0, height: 9 }, elevation: 8,
   },
-  headerBtn: { width: 60, alignItems: 'flex-start' },
-  headerTitle: { ...t.bodyStrong, color: color.ink, fontSize: 17 },
-  postBtn: {
-    width: 60, backgroundColor: color.signal,
-    borderRadius: radius.pill, paddingVertical: 8, alignItems: 'center',
-  },
-  postBtnText: { ...t.bodyStrong, color: color.onInk, fontSize: 14 },
-  scrollContent: { paddingBottom: 40 },
-  errorBanner: {
-    backgroundColor: '#FEE2E2', marginHorizontal: space.lg, marginTop: space.md,
-    borderRadius: radius.md, padding: space.md,
-  },
-  errorText: { ...t.small, color: '#B91C1C' },
-  previewWrap: {
-    marginHorizontal: space.lg, marginTop: space.md,
-    borderRadius: radius.lg, overflow: 'hidden',
-    height: 280, backgroundColor: color.haze,
-  },
+  previewWrap: { width: '100%', aspectRatio: aspect.card, borderRadius: 4, overflow: 'hidden', backgroundColor: brand.ink },
   preview: { ...StyleSheet.absoluteFillObject },
-  playOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: 'center', justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.25)',
-  },
-  changeBtn: {
-    position: 'absolute', top: 10, right: 10,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 6,
-  },
-  changeBtnText: { ...t.small, color: '#fff', fontWeight: '600' },
-  pickerArea: {
-    marginHorizontal: space.lg, marginTop: space.lg,
-    borderWidth: 1.5, borderStyle: 'dashed', borderColor: color.haze,
-    borderRadius: radius.lg, alignItems: 'center', justifyContent: 'center',
-    paddingVertical: 48, gap: space.xl,
-  },
-  pickerHint: { ...t.small, color: color.mute },
-  pickerBtns: { flexDirection: 'row', gap: space.xl },
-  pickerBtn: { alignItems: 'center', gap: space.sm, paddingHorizontal: space.xl, paddingVertical: space.md },
-  pickerBtnText: { ...t.bodyStrong, color: color.ink },
-  form: { paddingHorizontal: space.lg, paddingTop: space.lg, gap: space.md },
-  label: { ...t.small, color: color.mute, fontWeight: '600', marginBottom: 2 },
-  captionInput: {
-    ...t.body, color: color.ink,
-    borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
-    padding: space.md, minHeight: 96, textAlignVertical: 'top',
-  },
-  textInput: {
-    ...t.body, color: color.ink,
-    borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
-    padding: space.md, height: 48,
-  },
-  visSelector: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
-    padding: space.md, height: 48,
-  },
-  visSelectorText: { ...t.body, color: color.ink },
-  cityPicker: { flex: 1, height: '100%', flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md },
-  cityClear: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  cityValue: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flex: 1, marginRight: space.sm },
-  cityValueText: { flexShrink: 1 },
-  cityPlaceholder: { color: color.mute },
-  visDropdown: {
-    borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
-    overflow: 'hidden', ...shadow.card,
-  },
-  visOption: { paddingVertical: 14, paddingHorizontal: space.md, backgroundColor: color.paper },
-  visOptionActive: { backgroundColor: color.haze },
-  visOptionText: { ...t.body, color: color.ink },
-  visOptionTextActive: { fontWeight: '700', color: color.signal },
-  uploadingWrap: {
-    flex: 1, alignItems: 'center', justifyContent: 'center',
-    paddingHorizontal: space.xl, gap: space.xl,
-  },
-  uploadingTitle: { ...t.heading, color: color.ink, textAlign: 'center' },
-  progressTrack: {
-    width: '100%', height: 6, backgroundColor: color.haze,
-    borderRadius: 3, overflow: 'hidden',
-  },
-  progressFill: { height: '100%', backgroundColor: color.signal, borderRadius: 3 },
-  cancelUploadBtn: {
-    paddingHorizontal: space.xl, paddingVertical: space.md,
-    borderRadius: radius.pill, borderWidth: 1.5, borderColor: color.mute,
-  },
-  cancelUploadText: { ...t.bodyStrong, color: color.ink },
+  playOverlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(20,20,22,0.3)' },
+  changeBtn: { position: 'absolute', top: 10, right: 10, minHeight: 44, justifyContent: 'center', backgroundColor: 'rgba(20,20,22,0.72)', borderRadius: 22, paddingHorizontal: 18, paddingVertical: 10 },
+  changeBtnText: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.25, color: brand.paper },
+  pickerArea: { minHeight: 320, borderRadius: 4, backgroundColor: brand.ink, alignItems: 'flex-start', justifyContent: 'space-between', gap: 40, padding: 20 },
+  pickerHint: { ...displayText(30), color: brand.paper },
+  pickerBtns: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingTop: 14, paddingBottom: 2 },
+  pickerBtn: { flexGrow: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, minHeight: 56, borderRadius: 28, backgroundColor: brand.soft, paddingHorizontal: 20, paddingVertical: 14 },
+  pickerMain: { backgroundColor: brand.orange },
+  pickerBtnText: { ...voice.button, color: brand.ink },
+
+  form: { gap: 10 },
+  label: { fontSize: 19, lineHeight: 24, fontWeight: '800', letterSpacing: -0.5, color: brand.ink, marginTop: 10 },
+  // Written on the page itself, as large as it is read on the card.
+  captionInput: { fontSize: 23, lineHeight: 30, fontWeight: '700', letterSpacing: -0.6, color: brand.ink, borderBottomWidth: 2, borderColor: brand.ink, paddingHorizontal: 0, paddingTop: 6, paddingBottom: 14, minHeight: 104, textAlignVertical: 'top' },
+
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 58, borderRadius: 22, backgroundColor: brand.soft, paddingHorizontal: 18, paddingVertical: 15 },
+  rowSet: { backgroundColor: brand.ink },
+  rowText: { flex: 1, fontSize: 17, lineHeight: 22, fontWeight: '700', letterSpacing: -0.35, color: brand.ink },
+  rowTextSet: { color: brand.paper },
+  cityPicker: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, margin: -15, marginHorizontal: -18, paddingHorizontal: 18, paddingVertical: 15, minHeight: 58 },
+  cityClear: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, alignItems: 'center', justifyContent: 'center', marginVertical: -8, marginRight: -8, backgroundColor: brand.inkLine },
+  visOptions: { gap: 8 },
+  visOption: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, borderRadius: 20, backgroundColor: brand.soft, paddingHorizontal: 18, paddingVertical: 14 },
+  visOptionActive: { backgroundColor: brand.ink },
+
+  uploadingWrap: { ...COLUMN, flex: 1, justifyContent: 'center', paddingHorizontal: 24, gap: 22 },
+  uploadingTitle: { ...displayText(40), color: brand.ink, fontVariant: ['tabular-nums'] },
+  progressTrack: { width: '100%', height: 10, backgroundColor: brand.soft, borderRadius: 5, overflow: 'hidden' },
+  progressFill: { height: '100%', backgroundColor: brand.orange, borderRadius: 5 },
 
   // ── Stamp overlay controls ────────────────────────────────────────────────
-  stampAddBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm,
-    borderWidth: 1.5, borderStyle: 'dashed', borderColor: color.haze,
-    borderRadius: radius.md, padding: space.md, height: 48,
-  },
-  stampAddText: { ...t.body, color: color.signal, fontWeight: '600' },
-  stampControls: {
-    borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
-    padding: space.md, gap: space.sm,
-  },
-  stampMetaRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  stampName: { ...t.bodyStrong, color: color.ink, flex: 1 },
-  stampAction: { ...t.small, color: color.signal, fontWeight: '700' },
-  stampChipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  stampChip: {
-    borderWidth: 1, borderColor: color.haze, borderRadius: radius.pill,
-    paddingHorizontal: 12, paddingVertical: 6,
-  },
-  stampChipActive: { borderColor: color.signal, backgroundColor: 'rgba(255,77,46,0.08)' },
-  stampChipText: { ...t.small, color: color.ink },
-  stampChipTextActive: { color: color.signal, fontWeight: '700' },
-  stampToolRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  stampTool: {
-    width: avatar.s32, height: avatar.s32, borderRadius: avatar.s32 / 2, borderWidth: 1, borderColor: color.haze,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  stampCorner: {
-    width: 26, height: 26, borderRadius: 6, borderWidth: 1, borderColor: color.haze,
-  },
-  stampCornerDot: {
-    position: 'absolute', width: 7, height: 7, borderRadius: 2,
-    backgroundColor: color.signal,
-  },
-  stampHint: { ...t.small, color: color.mute },
-  draftLine: { paddingHorizontal: space.lg, paddingVertical: space.md },
-  discardText: { ...t.small, fontWeight: '600', color: color.mute },
+  stampControls: { borderRadius: 24, backgroundColor: brand.soft, padding: 18, gap: 14 },
+  stampMetaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 16 },
+  stampName: { fontSize: 18, lineHeight: 23, fontWeight: '800', letterSpacing: -0.45, color: brand.ink, flexGrow: 1, flexShrink: 1, flexBasis: 120 },
+  stampActionBtn: { minHeight: 44, justifyContent: 'center' },
+  stampAction: { fontSize: 15, lineHeight: 20, fontWeight: '700', letterSpacing: -0.2, color: brand.ink, textDecorationLine: 'underline' },
+  stampChipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  stampChip: { minHeight: 44, justifyContent: 'center', borderRadius: 22, backgroundColor: brand.paper, paddingHorizontal: 17, paddingVertical: 10 },
+  stampToolRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  stampTool: { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: brand.paper, alignItems: 'center', justifyContent: 'center' },
+  stampCorner: { width: 40, height: 40, borderRadius: 12, backgroundColor: brand.paper },
+  stampCornerOn: { backgroundColor: brand.ink },
+  stampCornerDot: { position: 'absolute', width: 12, height: 12, borderRadius: 4, backgroundColor: brand.orange },
+  stampHint: { fontSize: 15, lineHeight: 21, letterSpacing: -0.15, color: brand.secondary },
+  discard: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
+  discardText: { fontSize: 16, lineHeight: 21, fontWeight: '700', letterSpacing: -0.25, color: brand.secondary, textDecorationLine: 'underline' },
 });
 
 // §37 MD282 (census-media §37): device video compression seam. Imported at the TAIL so the
 // lines census-media cites in this file do not move; ESM hoists imports.
-import { compressVideoForUpload } from '../services/media/videoCompression.ts';
+import { compressVideoForUpload } from '../services/media/videoCompression.ts'; import { webState } from '../lib/spokenOnWeb.ts';

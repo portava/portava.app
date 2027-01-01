@@ -17,10 +17,10 @@
  * never add the entry twice. `onAdded` lets the screen re-read the board.
  */
 import React, { useCallback, useState } from 'react';
-import { View, Text, Pressable, TextInput, ActivityIndicator, StyleSheet } from 'react-native';
-import { CheckCircle2, ListPlus } from 'lucide-react-native';
+import { View, Text, StyleSheet } from 'react-native';
+import { ListPlus } from 'lucide-react-native';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
+import { Choice, Choices, Outcome, PanelLead, PlanButton, PlanField, planCard } from './planKit.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import {
   addDecisionTask, addRisk, entryKey, DECISION_TASK_TYPES, RISK_LEVELS, ENTRY_TEXT_MAX,
   type DecisionTaskType, type RiskLevel, type EntryResult,
@@ -42,14 +42,6 @@ const LEVEL_LABEL: Record<RiskLevel, string> = { low: 'Low', medium: 'Medium', h
 
 type Mode = 'task' | 'risk';
 type Attempt = { mode: Mode; key: string; result: EntryResult | 'pending' };
-
-function Chip({ label, on, onPress, testID }: { label: string; on: boolean; onPress: () => void; testID: string }) {
-  return (
-    <Pressable onPress={onPress} style={[s.button, on && s.buttonOn]} testID={testID} accessibilityRole="button" accessibilityState={{ selected: on }}>
-      <Text style={[s.buttonText, on && s.buttonTextOn]}>{label}</Text>
-    </Pressable>
-  );
-}
 
 export function TripDecisionComposer({ tripId, onAdded, addTask = addDecisionTask, addRiskEntry = addRisk }: Props) {
   const [mode, setMode] = useState<Mode | null>(null);
@@ -77,97 +69,73 @@ export function TripDecisionComposer({ tripId, onAdded, addTask = addDecisionTas
   const ready = mode === 'task' ? taskType !== null : mode === 'risk' ? likelihood !== null && impact !== null : false;
 
   return (
-    <View style={s.wrap} testID="trip-decision-composer">
-      <View style={s.row}>
-        <ListPlus size={14} color={color.deep} />
-        <View style={{ flex: 1 }}>
-          <Text style={s.title}>Add to what this trip is waiting on</Text>
-          <View style={s.buttons}>
-            <Chip label="Something to decide" on={mode === 'task'} onPress={() => { setMode('task'); setAttempt(null); }} testID="decision-compose-task" />
-            <Chip label="A risk" on={mode === 'risk'} onPress={() => { setMode('risk'); setAttempt(null); }} testID="decision-compose-risk" />
-          </View>
+    <View style={planCard.panel} testID="trip-decision-composer">
+      <PanelLead icon={ListPlus} title="Add to what this trip is waiting on" />
+      <Choices>
+        <Choice label="Something to decide" on={mode === 'task'} onPress={() => { setMode('task'); setAttempt(null); }} testID="decision-compose-task" />
+        <Choice label="A risk" on={mode === 'risk'} onPress={() => { setMode('risk'); setAttempt(null); }} testID="decision-compose-risk" />
+      </Choices>
 
-          {mode === 'task' ? (
-            <View testID="decision-compose-task-form">
-              <Text style={s.detail}>What kind of decision?</Text>
-              <View style={s.buttons}>
-                {DECISION_TASK_TYPES.map((type) => (
-                  <Chip key={type} label={TYPE_LABEL[type]} on={taskType === type} onPress={() => setTaskType(type)} testID={`decision-type-${type}`} />
-                ))}
-              </View>
-              <TextInput
-                value={consequence} onChangeText={setConsequence} maxLength={ENTRY_TEXT_MAX}
-                placeholder="If nothing is decided… (optional)" placeholderTextColor={color.mute}
-                style={s.input} testID="decision-consequence" accessibilityLabel="What happens if nothing is decided"
-              />
-            </View>
-          ) : null}
-
-          {mode === 'risk' ? (
-            <View testID="decision-compose-risk-form">
-              <Text style={s.detail}>How likely?</Text>
-              <View style={s.buttons}>
-                {RISK_LEVELS.map((level) => (
-                  <Chip key={level} label={LEVEL_LABEL[level]} on={likelihood === level} onPress={() => setLikelihood(level)} testID={`risk-likelihood-${level}`} />
-                ))}
-              </View>
-              <Text style={s.detail}>How much would it hurt?</Text>
-              <View style={s.buttons}>
-                {RISK_LEVELS.map((level) => (
-                  <Chip key={level} label={LEVEL_LABEL[level]} on={impact === level} onPress={() => setImpact(level)} testID={`risk-impact-${level}`} />
-                ))}
-              </View>
-              <TextInput
-                value={note} onChangeText={setNote} maxLength={ENTRY_TEXT_MAX}
-                placeholder="What would set it off? (optional)" placeholderTextColor={color.mute}
-                style={s.input} testID="risk-note" accessibilityLabel="What would set this risk off"
-              />
-            </View>
-          ) : null}
-
-          {mode ? (
-            <Pressable
-              disabled={!ready || busy}
-              onPress={() => void send(mode, entryKey(mode))}
-              style={[s.button, (!ready || busy) && { opacity: 0.5 }]}
-              testID="decision-compose-submit" accessibilityRole="button" accessibilityState={{ disabled: !ready || busy }}
-            >
-              <Text style={s.buttonText}>{mode === 'task' ? 'Add decision' : 'Flag risk'}</Text>
-            </Pressable>
-          ) : null}
-
-          {busy ? <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} /> : null}
-          {res?.state === 'recorded' ? (
-            <View style={s.inline} testID="decision-compose-recorded">
-              <CheckCircle2 size={12} color={color.success} />
-              <Text style={[s.detail, { color: color.success, marginTop: 0 }]}>Added{res.duplicate ? ' (already was)' : ''}</Text>
-            </View>
-          ) : res?.state === 'refused' ? (
-            <Text style={[s.detail, { color: color.signalStrong }]} testID="decision-compose-refused">Not added — {res.detail}</Text>
-          ) : res?.state === 'unavailable' ? (
-            <View testID="decision-compose-unavailable">
-              <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t reach the trip. Nothing was added. {errorCopy(res.detail, '')}</Text>
-              <Pressable onPress={() => attempt && void send(attempt.mode, attempt.key)} style={s.button} testID="decision-compose-retry" accessibilityRole="button">
-                <Text style={s.buttonText}>Try again</Text>
-              </Pressable>
-            </View>
-          ) : null}
+      {mode === 'task' ? (
+        <View testID="decision-compose-task-form">
+          <Text style={planCard.question}>What kind of decision?</Text>
+          <Choices>
+            {DECISION_TASK_TYPES.map((type) => (
+              <Choice key={type} label={TYPE_LABEL[type]} on={taskType === type} onPress={() => setTaskType(type)} testID={`decision-type-${type}`} />
+            ))}
+          </Choices>
+          <PlanField
+            value={consequence} onChangeText={setConsequence} maxLength={ENTRY_TEXT_MAX}
+            placeholder="If nothing is decided… (optional)"
+            testID="decision-consequence" accessibilityLabel="What happens if nothing is decided"
+          />
         </View>
-      </View>
+      ) : null}
+
+      {mode === 'risk' ? (
+        <View testID="decision-compose-risk-form">
+          <Text style={planCard.question}>How likely?</Text>
+          <Choices>
+            {RISK_LEVELS.map((level) => (
+              <Choice key={level} label={LEVEL_LABEL[level]} on={likelihood === level} onPress={() => setLikelihood(level)} testID={`risk-likelihood-${level}`} />
+            ))}
+          </Choices>
+          <Text style={planCard.question}>How much would it hurt?</Text>
+          <Choices>
+            {RISK_LEVELS.map((level) => (
+              <Choice key={level} label={LEVEL_LABEL[level]} on={impact === level} onPress={() => setImpact(level)} testID={`risk-impact-${level}`} />
+            ))}
+          </Choices>
+          <PlanField
+            value={note} onChangeText={setNote} maxLength={ENTRY_TEXT_MAX}
+            placeholder="What would set it off? (optional)"
+            testID="risk-note" accessibilityLabel="What would set this risk off"
+          />
+        </View>
+      ) : null}
+
+      {mode ? (
+        <PlanButton tone="ink" wide label={mode === 'task' ? 'Add decision' : 'Flag risk'} disabled={!ready || busy} busy={busy || undefined}
+          onPress={() => void send(mode, entryKey(mode))} testID="decision-compose-submit" style={s.send} />
+      ) : null}
+
+      {res?.state === 'recorded' ? (
+        <View testID="decision-compose-recorded">
+          <Outcome kept>Added{res.duplicate ? ' (already was)' : ''}</Outcome>
+        </View>
+      ) : res?.state === 'refused' ? (
+        <Outcome alert testID="decision-compose-refused">Not added: {res.detail}</Outcome>
+      ) : res?.state === 'unavailable' ? (
+        <View testID="decision-compose-unavailable">
+          <Outcome alert>We could not confirm this. Trying again is safe: nothing is added twice. {errorCopy(res.detail, '')}</Outcome>
+          <PlanButton label="Try again" onPress={() => attempt && void send(attempt.mode, attempt.key)} testID="decision-compose-retry" style={s.again} />
+        </View>
+      ) : null}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  wrap: { marginHorizontal: space.lg, marginTop: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, ...shadow.card, overflow: 'hidden', paddingVertical: space.xs },
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.sm },
-  title: { ...t.small, fontWeight: '600', color: color.ink },
-  detail: { ...t.stamp, color: color.mute, marginTop: space.xs },
-  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.xs },
-  button: { alignSelf: 'flex-start', paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, marginTop: space.xs },
-  buttonOn: { backgroundColor: color.deep, borderColor: color.deep },
-  buttonText: { ...t.small, color: color.ink },
-  buttonTextOn: { color: '#fff' },
-  input: { ...t.small, lineHeight: undefined, minHeight: 44, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.xs, marginTop: space.sm },
-  inline: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.xs },
+  send: { marginTop: 16 },
+  again: { marginTop: 12 },
 });

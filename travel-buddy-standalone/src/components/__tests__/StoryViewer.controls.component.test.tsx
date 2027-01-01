@@ -33,7 +33,7 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('../interaction/UserIdentityLink.tsx', () => ({ UserIdentityLink: ({ children }: { children: React.ReactNode }) => children }));
 const mockImage = jest.fn();
 // NOTE: intentionally exhaustive — media hydration signs URLs through the API.
-jest.mock('../ui/DisplayMediaImage.tsx', () => ({ DisplayMediaImage: (p: unknown) => { mockImage(p); return null; } }));
+jest.mock('../ui/DisplayMediaImage.tsx', () => ({ AvatarImage: () => null, DisplayMediaImage: (p: unknown) => { mockImage(p); return null; } }));
 const mockVideo = jest.fn();
 // NOTE: intentionally exhaustive — the shared player decodes native media; the stub records its props.
 jest.mock('../ui/SharedVideoPlayer.tsx', () => ({ SharedVideoPlayer: (p: unknown) => { mockVideo(p); return null; } }));

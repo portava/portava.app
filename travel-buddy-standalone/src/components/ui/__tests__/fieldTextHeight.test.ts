@@ -22,8 +22,10 @@ test('a text size brings its line height along, unless the style takes it away',
 });
 
 test('no field of one line is drawn with a line height', () => {
-  const used = fieldStyles(screens(ROOT), ROOT);
-  assert.ok(used.length > 300, `the scan sees the fields of the app (${used.length})`);
+  // Most forms draw the fields of the shared kits (formKit, AdminKit, SettingsUI, RoundField), so the app holds fewer of its own than it once did (300).
+  const unread: string[] = [], used = fieldStyles(screens(ROOT), ROOT, false, unread);
+  assert.deepEqual(unread, [], 'the scan finds the style of every field that has one');
+  assert.ok(used.length > 80, `the scan sees the fields of the app (${used.length})`);
   const tall = used.filter((u) => lineHeightOf(u.node)).map((u) => `${u.file}:${u.line} ${u.name} (${lineHeightOf(u.node)})`);
   assert.deepEqual([...new Set(tall)].sort(), []);
 });

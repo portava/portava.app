@@ -3,7 +3,9 @@
  * Porto showed today's brief of the trip in Lisbon, with its free days and with buttons that act on the trip of the page.
  */
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { act, render, screen } from '@testing-library/react-native';
+import { brand } from '../../theme/brand.ts';
 
 process.env.EXPO_PUBLIC_API_BASE_URL = 'http://api.test';
 // NOTE: intentionally exhaustive — the real Supabase client pulls react-native
@@ -40,4 +42,18 @@ it.each([['of this trip', { activeTripId: PORTO }], ['of an older server, which 
 it('does not tell a member that the brief is for members only when there is none today', async () => {
   await show({ briefType: 'general' });
   expect(screen.toJSON()).toBeNull();
+});
+
+it('is dark in a dark chat, and stays on paper on the page of the trip', async () => {
+  // NOTE: The scheme of the phone is the one thing this case varies.
+  const scheme = jest.spyOn(require('react-native'), 'useColorScheme').mockReturnValue('dark');
+  const { TELEGRAPH_PALETTES: { dark } } = require('../../features/telegraph/theme/telegraphTheme.ts');
+  const colour = () => StyleSheet.flatten(screen.getByText('Your day in Lisbon is open').props.style).color;
+  await show({}, { compact: true });
+  expect(colour()).toBe(dark.recvText);
+  expect(JSON.stringify(screen.toJSON())).toContain(dark.soft);
+  await screen.unmount();
+  await show({});
+  expect(colour()).toBe(brand.ink);
+  scheme.mockRestore();
 });

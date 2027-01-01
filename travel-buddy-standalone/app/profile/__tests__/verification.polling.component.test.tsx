@@ -21,6 +21,7 @@
 
 import React from 'react';
 import { render, waitFor, screen, cleanup, act } from '@testing-library/react-native';
+import { NavigationContext } from '@react-navigation/native';
 import VerificationScreen from '../verification.tsx';
 import { getVerificationStatus } from '../../../src/services/verification.ts';
 
@@ -103,6 +104,20 @@ function makeVerifiedResult() {
 // ── Polling tests ─────────────────────────────────────────────────────────────
 
 describe('VerificationScreen — polling', () => {
+  it('does not ask while another page covers it, and asks again when it is back', async () => {
+    jest.useFakeTimers();
+    let front = false;
+    const heard = new Set<() => void>();
+    const navigation = { isFocused: () => front, addListener: (_: string, changed: () => void) => { heard.add(changed); return () => heard.delete(changed); } };
+    mockGetVerificationStatus.mockResolvedValue(makePendingResult());
+    await render(<NavigationContext.Provider value={navigation as never}><VerificationScreen /></NavigationContext.Provider>);
+    await waitFor(() => expect(screen.getByText('Not Verified')).toBeTruthy());
+    await act(async () => { await jest.advanceTimersByTimeAsync(20_000); });
+    expect(mockGetVerificationStatus).toHaveBeenCalledTimes(1);
+    await act(async () => { front = true; heard.forEach(changed => changed()); await jest.advanceTimersByTimeAsync(4_500); });
+    expect(mockGetVerificationStatus).toHaveBeenCalledTimes(2);
+  });
+
   it('updates the level label from Not Verified to ID Verified after the poll tick resolves', async () => {
     jest.useFakeTimers();
 
@@ -163,7 +178,7 @@ describe('VerificationScreen — polling', () => {
 // ── CTA visibility ────────────────────────────────────────────────────────────
 
 describe('VerificationScreen — CTA visibility', () => {
-  it('hides the GET VERIFIED section when the user is already verified', async () => {
+  it('hides the "Get verified" section when the user is already verified', async () => {
     mockGetVerificationStatus.mockResolvedValue(makeVerifiedResult());
 
     await render(<VerificationScreen />);
@@ -173,7 +188,7 @@ describe('VerificationScreen — CTA visibility', () => {
     );
 
     // The primary CTA section must be absent once verificationLevel !== 'none'
-    expect(screen.queryByText('GET VERIFIED')).toBeNull();
+    expect(screen.queryByText('Get verified')).toBeNull();
   });
 });
 

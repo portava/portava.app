@@ -35,7 +35,7 @@
 import React from 'react';
 import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Mic, MicOff } from 'lucide-react-native';
-import { color, icon as iconToken, radius, type as t } from '../../../theme/tokens.ts';
+import { color, icon as iconToken, radius } from '../../../theme/tokens.ts';
 import type { InputContext } from '../../../platform/input-assistance/types/inputContext.ts';
 import { useVoiceDictation } from '../../../platform/input-assistance/hooks/useVoiceDictation.ts';
 import { declaresOnDeviceOnly, resolveSpeechRecognizer, type SpeechRecognizerPort } from '../../../platform/input-assistance/voice/speechRecognizer.ts';
@@ -136,8 +136,8 @@ function WallPushToTalkControl({ fieldId, context, onTranscript, disabled = fals
 
   const message =
     unavailable ? (explain ? WALL_PTT_UNAVAILABLE : null)
-      : listening ? (state.partial ? `“${state.partial}”` : 'Listening — release to stop')
-        : state.phase === 'heard' ? 'Added what you said — press search to steer.'
+      : listening ? (state.partial ? `“${state.partial}”` : 'Listening, release to stop')
+        : state.phase === 'heard' ? 'Added what you said. Press search to steer.'
           : state.phase === 'refused' || state.phase === 'error' ? state.message
             : null;
 
@@ -152,15 +152,15 @@ function WallPushToTalkControl({ fieldId, context, onTranscript, disabled = fals
         accessibilityHint={available ? WALL_PTT_HINT : undefined}
         accessibilityState={{ disabled: disabled || unavailable || checking, busy: listening }}
         hitSlop={8}
-        style={[s.btn, listening && s.btnOn, (unavailable || disabled) && s.btnOff]}
+        style={[s.btn, listening && s.btnOn]}
         testID="wall-ptt"
       >
         {checking ? (
           <ActivityIndicator size="small" color={color.mute} />
         ) : unavailable ? (
-          <MicOff size={iconToken.s16} color={color.mute} />
+          <MicOff size={iconToken.s20} strokeWidth={2.2} color={color.mute} />
         ) : (
-          <Mic size={iconToken.s16} color={listening ? color.onInk : color.deep} />
+          <Mic size={iconToken.s20} strokeWidth={2.2} color={listening ? color.onInk : disabled ? color.mute : color.ink} />
         )}
       </Pressable>
       {message ? (
@@ -187,7 +187,6 @@ const s = StyleSheet.create({
     justifyContent: 'center',
   },
   btnOn: { backgroundColor: color.ink },
-  btnOff: { opacity: 0.6 },
-  msg: { ...t.small, color: color.deep, textAlign: 'right' },
-  msgBad: { color: color.ink },
+  msg: { fontSize: 14, lineHeight: 19, letterSpacing: -0.15, color: color.ink, textAlign: 'right' },
+  msgBad: { fontWeight: '700' },
 });

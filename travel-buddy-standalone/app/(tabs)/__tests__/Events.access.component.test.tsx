@@ -54,10 +54,11 @@ jest.mock('../../../src/services/events', () => ({
   deleteDraft: (...args: unknown[]) => mockDelete(...args),
 }));
 // NOTE: expose only the controls supplied by the screen, without native image downloads.
-jest.mock('../../../src/components/cards/EventCard', () => ({
-  EventCard: ({ title, isSaved, onToggleSave }: any) => {
+jest.mock('../../../src/components/events/EventTicket', () => ({
+  EventTicketsWaiting: () => null,
+  EventTicket: ({ title, isSaved, onToggleSave, state, onRsvp }: any) => {
     const { Text, Pressable } = require('react-native');
-    return <Pressable accessibilityLabel={onToggleSave ? (isSaved ? 'Unsave ' : 'Save ') + title : title}
+    return <Pressable testID={`${title}: ${state}${onRsvp ? ', may answer' : ''}`} accessibilityLabel={onToggleSave ? (isSaved ? 'Unsave ' : 'Save ') + title : title}
       onPress={() => { onToggleSave?.(); }}><Text>{title}</Text></Pressable>;
   },
 }));
@@ -165,7 +166,7 @@ it('does not restore stale cards, drafts or an invite count after a failed refre
   expect(ui.queryByText('Old')).toBeNull();
   expect(ui.queryByText('Private draft')).toBeNull();
   expect(ui.queryByLabelText(/pending event invite/)).toBeNull();
-  expect(ui.getByLabelText(/retry/i)).toBeTruthy();
+  expect(ui.getByLabelText('Try again')).toBeTruthy();
 });
 
 it('withholds old cards when returning within five minutes and respects the latest refresh', async () => {
@@ -266,7 +267,7 @@ it('keeps a bookmark control unavailable after an unreadable saved page until a 
   expect(ui.getByText('Market')).toBeTruthy();
   expect(ui.queryByLabelText('Save Market')).toBeNull();
   mockLists.mockResolvedValueOnce(rows('Market'));
-  await fireEvent.press(ui.getByLabelText('Retry'));
+  await fireEvent.press(ui.getByLabelText('Try again'));
   expect(ui.getByLabelText('Save Market')).toBeTruthy();
 });
 
@@ -313,7 +314,7 @@ it('retries a delayed session without reading any events as an unconfirmed accou
   expect(mockLists).not.toHaveBeenCalled();
   expect(mockSaved).not.toHaveBeenCalled();
   mockOwnerReady = true;
-  await fireEvent.press(ui.getByLabelText('Retry'));
+  await fireEvent.press(ui.getByLabelText('Try again'));
   expect(ui.getByText('Fresh access')).toBeTruthy();
   expect(mockSaved).toHaveBeenCalledTimes(1);
 });
@@ -363,7 +364,7 @@ it('keeps an unverified or withheld status unknown and retries without scanning 
   mockStatus.mockResolvedValueOnce(null).mockResolvedValueOnce(new Map()).mockResolvedValueOnce(new Map([['Market', true]]));
   const ui = await render(<Events />);
   expect(ui.queryAllByLabelText('Save Market')).toHaveLength(0);
-  expect(ui.getByLabelText(/retry/i)).toBeTruthy();
+  expect(ui.getByLabelText('Try again')).toBeTruthy();
   await refresh(ui);
   expect(ui.queryAllByLabelText('Save Market')).toHaveLength(0);
   expect(ui.queryAllByText('Market')).toHaveLength(0);
@@ -408,4 +409,16 @@ it('rechecks nearby IDs when location permission returns after a canceled bookma
   await fireEvent.press(ui.getByLabelText('Find events near you'));
   expect(ui.getByLabelText('Save Cafe')).toBeTruthy();
   expect(mockStatus).toHaveBeenCalledTimes(2);
+});
+
+it('an event whose time is over is neither on now nor open for an answer, whatever the server still calls it', async () => {
+  const hour = 3_600_000, at = (hours: number) => new Date(Date.now() + hours * hour).toISOString();
+  const event = (title: string, state: string, from: number, to: number) => ({ id: title, title, state, startsAt: at(from), endsAt: at(to) });
+  mockLists.mockResolvedValue({ ok: true, data: { events: [
+    event('Over', 'open', -5, -2), event('Left open', 'started', -5, -2), event('Running', 'open', -1, 2), event('Full and running', 'full', -1, 2), event('Later', 'open', 3, 5),
+  ] } });
+  const ui = await render(<Events />);
+  for (const said of ['Over: completed', 'Left open: completed', 'Running: started, may answer', 'Full and running: started', 'Later: open, may answer']) {
+    expect(ui.getAllByTestId(said).length).toBeGreaterThan(0);
+  }
 });

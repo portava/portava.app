@@ -323,7 +323,7 @@ describe('Trip Detail — WP-10 surfaces', () => {
     let answer!: (value: unknown) => void;
     mockPreview.mockReturnValueOnce(new Promise(resolve => { answer = resolve; }));
     const waiting = await render(<TripDetail />);
-    expect(screen.queryByText('Trip not found')).toBeNull();
+    expect(screen.queryByLabelText('Trip not found')).toBeNull();
     await act(async () => { answer({ isPrivate: false, id: 'trip-abc', title: 'Da Nang weekend', visitor: { destination: 'Da Nang', startDate: null, endDate: null, openToMeet: false, allowJoinRequests: true } }); });
     expect(screen.getByText('Da Nang weekend')).toBeTruthy();
     expect(screen.queryByText(/private/i)).toBeNull();
@@ -331,13 +331,13 @@ describe('Trip Detail — WP-10 surfaces', () => {
 
     mockPreview.mockResolvedValueOnce(null);
     const missing = await render(<TripDetail />);
-    expect(screen.getByText('Trip not found')).toBeTruthy();
+    expect(screen.getByLabelText('Trip not found')).toBeTruthy();
     await missing.unmount();
 
     mockPreview.mockRejectedValueOnce(new Error('offline'));
     await render(<TripDetail />);
-    expect(screen.getByText("Couldn't load this trip")).toBeTruthy();
-    expect(screen.queryByText('Trip not found')).toBeNull();
+    expect(screen.getByLabelText("Couldn't load this trip")).toBeTruthy();
+    expect(screen.queryByLabelText('Trip not found')).toBeNull();
   });
 
   it('keeps the active Safe Return card through both kinds of read failure until a confirmed empty read', async () => {
@@ -376,7 +376,7 @@ describe('Trip Detail — WP-10 surfaces', () => {
     expect(props('wp10-shared')).toEqual({ tripId: 'trip-abc', isHost: true });
     expect(props('wp10-geofence')).toMatchObject({ isOwner: true, isMember: true });
     // The fixture trip ended 2026-09-10, so the post-trip card mounts beside the closeout.
-    expect(props('wp10-posttrip')).toEqual({ tripId: 'trip-abc' });
+    expect(props('wp10-posttrip')).toEqual({ tripId: 'trip-abc', zone: null }); // this trip has no zone; TripDetail.scrollArchitecture hands on one that is known
   });
 
   it('a crew member gets no owner review queue', async () => {

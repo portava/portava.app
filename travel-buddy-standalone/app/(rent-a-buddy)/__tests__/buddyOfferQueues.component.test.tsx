@@ -135,7 +135,7 @@ describe('traveller offers', () => {
     await act(async () => { await jest.advanceTimersByTimeAsync(60_000); });
     expect(screen.getAllByText('Review appointment')).toHaveLength(1);
     expect(screen.getByText('1 pending')).toBeTruthy();
-    expect(screen.getByText('EXPIRED')).toBeTruthy();
+    expect(screen.getByText('Expired')).toBeTruthy();
   });
 
   it('offers no action on a request that was matched or closed elsewhere', async () => {
@@ -150,7 +150,7 @@ describe('traveller offers', () => {
     api.acceptOffer.mockResolvedValue(no('market_offer_changed'));
     api.getRequestOffers.mockResolvedValue(ok({ offers: [offer('a', 'withdrawn')] }));
     await fireEvent.press(screen.getByText('Review appointment')); await settle();
-    expect(screen.getByText('WITHDRAWN')).toBeTruthy();
+    expect(screen.getByText('Withdrawn')).toBeTruthy();
     expect(screen.queryByText('Review appointment')).toBeNull();
     expect(router.push).not.toHaveBeenCalled();
   });
@@ -172,20 +172,20 @@ describe('traveller offers', () => {
     expect(router.push).toHaveBeenCalledWith(expect.objectContaining({ params: expect.objectContaining({ marketOfferId: 'a' }) }));
   });
 
-  it.each([['invalid_transition', 'Offer already settled'], ['Network request failed', 'Error']])('a Decline answered %s re-reads the queue', async (error, title) => {
+  it.each([['invalid_transition', 'Offer already settled'], ['Network request failed', 'There was a problem']])('a Decline answered %s re-reads the queue', async (error, title) => {
     await open(offer('a'));
     api.declineOffer.mockResolvedValue(no(error));
     api.getRequestOffers.mockResolvedValue(ok({ offers: [offer('a', 'accepted')] }));
     await fireEvent.press(screen.getByText('Decline')); await settle();
     expect(alerts()).toEqual([title]);
-    expect(screen.getByText('ACCEPTED')).toBeTruthy();
+    expect(screen.getByText('Accepted')).toBeTruthy();
     expect(screen.queryByText('Decline')).toBeNull();
   });
 
   it('offers the server could not check are an error, never "No offers yet"', async () => {
     api.getRequestOffers.mockResolvedValue(ok({ offers: [], unavailable: true }));
     await render(<Offers />); await settle();
-    expect(screen.getByText('Failed to load offers')).toBeTruthy();
+    expect(screen.getByText(/^Failed to load offers/)).toBeTruthy();
     expect(screen.queryByText('No offers yet')).toBeNull();
   });
 });
@@ -279,6 +279,6 @@ it('names how an offer is paid: in the app, partly in cash, or in cash only', as
     offer('a'), { ...offer('b'), depositAmountUsd: 10, cashBalanceUsd: 30 }, { ...offer('c'), cashBalanceUsd: 40, paymentMode: 'full_cash' },
   ] }));
   await render(<Offers />); await settle();
-  expect(screen.getAllByText(/in-app|cash/).map((x) => [x.props.children].flat(2).join(''))).toEqual([' · Full in-app', ' · $10.00 deposit + $30.00 cash', ' · $40.00 cash']);
+  expect(screen.getAllByText(/in-app|cash/).map((x) => [x.props.children].flat(2).join(''))).toEqual(['Full in-app', '$10.00 deposit + $30.00 cash', '$40.00 cash']);
   expect(screen.queryByText(/Expires .*:\d\d:\d\d/)).toBeNull();
 });

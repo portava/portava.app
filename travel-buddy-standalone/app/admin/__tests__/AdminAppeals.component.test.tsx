@@ -10,6 +10,7 @@
 import React from 'react';
 import { Alert, Linking } from 'react-native';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react-native';
+import { dayOnly } from '../../../src/lib/dateTime/dayTime';
 
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -95,7 +96,8 @@ const looks = () => calls.filter((url) => url === `https://api.test/api/appeals/
 it('lists what was appealed, by whom and why, beginning with those nobody has looked at', async () => {
   await show({});
   expect(calls).toEqual(['https://api.test/api/appeals?page=1&limit=30&state=submitted']);
-  for (const words of ['1 appeal', 'Account warning', /Bob · @bob · .* · Submitted/, 'It was not me.', 'No evidence was given.']) expect(screen.getByText(words)).toBeTruthy();
+  for (const words of ['1 appeal', 'Account warning', /^Bob · @bob · ./, 'It was not me.', 'No evidence was given.']) expect(screen.getByText(words)).toBeTruthy();
+  expect(stateOf()).toBe('Submitted');
 });
 
 describe('a photo', () => {
@@ -190,7 +192,7 @@ const HERE = `https://api.test/api/appeals/${A1}`, A2 = '22222222-2222-4222-8222
 const DECISIONS = ['Take under review', 'Approve', 'Deny', 'Try the restoration again', 'Restore the event', 'Close without restoring'];
 const offered = () => DECISIONS.filter((name) => screen.queryByRole('button', { name }) !== null);
 /** The state on the row, as the administrator reads it. */
-const stateOf = (id = A1) => String(within(screen.getByTestId(`appeal-${id}`)).getByText(/ · .* · /).props.children.join('')).split(' · ').at(-1);
+const stateOf = (id = A1) => String(within(screen.getByTestId(`appeal-${id}`)).getByTestId(`appeal-state-${id}`).props.children);
 /** Whether each is on the page. An element itself is no value to compare: printing one ends the test run. */
 const there = (...ids: string[]) => ids.map((id) => screen.queryByTestId(id) !== null);
 const outcome = (id = A1) => screen.queryByTestId(`appeal-outcome-${id}`);
@@ -279,6 +281,7 @@ describe('a decision', () => {
   ])('is not called made when %s', async (_what, reply) => {
     await answered(reply);
     expect(screen.getByText(/^Unable to verify this decision/)).toBeTruthy();
+    expect(screen.getByText('The decision is not confirmed')).toBeTruthy(); // and not that something could not be loaded
     expect([there(`appeal-${A1}`), screen.queryAllByText(/^Approved\./).length]).toEqual([[false], 0]);
   });
 });
@@ -424,7 +427,7 @@ describe('an event that is owed', () => {
     'on which a moderator decided again (%s) is not offered to be restored, and the page says that this stands', async (action, words) => {
       await openOwed({ close: CLOSE, laterDecision: { action, at: '2026-12-25T10:00:00Z' } });
       expect([offered(), reads()[1]]).toEqual([['Close without restoring'],
-        `A moderator ${words} the event on ${new Date('2026-12-25T10:00:00Z').toLocaleDateString()}, after this appeal was made. That decision stands.`]);
+        `A moderator ${words} the event on ${dayOnly('2026-12-25T10:00:00Z')}, after this appeal was made. That decision stands.`]);
       expect(reads()[2]).toBe(NOTHING_HERE);
     });
 

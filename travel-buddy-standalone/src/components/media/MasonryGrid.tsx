@@ -60,11 +60,12 @@ import { ShimmerBox } from '../ui/ShimmerBox.tsx';
 import { useIsDesktop } from '../../hooks/useBreakpoint.ts';
 import { useLayoverAwareBottomInset } from '../../hooks/useBottomInset.ts';
 import type { MediaGridItem } from '../../types/media.ts';
+import { corner } from '../../theme/brand.ts';
 import { color } from '../../theme/tokens.ts';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-const GUTTER = 2;           // px between columns and at edges
+const GUTTER = 8;           // px between columns and at edges
 const NUM_COLS = 2;
 const LOOKAHEAD = 5; // viewport heights while scrolling
 const MIN_TILE_H = 90;      // px
@@ -77,8 +78,23 @@ export interface MasonryGridHandle {
   scrollToOffset(offset: number): void;
 }
 
+/**
+ * A tile that is no post: something else that is on in the city. It takes its place in the columns by the same rule as
+ * a post, and neither the index of a post nor what is loaded or played by it depends on these.
+ */
+export interface GridExtra {
+  key: string;
+  /** The index of the post it stands in front of; the number of posts for one below the last. */
+  before: number;
+  height(width: number): number;
+  /** `near`: it is close enough to the reader to load its picture. */
+  render(width: number, height: number, near: boolean): React.ReactNode;
+}
+
 export interface MasonryGridProps {
   items: MediaGridItem[];
+  /** In the order of `before`. */
+  extras?: readonly GridExtra[];
   loading: boolean;
   refreshing: boolean;
   onRefresh(): void;
@@ -157,6 +173,8 @@ function visibleTileKey(
   return JSON.stringify([mediaBand(scrollY, viewportH), ids]);
 }
 
+const NO_EXTRAS: readonly GridExtra[] = [];
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 // Keep every card mounted for focus and layout, but skip the native wrapper
@@ -171,7 +189,7 @@ const GridCell = React.memo(function GridCell(props: GridTileProps) {
 
 export const MasonryGrid = forwardRef<MasonryGridHandle, MasonryGridProps>(
   function MasonryGrid(
-    { items, refreshing, onRefresh, onLoadMore, footer, onTilePress, onScrollOffsetChange, restoreOffset = 0 },
+    { items, extras = NO_EXTRAS, refreshing, onRefresh, onLoadMore, footer, onTilePress, onScrollOffsetChange, restoreOffset = 0 },
     ref,
   ) {
     const { width: gridWidth, height: viewportHeight, measured, onLayout } = useGridBox();
@@ -210,7 +228,9 @@ export const MasonryGrid = forwardRef<MasonryGridHandle, MasonryGridProps>(
     // We also track each tile's absolute y offset within the ScrollView so we
     // can compute visibility without any onLayout calls.
 
-    const { columns, colHeights } = useMemo(() => {
+    const { columns, colHeights, drawn } = useMemo(() => {
+      /** What stands in each column from top to bottom: the posts of `columns`, and the extras between them. */
+      const drawn: ({ post: number } | { extra: GridExtra; h: number; tileY: number })[][] = Array.from({ length: NUM_COLS }, () => []);
       const columns: {
         item: MediaGridItem;
         globalIndex: number;
@@ -220,18 +240,32 @@ export const MasonryGrid = forwardRef<MasonryGridHandle, MasonryGridProps>(
       }[][] = Array.from({ length: NUM_COLS }, () => []);
       const colHeights = new Array<number>(NUM_COLS).fill(GUTTER); // start at top gutter
 
-      items.forEach((item, i) => {
-        const h = tileHeight(item, colWidth);
-        // Find the shortest column
+      const shortestColumn = () => {
         let shortest = 0;
         for (let c = 1; c < NUM_COLS; c++) {
           if (colHeights[c] < colHeights[shortest]) shortest = c;
         }
+        return shortest;
+      };
+      let next = 0;
+      const placeExtrasBefore = (index: number) => {
+        for (; next < extras.length && extras[next].before <= index; next++) {
+          const h = extras[next].height(colWidth), shortest = shortestColumn();
+          drawn[shortest].push({ extra: extras[next], h, tileY: colHeights[shortest] });
+          colHeights[shortest] += h + GUTTER;
+        }
+      };
+      items.forEach((item, i) => {
+        placeExtrasBefore(i);
+        const h = tileHeight(item, colWidth);
+        const shortest = shortestColumn();
+        drawn[shortest].push({ post: columns[shortest].length });
         columns[shortest].push({ item, globalIndex: i, h, tileY: colHeights[shortest] });
         colHeights[shortest] += h + GUTTER;
       });
-      return { columns, colHeights };
-    }, [colWidth, items]);
+      placeExtrasBefore(items.length);
+      return { columns, colHeights, drawn };
+    }, [colWidth, items, extras]);
 
     // The layout and viewport this render used, for the scroll handler, and
     // the visible set it showed once committed.
@@ -351,18 +385,28 @@ export const MasonryGrid = forwardRef<MasonryGridHandle, MasonryGridProps>(
               key={colIdx}
               style={[st.col, { width: colWidth }]}
             >
-              {col.map(({ item, globalIndex, h, tileY }) => (
-                <GridCell
-                  key={item.id}
-                  item={item}
-                  index={globalIndex}
-                  cellWidth={colWidth}
-                  cellHeight={h}
-                  onPress={onTilePress}
-                  loadMedia={loadMedia(item, tileY, h)}
-                  isVisible={active && item.mediaType === 'video' && isTileVisible(tileY, h, renderedY, viewportHeight)}
-                />
-              ))}
+              {drawn[colIdx].map((cell) => {
+                if ('extra' in cell) {
+                  return (
+                    <View key={cell.extra.key} style={st.extraWrap}>
+                      {cell.extra.render(colWidth, cell.h, cell.tileY < end && (!besideSidebar || measured))}
+                    </View>
+                  );
+                }
+                const { item, globalIndex, h, tileY } = col[cell.post];
+                return (
+                  <GridCell
+                    key={item.id}
+                    item={item}
+                    index={globalIndex}
+                    cellWidth={colWidth}
+                    cellHeight={h}
+                    onPress={onTilePress}
+                    loadMedia={loadMedia(item, tileY, h)}
+                    isVisible={active && item.mediaType === 'video' && isTileVisible(tileY, h, renderedY, viewportHeight)}
+                  />
+                );
+              })}
             </View>
           ))}
         </View>
@@ -405,7 +449,7 @@ export function MasonryGridSkeleton() {
                 key={i}
                 width={colWidth}
                 height={Math.round(Math.max(MIN_TILE_H, Math.min(MAX_TILE_H, colWidth * r)))}
-                borderRadius={2}
+                borderRadius={corner.tile}
                 style={{ marginBottom: GUTTER }}
               />
             ))}
@@ -443,6 +487,7 @@ const st = StyleSheet.create({
   tileWrap: {
     marginBottom: GUTTER,
     overflow: 'hidden',
-    borderRadius: 2,
+    borderRadius: corner.tile,
   },
+  extraWrap: { marginBottom: GUTTER },
 });

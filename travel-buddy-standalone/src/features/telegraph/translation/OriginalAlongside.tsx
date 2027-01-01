@@ -5,7 +5,7 @@
  */
 import React from 'react';
 import { Text, View, StyleSheet } from 'react-native';
-import { space, typography } from '../../../theme/tokens.ts'; import { useTelegraphStyles, type TelegraphPalette } from '../theme/telegraphTheme.ts';
+import { say } from '../ui/look.ts'; import { useTelegraphStyles, type TelegraphPalette } from '../theme/telegraphTheme.ts';
 import {
   originalAlongsideText,
   ORIGINAL_ALONGSIDE_LABEL,
@@ -26,7 +26,7 @@ export function OriginalAlongside({ item, view }: { item: OriginalAlongsideInput
 }
 
 const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
-  wrap: { marginTop: space.xs, paddingTop: space.xs, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.haze },
-  label: { ...typography.caption, color: p.mute },
-  original: { ...typography.caption, color: p.mute, fontStyle: 'italic' },
+  wrap: { marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: p.haze },
+  label: { ...say.tiny, fontWeight: '600', color: p.mute },
+  original: { ...say.body, color: p.mute },
 });

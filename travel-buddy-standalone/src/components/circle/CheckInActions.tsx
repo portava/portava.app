@@ -1,11 +1,11 @@
 import React, { useState } from 'react'; import { showAlert } from '../../lib/showAlert.ts'; import type { AccountAlertOptions } from '../../lib/webAlert.ts';
 import { View, Text, Pressable, StyleSheet, Alert, ActivityIndicator } from 'react-native';
-import { MapPin, Users, LogOut, Shield, AlertTriangle } from 'lucide-react-native';
+import { MapPin, Users, LogOut, Shield, AlertTriangle, type LucideIcon } from 'lucide-react-native';
 import { captureMessagingLogin, type MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { ANONYMOUS_VIEWER } from '../../services/discoveryViewerScope.ts';
 import { currentAccountKey } from '../../services/observedOwnerSnapshot.ts';
 import { postCheckIn, postNeedHelp } from '../../services/circle.ts';
-import { color, type as t } from '../../theme/tokens.ts'; import { needHelpFailureCopy, NEED_HELP_SENT_BODY, NEED_HELP_SENT_TITLE } from './needHelpCopy.ts';
+import { brand } from '../../theme/brand.ts'; import { circle } from './circleLook.ts'; import { needHelpFailureCopy, NEED_HELP_SENT_BODY, NEED_HELP_SENT_TITLE } from './needHelpCopy.ts';
 import { useHostAlert, type HostAlert } from './hostAlert.tsx';
 
 export type CheckinType = 'arrived' | 'with_group' | 'leaving' | 'safe';
@@ -13,40 +13,14 @@ export type CheckinType = 'arrived' | 'with_group' | 'leaving' | 'safe';
 interface ActionConfig {
   type: CheckinType;
   label: string;
-  bg: string;
-  textColor: string;
-  icon: (color: string) => React.ReactNode;
+  Icon: LucideIcon;
 }
 
 const ACTIONS: ActionConfig[] = [
-  {
-    type: 'arrived',
-    label: 'I arrived',
-    bg: '#E3F2FD',
-    textColor: '#1565C0',
-    icon: (c) => <MapPin size={14} color={c} />,
-  },
-  {
-    type: 'with_group',
-    label: "I'm with the group",
-    bg: '#E0F2F1',
-    textColor: '#00695C',
-    icon: (c) => <Users size={14} color={c} />,
-  },
-  {
-    type: 'leaving',
-    label: "I'm leaving",
-    bg: '#FFF3E0',
-    textColor: '#E65100',
-    icon: (c) => <LogOut size={14} color={c} />,
-  },
-  {
-    type: 'safe',
-    label: "I'm safe",
-    bg: '#E8F5E9',
-    textColor: '#2E7D32',
-    icon: (c) => <Shield size={14} color={c} />,
-  },
+  { type: 'arrived', label: 'I arrived', Icon: MapPin },
+  { type: 'with_group', label: "I'm with the group", Icon: Users },
+  { type: 'leaving', label: "I'm leaving", Icon: LogOut },
+  { type: 'safe', label: "I'm safe", Icon: Shield },
 ];
 
 interface Props {
@@ -196,32 +170,32 @@ export function CheckInActions({ contextType, contextId, disabled, helpOnly = fa
 
   return (
     <View style={s.wrap}>
-      {helpOnly ? null : <Text style={s.label}>Check in</Text>}
+      {helpOnly ? null : <Text style={circle.title} accessibilityRole="header">Check in</Text>}
       {helpOnly ? null : <View style={s.row}>
         {ACTIONS.map((action) => (
           <Pressable accessibilityRole="button" accessibilityLabel={action.label} accessibilityState={{ busy: loading === action.type }}
             key={action.type}
-            style={[
+            style={({ pressed }) => [
               s.btn,
-              { backgroundColor: disabled ? color.haze : action.bg },
-              (loading && loading !== action.type) && s.btnFaded,
+              (disabled || (loading && loading !== action.type)) && circle.off,
+              pressed && circle.pressed,
             ]}
             onPress={() => handleCheckIn(action.type)}
             disabled={Boolean(loading || disabled)}
           >
             {loading === action.type ? (
-              <ActivityIndicator size="small" color={action.textColor} />
+              <ActivityIndicator size="small" color={brand.ink} />
             ) : (
-              action.icon(disabled ? color.faint : action.textColor)
+              <action.Icon size={20} strokeWidth={2.2} color={brand.ink} style={s.icon} />
             )}
-            <Text style={[s.btnText, { color: disabled ? color.faint : action.textColor }]}>
+            <Text style={s.btnText}>
               {action.label}
             </Text>
           </Pressable>
         ))}
       </View>}
       <Pressable
-        style={s.helpBtn}
+        style={({ pressed }) => [s.helpBtn, pressed && circle.pressed]}
         onPress={handleNeedHelp}
         disabled={alerting}
         accessibilityRole="button"
@@ -229,13 +203,13 @@ export function CheckInActions({ contextType, contextId, disabled, helpOnly = fa
         accessibilityState={{ busy: alerting, disabled: alerting }}
         testID="circle-need-help"
       >
-        {alerting ? <ActivityIndicator size="small" color="#B71C1C" /> : <AlertTriangle size={14} color="#B71C1C" />}
+        {alerting ? <ActivityIndicator size="small" color={HELP} /> : <AlertTriangle size={20} strokeWidth={2.3} color={HELP} />}
         <Text style={s.helpText}>{alerting ? 'Alerting the host…' : 'I need help'}</Text>
       </Pressable>
       {alerting ? (
         // Safe Return stays one press away while the host alert is being sent (up to ten seconds).
-        <Pressable style={s.helpBtn} onPress={onNeedHelp} accessibilityRole="button" accessibilityLabel="Open Safe Return" testID="circle-need-help-safe-return">
-          <Shield size={14} color="#B71C1C" />
+        <Pressable style={({ pressed }) => [s.helpBtn, pressed && circle.pressed]} onPress={onNeedHelp} accessibilityRole="button" accessibilityLabel="Open Safe Return" testID="circle-need-help-safe-return">
+          <Shield size={20} strokeWidth={2.3} color={HELP} />
           <Text style={s.helpText}>Open Safe Return</Text>
         </Pressable>
       ) : null}
@@ -243,33 +217,15 @@ export function CheckInActions({ contextType, contextId, disabled, helpOnly = fa
   );
 }
 
+/** The red of a call for help: on its pale ground 5.6:1. */
+const HELP = '#B71C1C';
+
 const s = StyleSheet.create({
-  wrap: { gap: 8, paddingHorizontal: 16, paddingBottom: 12 },
-  label: {
-    ...t.small,
-    color: color.mute,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
+  wrap: { gap: 10, alignSelf: 'stretch' },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  btn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 999,
-  },
-  btnFaded: { opacity: 0.4 },
-  btnText: { ...t.small, fontWeight: '600' },
-  helpBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    alignSelf: 'flex-start',
-    paddingVertical: 4,
-    marginTop: 2,
-  },
-  helpText: { ...t.small, color: '#B71C1C', fontWeight: '600' },
+  btn: { flexGrow: 1, flexBasis: '46%', minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, backgroundColor: brand.paper },
+  icon: { flexShrink: 0 }, // a browser squeezes the drawing before it breaks the words
+  btnText: { ...circle.quietActText, flexShrink: 1 },
+  helpBtn: { minHeight: 54, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, paddingHorizontal: 20, borderRadius: 27, backgroundColor: '#FDE3E1' },
+  helpText: { fontSize: 16, lineHeight: 21, fontWeight: '800', letterSpacing: -0.3, color: HELP },
 });

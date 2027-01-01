@@ -77,7 +77,7 @@ describe('the buttons under an answer open the page\'s own forms', () => {
   it('a suggestion itself can be added', async () => {
     const onStep = jest.fn(() => true);
     const view = await asked(answer([{ id: 'a1', label: 'Add to plan', kind: 'add_to_plan' }],
-      [{ title: 'Night market walk', reason: 'Street food', category: 'nightlife', estimatedTime: '1–2 hours', priceLevel: '$' }]), onStep);
+      [{ title: 'Night market walk', reason: 'Street food', category: 'nightlife', estimatedTime: '1 to 2 hours', priceLevel: '$' }]), onStep);
     await fireEvent.press(view.getByRole('button', { name: 'Add Night market walk to the plan. Street food' }));
     expect(onStep).toHaveBeenCalledWith(expect.objectContaining({ kind: 'add_to_plan', title: 'Night market walk', category: 'nightlife' }));
   });

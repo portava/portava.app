@@ -23,6 +23,16 @@ jest.mock('../../../services/apiToken', () => ({
   freshToken: jest.fn(async () => null),
 }));
 
+/** Every word on the page and every word it speaks. The drawings of the cover are full of decimals of their own, so a number is looked for in these. */
+function words(node: unknown): string {
+  if (typeof node === 'string') return node;
+  if (Array.isArray(node)) return node.map(words).join('\n');
+  if (!node || typeof node !== 'object') return '';
+  const { props = {}, children } = node as { props?: Record<string, unknown>; children?: unknown };
+  const value = props.accessibilityValue as { text?: string } | undefined;
+  return [props.accessibilityLabel, props.accessibilityHint, value?.text, props.placeholder, words(children)].filter(Boolean).join('\n');
+}
+
 describe('ContributionCard', () => {
   it('renders the reputation fields from a normalised projection', async () => {
     const data = normalizeContributions({
@@ -70,7 +80,7 @@ describe('ContributionCard', () => {
     expect(tree).not.toMatch(/spam/i);
     expect(tree).not.toMatch(/banned/i);
     expect(tree).not.toMatch(/reject/i);
-    expect(tree).not.toMatch(/\b50\b/); // paid count never rendered
+    expect(words(screen.toJSON())).not.toMatch(/\b50\b/); // paid count never rendered
     // The positive metric still renders.
     expect(screen.getByText('4')).toBeTruthy();
   });

@@ -75,13 +75,14 @@ async function open(currency: string) {
     },
   });
   await render(<BuddyAppointments />);
-  await fireEvent.press(await screen.findByText(/Lisbon · city · .*UTC/));
+  await fireEvent.press(await screen.findByRole('button', { name: /Lisbon · city · .*UTC/ }));
   return request;
 }
 
 it('shows the published factors and uses catalog labels for priority sorting', async () => {
   const request = await open('USD');
-  await screen.findByText('Maria · 78.89% match');
+  await screen.findByText('78.89% match');
+  expect(screen.getByText('Maria')).toBeTruthy();
   await fireEvent.press(screen.getByText('Why this match?'));
   expect(screen.getByText('Language fit · 100.00%')).toBeTruthy();
   expect(screen.getByText('Arrival margin unknown · scored at 50.00%.')).toBeTruthy();
@@ -89,7 +90,8 @@ it('shows the published factors and uses catalog labels for priority sorting', a
   expect(screen.getByText('Review offer')).toBeTruthy();
   await fireEvent.press(screen.getByText('Prioritize English'));
   expect(findExactBuddies).toHaveBeenLastCalledWith(request, 'priority', 'lang:en', 0, undefined);
-  await screen.findByText('Maria · 78.89% match');
+  await screen.findByText('78.89% match');
+  expect(screen.getByText('Maria')).toBeTruthy();
 });
 
 it('displays a foreign-currency quote in search without opening a mismatched checkout', async () => {

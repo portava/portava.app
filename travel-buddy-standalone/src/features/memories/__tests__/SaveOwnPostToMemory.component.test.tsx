@@ -123,7 +123,7 @@ describe('SaveOwnPostToMemorySheet', () => {
     mockSave.mockResolvedValueOnce({ saved: 2, alreadyThere: 0, total: 3, refusal: 'network' });
     await open();
     await press('save-to-memory-pick-m1');
-    expect(screen.getByTestId('save-to-memory-message').props.children).toBe('2 of 3 saved to “Lisbon”. The rest weren’t — try again.');
+    expect(screen.getByTestId('save-to-memory-message').props.children).toBe('2 of 3 saved to “Lisbon”. The rest weren’t. Try again.');
     expect(screen.getByTestId('save-to-memory-retry')).toBeTruthy();
   });
 

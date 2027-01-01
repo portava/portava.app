@@ -47,7 +47,8 @@ jest.mock('../ui/KeyboardSafeView.tsx', () => { return {
 }; });
 jest.mock('../../lib/supabase.ts', () => { return {
   isSupabaseConfigured: true, authedClient: () => null,
-  supabase: { auth: { getSession: () => mockGetSession(), refreshSession: () => mockGetSession() } },
+  supabase: { auth: { getSession: () => mockGetSession(), refreshSession: () => mockGetSession(),
+    onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) } },
 }; });
 jest.mock('../../services/messaging.ts', () => { return {
   getMyThreads: (...args: unknown[]) => mockThreads(...args),
@@ -372,7 +373,7 @@ it('ShareSheet back/reopen fences the previous picker hydration', async () => {
   const pending = deferred<ReturnType<typeof threads>>();
   mockThreads.mockReturnValueOnce(pending.promise).mockResolvedValue(threads('New picker thread'));
   await open('ShareSheet');
-  await fireEvent.press(ui.getByText('‹ Back'));
+  await fireEvent.press(ui.getByLabelText('Back'));
   await fireEvent.press(ui.getByText('Send in a chat'));
   await act(async () => { pending.resolve(threads('Old picker thread')); });
   expect(ui.queryByText('Old picker thread')).toBeNull();

@@ -177,19 +177,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
   },
   label: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontWeight: '700',
     textAlign: 'center',
     letterSpacing: 1,
   },
   caption: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     textAlign: 'center',
     letterSpacing: 0.6,
     opacity: 0.85,
   },
   sublabel: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     textAlign: 'center',
     opacity: 0.7,
     letterSpacing: 0.4,
@@ -219,13 +219,13 @@ const styles = StyleSheet.create({
     borderRadius: dot.s6 / 2,
   },
   rarityText: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.8,
   },
   lockedMsg: {
-    fontFamily: 'Courier',
+    fontVariant: ['tabular-nums'],
     fontSize: 11,
     color: color.mute,
     textAlign: 'center',

@@ -151,7 +151,7 @@ export interface BuddyBooking {
   generation?: number;
   buddyAccepted?: boolean;
   viewerIsTraveler?: boolean; /** Only for the traveller, in getBooking. Absent: it could not be read, or an older server. */ safeReturnCheckIn?: boolean; /** The reminder can still come, also a little after an early end. */ safeReturnToCome?: boolean;
-  quoteRetired?: boolean;
+  quoteRetired?: boolean; /** Only in getDashboardRequests: this Buddy's share by the server's fee, an estimate. null: it could not be worked out. Absent: an older server. */ earningsEstimateUsd?: number | null;
   quoteExpiresAt?:string; answerBy?: string | null; // server: when an answer stops being possible (deadline or service date); waiting requests only
   requestId?: string;
   meetingPlace?: string;
@@ -341,6 +341,22 @@ export async function searchBuddies(params: BuddySearchParams): Promise<ApiResul
     method: 'POST', read: true,
     body: JSON.stringify(params),
   });
+}
+
+/**
+ * The public list of Buddies, of one city or of all of them. A page that holds nobody although the total says so is an
+ * end too: a Buddy may have been stopped, blocked or closed since the count.
+ *
+ * `available: 'now'` narrows it to those who are free. It is NOT the list of who may be offered to somebody: Buddies who
+ * asked not to be recommended are only left out of `getAvailableNow`.
+ */
+export async function listBuddies(params: {
+  city?: string; category?: BuddyCategory; available?: 'now'; page?: number; perPage?: number;
+} = {}): Promise<ApiResult<BuddySearchResult & { totalPages?: number }>> {
+  const qs = new URLSearchParams();
+  for (const [name, value] of Object.entries(params)) if (value != null && value !== '') qs.set(name, String(value));
+  const query = qs.toString();
+  return apiFetch(`/api/buddies${query ? `?${query}` : ''}`);
 }
 
 // ── Buddy profile ─────────────────────────────────────────────────────────────

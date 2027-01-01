@@ -160,6 +160,22 @@ it('waits for a failed list read to succeed before deciding', async () => {
   expect(screen.queryByText('Decline booking')).toBeNull();
 });
 
+it.each([
+  ['two hours and a half', 150.5, '2 h 30 min left to answer'],
+  ['a few seconds', 0.5, 'Under 1 min left to answer'],
+] as const)('says that %s are left to answer', async (_left, minutes, words) => {
+  jest.mocked(getDashboardRequests).mockResolvedValue({ ok: true, data: { requests: [request('bk-1', { answerBy: new Date(Date.now() + minutes * 60_000).toISOString() })] } } as any);
+  await open();
+  expect(screen.getByText(words)).toBeTruthy();
+  expect(screen.getByText('Accept')).toBeTruthy();
+  expect(screen.getByText('Decline')).toBeTruthy();
+});
+
+it('names no time where the server set none', async () => {
+  await open();
+  expect(screen.queryByText(/left to answer/)).toBeNull();
+});
+
 describe('another meeting place in "Suggest changes"', () => {
   const PLACE = 'Rossio, by the fountain', CAFE = 'Café A Brasileira, Lisbon';
   async function form(over: Partial<BuddyBooking> = { meetingPlace: PLACE }) {

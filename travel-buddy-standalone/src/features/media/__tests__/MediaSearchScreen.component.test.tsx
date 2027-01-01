@@ -138,8 +138,8 @@ describe('MediaSearchScreen', () => {
   it('a failed search says it could not run — it does not say "nothing matched"', async () => {
     (global as { fetch: typeof fetch }).fetch = jest.fn(async () => ({ ok: false, status: 503, json: async () => ({}) })) as unknown as typeof fetch;
     await render(<MediaSearchScreen initialQuery="beach" />);
-    await waitFor(() => expect(screen.getByText('Search could not run')).toBeTruthy());
-    expect(screen.queryByText('Nothing matched')).toBeNull();
+    await waitFor(() => expect(screen.getByLabelText('Search could not run')).toBeTruthy());
+    expect(screen.queryByLabelText('Nothing matched')).toBeNull();
   });
 });
 
