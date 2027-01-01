@@ -123,6 +123,24 @@ remain under the owner's control. The helper requests no background time.
 
 [Pre-send results](../dec30-six-local.md#iphone-protected-data-before-the-assembly-request-1-january)
 
+## Repeat the pre-send check in Low Power Mode
+
+1. Record the original Low Power Mode and Auto-Lock values. Prepare the
+   private draft first, then turn on Low Power Mode in Settings. Return
+   to Rumazi Test and confirm **Only me** is still selected.
+2. Check `NSProcessInfo.processInfo.lowPowerModeEnabled` in the app before
+   tapping Publish. Record it alongside protected data availability
+   at touch-down, background entry, each part callback, both sides of the
+   assembly and publication calls and the next timer sample. Reject any
+   reading with Low Power Mode off or a power mode transition during that
+   interval.
+3. Apply the same lock, callback and native request checks as above. Check
+   both flags independently. Require a single post, media slot and session.
+   After unlock, verify the private entry, restore the original power
+   setting and confirm the Auto-Lock value. Remove the generated video.
+
+[Low Power Mode results](../dec30-six-local.md#iphone-assembly-request-in-low-power-mode-1-january)
+
 ## Check recovery after a force-quit
 
 1. Start another private upload and wait for Storage to confirm a part.

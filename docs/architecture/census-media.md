@@ -18520,5 +18520,8 @@ the app entered the background in 1.337 seconds. Protected data was
 unavailable before assembly began and through publication. The
 [client trace](../qualification/dec30-six-local.md#iphone-protected-data-before-the-assembly-request-1-january)
 then confirmed that protected data was unavailable at all 17 part callbacks
-and before the app sent the assembly request. MD284 stays W pending the
-remaining device and OS combinations in §37.3.
+and before the app sent the assembly request. The
+[Low Power Mode run](../qualification/dec30-six-local.md#iphone-assembly-request-in-low-power-mode-1-january)
+repeated that check with background entry in 1.240 seconds and Low Power
+Mode on through publication. MD284 stays W pending the remaining device
+and OS combinations in §37.3.

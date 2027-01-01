@@ -1108,6 +1108,67 @@ and the foreground keep-awake helper. The temporary observer and USB
 certificate handler were removed. The regular app retained its version,
 build number and installation path. The local services were stopped.
 
+### iPhone assembly request in Low Power Mode, 1 January
+
+**One upload passed all three checks.** Rumazi Test build 46 from
+`b26080b0f1` entered the background **1.240 seconds** after touch-down.
+Low Power Mode was on at all 34 observations from the tap through the
+first sample after publication. The first observation of protected data
+being unavailable came **81.894 ms before** the app handed the assembly
+request to its HTTP handler. All 17 part callbacks reported unavailable,
+including the final callback **14.345 ms before** that handoff.
+
+The tester chose the generated 54-second video through Passport and
+Library on the iPhone 13 Pro. The composer showed **Only me** before
+and after turning on Low Power Mode in Settings. The app confirmed
+Low Power Mode before the single Publish tap. The host switched to
+Settings when the local API created the private post. The USB proxy
+held the first PUTs until 13.447 seconds after Xcode confirmed the
+passcode requirement. Assembly began as soon as the request arrived.
+
+| Event | iPhone clock on 1 January, UTC | Protected data available |
+| --- | --- | --- |
+| Publish touch-down | 10:16:02.273734 | Yes |
+| App entered the background | 10:16:03.513471 | Yes |
+| First unavailable timer reading | 10:16:49.826402 | No |
+| First part callback | 10:16:49.882831 | No |
+| Final part callback | 10:16:49.893951 | No |
+| Immediately before the assembly HTTP handler | 10:16:49.908296 | No |
+| Handler returned with the assembly task resumed | 10:16:49.908603 | No |
+| Immediately before the publication HTTP handler | 10:16:51.292028 | No |
+| Handler returned with the publication task resumed | 10:16:51.293298 | No |
+| First timer sample after publication | 10:16:51.420762 | No |
+
+The [native observer](ios-uploads/README.md#check-protected-data-before-the-app-sends-an-assembly-request)
+recorded 26 consecutive unavailable readings. The timing comparison uses
+one process and one iPhone clock. The server clock had a separate offset.
+Digests of the post and media IDs matched the native requests to the
+server receipts. The app stayed in the background through publication.
+
+**Checks.** Xcode reported 48 consecutive positive passcode samples
+spanning the 17 verified parts, assembly, poster and single private
+publication. Storage verified all 70,780,375 bytes and the poster. All
+1,620 decoded frames matched the earlier iPhone export. Resolution and
+frame timestamps matched the generated source. The 131 service tests,
+64 component tests, 67 API tests and both TypeScript checks passed.
+No production changes were needed.
+
+The archive at `.local/dec30/ios-lowpower-presend-20270101/upload-checks.zip`
+contains the observer excerpt, traces, verification scripts and census
+logs. After extraction, run `python3 check-report.py` to reproduce the
+measurements and `python3 test-verifier.py` to check 25 altered cases.
+The verifier also rejected the previous run with Low Power Mode off.
+The census log prefix is `ios-lowpower-presend-checked-`.
+
+**Cleanup.** Passport showed one private video after unlock. Settings
+and the app confirmed Low Power Mode was off again. Auto-Lock returned
+to **Never**. The helper verified removal of the generated clip by
+its Photos ID. Rumazi Test build 48 opened at sign-in with the same
+JavaScript bundle and the foreground keep-awake helper. The temporary
+observers and USB certificate handler were removed. The regular app
+retained its version, build number and installation path. The private
+services were stopped.
+
 ### Supplemental database tests
 
 The separate [kernel database job](../../artifacts/api-server/scripts/local-db/run-tests.sh)

@@ -163,6 +163,9 @@ upload. §40 covers the client upload service.
   verified assembly and publication while protected data was unavailable.
   A [device trace](../qualification/dec30-six-local.md#iphone-protected-data-before-the-assembly-request-1-january)
   confirmed the same state before the app sent the assembly request.
+  The [Low Power Mode run](../qualification/dec30-six-local.md#iphone-assembly-request-in-low-power-mode-1-january)
+  verified that state at all 17 part callbacks and before assembly and
+  publication, with Low Power Mode on throughout the upload.
   The other device and OS combinations in the media census (§37.3) stay open.
 - **MD282.** N (§22.5): no video transcoding.
 
