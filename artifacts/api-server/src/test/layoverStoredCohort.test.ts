@@ -880,10 +880,10 @@ export const replayStoredComputations = (rows: any[]) => {
   }
   let runs = 0;
   /** `cli`, but several can run at once: each has its own report and temporary directory. */
-  async function run(args: string[], o: { stop?: { signal: NodeJS.Signals; when: () => boolean; preload?: string }; report?: string; dir: string }) {
+  async function run(args: string[], o: { preload?: string; stop?: { signal: NodeJS.Signals; when: () => boolean }; report?: string; dir: string }) {
     const own = path.join(o.dir, `run-${runs += 1}`), report = o.report ?? path.join(own, "report");
     mkdirSync(own, { recursive: true });
-    const preload = o.stop?.preload ? ["--require", o.stop.preload] : [];
+    const preload = o.preload ? ["--require", o.preload] : [];
     const p = spawn(process.execPath, [...preload, "--import", "tsx/esm", "src/scripts/checkLayoverStoredReplay.ts", ...args, "--report", report], { cwd: API_DIR, env: { ...process.env, TMPDIR: own, TSX_DISABLE_CACHE: "1" } });
     let stdout = "", stderr = "";
     p.stdout.on("data", (d) => { stdout += d; }); p.stderr.on("data", (d) => { stderr += d; });
@@ -1034,6 +1034,34 @@ export const replayStoredComputations = (rows: any[]) => {
       assert.equal(control!.json.certification.eligible, true);
     }));
 
+    it("refuses a replay if scratch removal fails, retries at exit and keeps the path private", () => inDirAsync(async (dir) => {
+      const frozen = frozenOf(two, { origin: "owner-export" });
+      const file = evidence(dir, frozen);
+      const preload = path.join(dir, "busy.cjs"), audit = path.join(dir, "audit");
+      // Only the test CLI loads this. Simulate a late file appearing during removal.
+      writeFileSync(preload, `
+        const fs = require("node:fs"), remove = fs.rmSync;
+        fs.rmSync = function(file, ...rest) {
+          if (require("node:path").basename(file).startsWith("layover-stored-replay-")) {
+            fs.rmSync = remove;
+            require("node:module").syncBuiltinESMExports();
+            throw Object.assign(new Error("directory not empty: " + file), { code: "ENOTEMPTY" });
+          }
+          return remove.call(this, file, ...rest);
+        };
+        require("node:module").syncBuiltinESMExports();
+      `);
+      const result = await run(["--export", file, "--expect-rows", "2", "--expect-sha256", frozen.cohortSha256, "--require-replay-all", "--audit-report", audit], { dir, preload });
+      assert.equal(result.status, 2);
+      assert.match(result.text, /temporary replay files/);
+      const restricted = JSON.parse(readFileSync(path.join(audit, "audit.json"), "utf8"));
+      for (const report of [result.json, restricted]) {
+        assert.equal(report.exit.code, 2);
+        assert.equal(report.certification.eligible, false);
+        assert.ok(!JSON.stringify(report).includes(dir));
+      }
+    }));
+
     for (const scenario of ["SIGTERM", "SIGKILL", "report", "cleanup"] as const) {
       const repeat = scenario === "report" || scenario === "cleanup";
       const title = repeat ? `repeated SIGTERM during ${scenario} preserves refusal and removes scratch files`
@@ -1073,7 +1101,7 @@ export const replayStoredComputations = (rows: any[]) => {
             require("node:module").syncBuiltinESMExports();
           `);
         }
-        const stopped = await run(["--export", file, "--candidate-engine", root, "--audit-report", audit], { dir, report, stop: { signal, preload, when: () => existsSync(mark) } });
+        const stopped = await run(["--export", file, "--candidate-engine", root, "--audit-report", audit], { dir, report, preload, stop: { signal, when: () => existsSync(mark) } });
         if (repeat) assert.ok(existsSync(marker), "the second signal was triggered");
         assert.equal(stopped.status, signal === "SIGKILL" ? null : 2);
         assert.notEqual(stopped.json.exit.code, 0);

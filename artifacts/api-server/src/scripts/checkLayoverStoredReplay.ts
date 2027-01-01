@@ -178,7 +178,17 @@ function startReports(): void {
 const blockedBy: string[] = [];
 const block = (why: string) => { if (!blockedBy.includes(why)) blockedBy.push(why); };
 
+let removeScratch: (() => void) | undefined;
+
 function finish(code: 0 | 1 | 2, why: string): never {
+  // A successful report must not survive a failure to remove private inputs.
+  // Filesystem errors can contain their full paths. Keep those out of both reports.
+  try {
+    removeScratch?.();
+  } catch {
+    code = 2;
+    why = "could not remove temporary replay files";
+  }
   if (findings.length) {
     say();
     say(`FINDINGS (${findings.length})`);
@@ -506,19 +516,30 @@ const candidateRoot = path.resolve(arg("--candidate-engine") ?? THIS_TREE);
 const previousRoot = arg("--previous-engine") ? path.resolve(arg("--previous-engine")!) : null;
 // The report directory must never contain raw decision rows or engine inputs.
 const scratch = mkdtempSync(path.join(tmpdir(), "layover-stored-replay-"));
-process.once("exit", () => rmSync(scratch, { recursive: true, force: true }));
 
 type Mode = "describe" | "decide" | "replay";
 const running = new Set<ChildProcess>();
 const stopAll = () => { for (const p of running) p.kill("SIGKILL"); };
-process.once("exit", stopAll);
+removeScratch = () => {
+  // One engine may still be writing when its peer fails.
+  stopAll();
+  rmSync(scratch, { recursive: true, force: true, maxRetries: 4, retryDelay: 25 });
+  removeScratch = undefined;
+};
+process.once("exit", () => {
+  // Retry failed cleanup and handle unexpected exits without printing a path.
+  try { removeScratch?.(); }
+  catch {
+    process.stderr.write("temporary replay files may remain on this machine\n");
+    process.exitCode = 2;
+  }
+});
 // Keep handlers installed through synchronous report writes and exit cleanup.
 // A one-shot listener restores default termination before scratch removal.
 let stopping = false;
 function interruptReplay(): void {
   if (stopping) return;
   stopping = true;
-  stopAll();
   finish(2, "interrupted before it finished: nothing is verified");
 }
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, interruptReplay);
