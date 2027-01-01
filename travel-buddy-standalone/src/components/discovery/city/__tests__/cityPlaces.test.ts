@@ -17,6 +17,13 @@ describe('eachPlaceOnce', () => {
     const all = eachPlaceOnce([place('db/1', 'Pier'), place('node/7', 'Kiosk', { canonicalPlaceId: 'c' })], [place('1', 'Pier again'), place('way/9', 'Kiosk again', { canonicalPlaceId: 'c' }), place('2', 'Market')]);
     assert.deepEqual(all.map(one => one.name), ['Pier', 'Kiosk', 'Market']);
   });
+
+  it('knows a copy that came without the catalogue id', () => {
+    const all = eachPlaceOnce([place('db/1', 'Pier', { canonicalPlaceId: 'c' })], [place('comm/1', 'Pier again'), place('node/3', 'Pier once more', { canonicalPlaceId: 'c' }), place('comm/2', 'Market')]);
+    assert.deepEqual(all.map(one => one.name), ['Pier', 'Market']);
+    const chain = eachPlaceOnce([place('comm/1', 'Pier')], [place('db/1', 'Pier again', { canonicalPlaceId: 'c' })], [place('node/3', 'Pier once more', { canonicalPlaceId: 'c' })]);
+    assert.deepEqual(chain.map(one => one.name), ['Pier']);
+  });
 });
 
 describe('neighborhoodsOf', () => {

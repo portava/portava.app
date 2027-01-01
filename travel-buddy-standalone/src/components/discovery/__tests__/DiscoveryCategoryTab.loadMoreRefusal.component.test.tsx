@@ -217,3 +217,51 @@ describe('continuing a category across order and visibility changes', () => {
     expect(mockGetDiscoveryPlaces.mock.calls[2][13]).toBe('start');
   });
 });
+
+describe('DiscoveryCategoryTab — a page painted from the memory is not an answer', () => {
+  const TITLE = "These places couldn't be updated";
+  it('claims no end and asks for no second page before the answer, and says when none came', async () => {
+    mockGetCachedDiscoveryPlaces.mockReturnValue(PAGE_1.data);
+    let finish!: (value: object) => void;
+    mockGetDiscoveryPlaces.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await render(<DiscoveryCategoryTab category="places" destination="Paris" onSelectPlace={jest.fn()} onAddToPlan={jest.fn()} />);
+    expect(screen.getByText('Place 5')).toBeTruthy();
+    expect(screen.queryByText(/places? found/)).toBeNull(); // 5 of 10
+    await scrollToEnd();
+    expect(mockGetDiscoveryPlaces).toHaveBeenCalledTimes(1); // a second page would break off the first
+    await act(async () => { finish({ ok: false, error: 'Offline' }); });
+    expect(screen.getByText('Place 5')).toBeTruthy();
+    expect(screen.getByText(TITLE)).toBeTruthy();
+    expect(screen.queryByText(/places? found/)).toBeNull();
+    await scrollToEnd();
+    expect(mockGetDiscoveryPlaces).toHaveBeenCalledTimes(1);
+
+    mockGetDiscoveryPlaces.mockResolvedValueOnce(PAGE_1).mockResolvedValueOnce(PAGE_2);
+    await act(async () => { await fireEvent.press(screen.getByText('Try again')); });
+    await waitFor(() => expect(screen.queryByText(TITLE)).toBeNull());
+    await scrollToEnd();
+    expect(mockGetDiscoveryPlaces.mock.calls.map(pageArg)).toEqual([1, 1, 2]);
+    expect(await screen.findByText('10 places found')).toBeTruthy();
+  });
+
+  it('the same when the tab changes from a longer list to a remembered one', async () => {
+    await renderWithPage1();
+    mockGetCachedDiscoveryPlaces.mockReturnValue({ ...PAGE_1.data, places: range(6, 8), total: 3 });
+    mockGetDiscoveryPlaces.mockResolvedValueOnce({ ok: false, error: 'Offline' });
+    await screen.rerender(<DiscoveryCategoryTab category="food" destination="Paris" onSelectPlace={jest.fn()} onAddToPlan={jest.fn()} />);
+    expect(screen.getByText('Place 8')).toBeTruthy();
+    await scrollToEnd();
+    expect(mockGetDiscoveryPlaces.mock.calls.map((call) => [call[1], pageArg(call)])).toEqual([['places', 1], ['food', 1]]);
+  });
+
+  it('says above a list that was read before when a pull could not read it again', async () => {
+    await renderWithPage1();
+    mockGetDiscoveryPlaces.mockResolvedValueOnce({ ok: false, error: 'Offline' });
+    await act(async () => { screen.getByTestId('main-scroll').props.refreshControl.props.onRefresh(); });
+    expect(screen.getByText('Place 5')).toBeTruthy();
+    expect(screen.getByText(TITLE)).toBeTruthy();
+    await scrollToEnd();
+    expect(mockGetDiscoveryPlaces.mock.calls.map(pageArg)).toEqual([1, 1]); // the second page belongs to the first one that was read
+    expect(screen.getByText(TITLE)).toBeTruthy();
+  });
+});

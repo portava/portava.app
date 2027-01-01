@@ -5,13 +5,19 @@ import { splitIso } from '../../../lib/eventDateTime.ts';
 
 /** One place, whichever list it came in. */
 export const placeKey = (place: Pick<DiscoveryPlace, 'id' | 'canonicalPlaceId'>): string =>
-  place.canonicalPlaceId ?? place.id.replace(/^(db|comm)\//, '');
+  place.canonicalPlaceId ?? bareId(place.id);
+/** The id without the mark of the list that it came in. */
+export const bareId = (id: string): string => id.replace(/^(db\/|comm\/|place:)/, '');
 
 /** Every place once. The first copy stays: put the list with the freshest facts in front. */
 export function eachPlaceOnce(...lists: ReadonlyArray<readonly DiscoveryPlace[]>): DiscoveryPlace[] {
-  const seen = new Map<string, DiscoveryPlace>();
-  for (const place of lists.flat()) if (!seen.has(placeKey(place))) seen.set(placeKey(place), place);
-  return [...seen.values()];
+  const seen = new Set<string>();
+  return lists.flat().filter((place) => {
+    const names = [placeKey(place), bareId(place.id)]; // a copy from the travelers comes without the catalogue id
+    const known = names.some((name) => seen.has(name));
+    for (const name of names) seen.add(name);
+    return !known;
+  });
 }
 
 export interface Neighborhood { name: string; places: DiscoveryPlace[] }
