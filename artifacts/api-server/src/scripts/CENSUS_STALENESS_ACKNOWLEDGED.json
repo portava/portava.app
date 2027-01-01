@@ -4259,7 +4259,7 @@
         "artifacts/api-server/src/routes/postcardMediaTransport.ts": "093394be89aa3bf3129225bf0e42804a0563f975",
         "artifacts/api-server/src/test/mediaVideoTransport.test.ts": "f93559949e72e1f11c63207d76ff7c839c4e798d",
         "travel-buddy-standalone/src/services/media/__tests__/androidUploadLifetime.test.ts": "cf318a12b82118ae7e13c6e4ad156ea0c3d79c89",
-        "travel-buddy-standalone/src/services/media/__tests__/mediaUploadTransport.test.ts": "462f2ed460a2f36755db9192fafca72b9f16b567",
+        "travel-buddy-standalone/src/services/media/__tests__/mediaUploadTransport.test.ts": "54d44ae64dc184adf479ece6740a5e9d6e1fe036",
         "travel-buddy-standalone/src/services/media/androidBackgroundUpload.ts": "577f41242f4a8c15f4ef5e9a4c8bc773c182bff7",
         "travel-buddy-standalone/src/services/media/postcardUploadDevice.ts": "06af76a02456af9fcd7179a0c6d1aa956adcdec7",
         "travel-buddy-standalone/src/services/media/postcardUploadPipeline.ts": "f107dc35cb90b5c3549c15e74e6aafd3a17f9aa3",
@@ -4350,9 +4350,9 @@
         "travel-buddy-standalone/src/components/media/__tests__/WatchItemOverlay.navigation.component.test.tsx": "4fc8d4eff21765da20282fd1588e2925877bfc26",
         "travel-buddy-standalone/src/features/media/__tests__/experienceSources.accountChange.component.test.tsx": "49984e0c7405722905943c4ae6ff392396bc0a28",
         "travel-buddy-standalone/src/features/media/__tests__/mediaProjection.test.ts": "916dcda2d917ceac5f1aa6c1fc10e0cbd364d2ec",
-        "travel-buddy-standalone/src/services/media/__tests__/fixtures/uploadPhone.mjs": "a505cde480b5d1ac67a958b07b66884892442992",
+        "travel-buddy-standalone/src/services/media/__tests__/fixtures/uploadPhone.mjs": "6a1ec0abd62c7d1a0be45634f6a56b5be6a9b3ab",
         "travel-buddy-standalone/src/services/media/__tests__/postcardSinglePutRecovery.test.ts": "16723087c3e493ae3395bde59f474febcabaff32",
-        "travel-buddy-standalone/src/services/media/__tests__/postcardUploadDevice.test.ts": "2d5c602331e6a03e05a16a43b62eb0a3de260a6d",
+        "travel-buddy-standalone/src/services/media/__tests__/postcardUploadDevice.test.ts": "afadc5257417ba6de8c1be130234a46d4eb5a002",
         "travel-buddy-standalone/src/services/media/__tests__/postcardUploadReconnect.test.ts": "580b6d45ed9b87a5659f02dc8c7a99aed4b24325",
         "artifacts/api-server/scripts/required-ci-test-registration.mjs": "698a12aa6b6f241c895dcce33dea34dd2e98b53d",
         "artifacts/api-server/src/index.ts": "8e471b578b7d4abbfef519cf0d7fb701fa58776a",
@@ -4394,7 +4394,7 @@
         "artifacts/api-server/src/test/requiredCiTestRegistration.test.ts": "fa6daae13e38737de2f5c0bbff843d2c30cb884e",
         "tools/media-dubbing/test-store.mts": "74041bb7616a33e3b6e1cbec1d7cfb44eabce53c",
         "tools/media-worker/test-integration.mjs": "53eed999a7f2438601beed29e122ae996b60e815",
-        "travel-buddy-standalone/app/_layout.tsx": "ccc3dc28a09c7451e620e724b022118d612732a8",
+        "travel-buddy-standalone/app/_layout.tsx": "63993993a1cbd04db6e449042fb5a8cadd9a1437",
         "travel-buddy-standalone/app/gems/[id].tsx": "297cc7aef2a9dabaf7a60c61777ffe359ac3b8ad",
         "travel-buddy-standalone/app/place/[id].tsx": "393c658e13e80d1ff5665095a8c0008ada291768",
         "travel-buddy-standalone/app/post/[id].tsx": "ca4aca50391c4747ea3c2bfb384fbee7d52acc2d",
@@ -4407,7 +4407,7 @@
         "travel-buddy-standalone/src/components/MentionSuggestionList.tsx": "045bff555d4c9f5301cfb58ab382d2461a893032",
         "travel-buddy-standalone/src/components/PassportHero.tsx": "4753229536a42b2bb57da9fdba768749444e623b",
         "travel-buddy-standalone/src/components/PlanPickerController.tsx": "af17d738e5858faddbb1866ae7c8dbdc9f98cfdb",
-        "travel-buddy-standalone/src/components/PostcardComposer.tsx": "d5d2a4ba123a2b0809be53722f0f09655971a4e2",
+        "travel-buddy-standalone/src/components/PostcardComposer.tsx": "a57f69b0687cb26ba17b16765438192c0c34b1fd",
         "travel-buddy-standalone/src/components/PostcardsTab.tsx": "95ad108d0bba93226e22ea5a0a2022ac5b9d9d38",
         "travel-buddy-standalone/src/components/ProfilePreviewCard.tsx": "04b5e91923b5a5a2c266da2f05e7e09c9ff5aa49",
         "travel-buddy-standalone/src/components/PulseCreate.tsx": "a686ab6a1b2ff90d4922a73b75863d4d0f16dbcb",
@@ -4482,7 +4482,7 @@
         "travel-buddy-standalone/src/services/__tests__/languageSettings.component.test.ts": "985282f3ecf9ce3d6f34883cc03f9cee10925bcf",
         "travel-buddy-standalone/src/services/media/__tests__/captions.transport.component.test.ts": "b0b6d909dc049bf778ca3e162650b75a7e70fca6",
         "travel-buddy-standalone/src/services/media/captions.ts": "01ec98dc81adc56269c833ff732e218c2878b9b4",
-        "travel-buddy-standalone/src/services/media/uploadTransportFlag.ts": "d3ba1db8640e2bcd81d0fba1cae64188765c50c0",
+        "travel-buddy-standalone/src/services/media/uploadTransportFlag.ts": "852443b54f55f74d65169c46cde5d3553e56b4b4",
         "travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.consumers.test.ts": "617e01938a22f886623398da845c97e0cdab4f5f",
         "travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.pairs.ts": "7c8bf972f04e4b80b2459760af7a1e370f7488fc",
         "travel-buddy-standalone/src/theme/tokens.ts": "bd185611d3c4bd05a36f3dddddec1ce00867f720",
@@ -4736,7 +4736,8 @@
       "reviewDec29Local160": "CI checks the runner digest and demands 18 additional database suites. The registration test counts that expansion. Media readers and writes are unchanged.",
       "reviewDec30SixLocal": "35f338ef93..93f2b07203. Shutdown limits jobs, new claims and publications, with a leased generation delivery kept open for acknowledgement. Database flag cleanup and CI registration supply fixture evidence. Live page validation, the root browser host and messaging changes preserve asset access, location disclosure and playback rules.",
       "reviewDec30FullSuites": "At b00c01274b the test inventory missed the authorization catalog comparison. The updated registration test checks all three catalog suites before a snapshot restore and verifies failure propagation. It changes no media jobs, access decisions or policy predicates.",
-      "reviewDec30AdaptivePublication": "At 238b9a3d98 a periodic staging scan could cross the output rename. The worker now waits for the scan and checks final disk usage before the move, retaining source and lease checks on both sides. The new tests exercise the rename and short encodes. MD277 still needs rollout and playback evidence."
+      "reviewDec30AdaptivePublication": "At 238b9a3d98 a periodic staging scan could cross the output rename. The worker now waits for the scan and checks final disk usage before the move, retaining source and lease checks on both sides. The new tests exercise the rename and short encodes. MD277 still needs rollout and playback evidence.",
+      "reviewDec31BackgroundUpload": "5185532c70. The postcard queue now enables resumable parts and OS background transfer by default. The switch does not govern trip covers or messages. MD281 stays C. MD284 stays W pending iOS suspension evidence. Tests cover Android service selection, iOS background transfer and foreground fallback."
     },
     {
       "census": "census-sensing.md",
@@ -5059,7 +5060,7 @@
         "artifacts/api-server/src/services/wall/LiveForYouService.ts": "b165e4a0eb2a44e105b2747e787638a6a78c717a",
         "artifacts/api-server/src/test/locateFriendsSession.test.ts": "32940ae985cef8e3dfeca0c8828496d41e22e6fb",
         "artifacts/api-server/src/test/presenceFusionConsent.test.ts": "7ae7d1a3f6f9ac70961269e0c1faa8f50888f439",
-        "travel-buddy-standalone/app/_layout.tsx": "ccc3dc28a09c7451e620e724b022118d612732a8",
+        "travel-buddy-standalone/app/_layout.tsx": "63993993a1cbd04db6e449042fb5a8cadd9a1437",
         "travel-buddy-standalone/src/components/intel/IntelConsentGate.tsx": "0dee7f4b4c4144b8a01cdf591218e1a507242845",
         "travel-buddy-standalone/src/hooks/useActiveLocation.ts": "5be6c29a64efa65fa0e16cdeb42b05b883d496de",
         "travel-buddy-standalone/src/lib/secureStore.ts": "123ad45dfc7117875de8207a185860e1a343a48e",
@@ -5141,7 +5142,8 @@
       "reviewDec29Integration": "The reference tests check responses to stale or malformed cards. They change no collection or storage of locations.",
       "reviewDec29Wall": "The displayed availability interval now ends with the last eligible Buddy represented by the label. Its membership still depends on the city and nightlife filters.",
       "reviewDec30SixLocal": "35f338ef93..93f2b07203. The neighbourhood pulse now filters released scopes. Stored claims refresh releases and withdrawal tests cover the next report and share. These checks leave the gates on capture intact. Shutdown controls scheduler admission. The anonymous-store fixture needs 2481 and supplies no evidence of its deployment.",
-      "reviewDec31NativePaths": "The only app.json change registers a release C++ compiler plugin. S29 still requires separate acoustic consent and OS microphone permission. The sensing scope, disabled default and permission declarations are unchanged."
+      "reviewDec31NativePaths": "The only app.json change registers a release C++ compiler plugin. S29 still requires separate acoustic consent and OS microphone permission. The sensing scope, disabled default and permission declarations are unchanged.",
+      "reviewDec31BackgroundUpload": "5185532c70. The root layout changed only the comment on MediaUploadResumeSetup. Sensing still installs the same capture hooks and observes the same permissions and retention rules."
     },
     {
       "review20261218PayoutReceipts": "Two new dispute and payout suites and five existing disposable fixture files changed at 0342ca619. The tests now check disputed payment display, refusal to roll back an unbooked loss and retention of the confirmed Trail reservation after chargeback. Proposal SQL remains outside active migrations. These additions do not establish live settlement or change the Trips census grades.",
@@ -8502,7 +8504,7 @@
         "travel-buddy-standalone/app/(auth)/onboarding.tsx": "4c196e622ccbba4f975e05ae2c0d9dab82b3eeda",
         "travel-buddy-standalone/app/(tabs)/ai.tsx": "e20304da39623d68d6ec3ace419ea7244f2a019b",
         "travel-buddy-standalone/app/__tests__/search.tripActions.component.test.tsx": "9fff0422c5059f29a965f26dfffb0c3e541e3fb1",
-        "travel-buddy-standalone/app/_layout.tsx": "ccc3dc28a09c7451e620e724b022118d612732a8",
+        "travel-buddy-standalone/app/_layout.tsx": "63993993a1cbd04db6e449042fb5a8cadd9a1437",
         "travel-buddy-standalone/app/events/create/index.tsx": "5e8f7cda43881581812d57f8658ba4496e296614",
         "travel-buddy-standalone/app/gems/__tests__/submit.cityCountryCheck.component.test.tsx": "b4d705eea6e409b2b0449e628bda9022b63b4ee3",
         "travel-buddy-standalone/app/profile/edit/__tests__/identity.usernameAlternatives.component.test.tsx": "03aa93675998fc2d871d1fef08e04210079283cc",
@@ -8641,7 +8643,8 @@
       "review20261229AppLinks": "Recent searches distinguish category, sign-in retains the requested route, and the stamp editor uses the keyboard-aware form. A compact Passport is limited to traveler lists. The changes do not introduce another intent source or change the input gateway.",
       "reviewDec29Joined160": "Each sharing action now belongs to its particular opening and item. A stale completion cannot stand in for a fresh interaction.",
       "reviewDec29Reading": "The thread restores the reader\u2019s chosen position after a delayed update. It does not change the permission to offer or accept input suggestions.",
-      "reviewDec30SixLocal": "35f338ef93..93f2b07203. The app still mounts the G263 sink beside the new browser host. The IDNA preload affects tests. Shutdown admission preserves the 90-day received_at cutoff. The shared cache handles invalidation without introducing a new label source for G194 or G196. No production delivery was measured."
+      "reviewDec30SixLocal": "35f338ef93..93f2b07203. The app still mounts the G263 sink beside the new browser host. The IDNA preload affects tests. Shutdown admission preserves the 90-day received_at cutoff. The shared cache handles invalidation without introducing a new label source for G194 or G196. No production delivery was measured.",
+      "reviewDec31BackgroundUpload": "5185532c70. The layout edit only explains photo upload recovery. It leaves the input telemetry sink, its installation order and the G263 evidence unchanged."
     },
     {
       "review20261222RehearsalTests": "The event harness models a missing refund RPC and the waitlist fixture keeps the event in the future. These synthetic conditions do not verify the hosted routes or change the historical grade.",
@@ -9431,7 +9434,7 @@
         "artifacts/api-server/src/test/wallPerformance.test.ts": "bb421a832452c4c932ac6fd53587289e713d9929",
         "artifacts/api-server/src/test/wallQuickMedia.test.ts": "1dea2edcd0f819ae78c13ae5a9e691008dbfa3db",
         "travel-buddy-standalone/app/(tabs)/_layout.tsx": "0bdb02510128c6f23a558d202c15cf0282576c70",
-        "travel-buddy-standalone/app/_layout.tsx": "ccc3dc28a09c7451e620e724b022118d612732a8",
+        "travel-buddy-standalone/app/_layout.tsx": "63993993a1cbd04db6e449042fb5a8cadd9a1437",
         "travel-buddy-standalone/src/features/wall/components/ContextThreadView.tsx": "1ca95af6f975e3e79266814ee80379dba44071ad",
         "travel-buddy-standalone/src/features/wall/components/LiveForYouStrip.tsx": "d7af3897f809076866fc566266273c4dbf9e2aa7",
         "travel-buddy-standalone/src/features/wall/components/QuickMediaRow.tsx": "c817e46e1004b1d7c3ba423bf5c63faef40b628e",
@@ -9476,7 +9479,8 @@
       "reviewDec30BuddyProposal": "The application and decision route changes affect private retries and notices. The public feed and audience checks stay unchanged.",
       "reviewDec30SixLocal": "35f338ef93..93f2b07203. W12, W19 and W89 still use the shared reader. Late reads cannot refill an invalidated list but display reads may cache releases for 30 seconds. The browser host and Buddy decision guard leave feed selection and W122 availability, risk and booking checks intact.",
       "reviewDec30WallCpu": "W146 still needs real database and production latency evidence. The first-page model now measures process CPU time plus the counted serial rounds at 4 ms each. The 500 ms target, 110-round limit, elapsed percentiles and read budgets are unchanged.",
-      "reviewDec31NativePaths": "The only app.json change registers a release C++ compiler plugin. Portrait orientation and supportsTablet=false are unchanged, so the device widths and image selection in section 16.3 still apply."
+      "reviewDec31NativePaths": "The only app.json change registers a release C++ compiler plugin. Portrait orientation and supportsTablet=false are unchanged, so the device widths and image selection in section 16.3 still apply.",
+      "reviewDec31BackgroundUpload": "5185532c70. The layout edit only explains postcard recovery. It leaves Wall loading, ranking, audience checks and place signals unchanged."
     },
     {
       "review20261223Chat15Circles": "Highlight reply replay distinguishes old replies from removals. It does not restore deleted text or certify delivery on another device.",

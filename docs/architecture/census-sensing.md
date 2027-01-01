@@ -6695,3 +6695,7 @@ The Wall reads the immediate availability expiry when selecting Buddies for a co
 The route tests first establish a successful read. After withdrawal, the next safety scan files zero additional reports. A second experience-state share after withdrawal or a failed scope read returns `nothing_to_reference` and leaves just the first card. This checks new writes, without claiming that a withdrawal erases prior messages. See `adminSafetyCandidatesRoute.test.ts` and `telegraphLiveReferencesRoute.test.ts`.
 
 **Capture and retention.** The new root browser host leaves the sensing capture installation unchanged. During API shutdown, calibration, intelligence retention, memory projection, sensing publication and sensing retention stop starting new passes. Active passes share the server's shutdown deadline. The anonymous store tests that write an issuing profile check for migration 2481 and rely on profile deletion to remove those sessions. The test requirement supplies no evidence of deployment. No grades change in this review.
+
+## Postcard upload review, 31 December 2026
+
+The root layout changed only the comment on MediaUploadResumeSetup. Sensing still installs the same capture hooks and observes the same permissions and retention rules.

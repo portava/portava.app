@@ -9171,3 +9171,7 @@ The other changes concern presence expiry, profile image lookup and account limi
 **G263 stays W.** The browser host mounts after the navigation stack. The app still installs the telemetry sink at `travel-buddy-standalone/app/_layout.tsx:349#<InputTelemetrySetup />`. Preloading `tr46` affects the Node test runner. Neither change establishes delivery of a production event.
 
 Shutdown now stops new retention passes and tracks those already running. The input pass still deletes by server receipt time after 90 days, independent of the collection switch. See `artifacts/api-server/src/lib/intelRetentionScheduler.ts:568#.lt("received_at", cutoff)` and `artifacts/api-server/src/lib/intelRetentionScheduler.ts:613#apiShutdown.job`.
+
+## Postcard upload review, 31 December 2026
+
+The layout edit only explains photo upload recovery. It leaves the input telemetry sink, its installation order and the G263 evidence unchanged.

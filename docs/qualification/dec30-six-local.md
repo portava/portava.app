@@ -571,7 +571,7 @@ sent the same 20,048 bytes. The checkout's `storeVerifiedMediaUpload`
 handler processed each JPEG. Both files read back from local Supabase
 Storage matched by SHA-256 and retained all 64 tiles at 1,024 × 768.
 The [transport switch](../../travel-buddy-standalone/src/services/media/uploadTransportFlag.ts)
-disables resumable background uploads in this pair. The six programmatic
+was off in this earlier pair. The six programmatic
 transport cases above are separate from this UI coverage.
 
 The final runs used the corrected Expo client lookup, local account-status
@@ -581,6 +581,69 @@ their checksums, versions and installation timestamps. The flows, test
 client, fixture API and results are in
 `.local/dec30/release-same-variant/evidence/ui-20261231-2212/`.
 The census log prefix is `normal-ui-pair-final-`.
+
+### Background postcard uploads on both releases, 31 December
+
+The [postcard transport](../../travel-buddy-standalone/src/services/media/uploadTransportFlag.ts)
+now enables resumable transfers at launch. The foreground fallback remains
+available on devices without the native service. Trip covers and message
+attachments have their own transports.
+
+Each ARM64 QA APK used its corresponding clean Gradle build above as the
+native input. A control build of the old app reproduced the original Hermes
+bytecode exactly. Two independent Expo and Hermes builds of `5185532c70`
+produced the same new bytecode. After alignment and signing, A and B
+matched byte for byte. Only `assets/index.android.bundle` changed among
+1,746 entries. The other 1,745 entries include all 37 native libraries,
+the DEX files and the baseline profile.
+
+Both APKs have SHA-256
+`1e94429feff301d7a58980a0a1438cfb497b6e625e096c8255c279d764ded2af`.
+
+The Galaxy A16 ran the normal launcher activity and application bundle.
+A same-key instrumentation helper checked the installed file and provided
+test-only TLS trust for the local API, Expo FileSystem and native upload
+clients. Device trust settings stayed unchanged. Maestro signed in, opened
+Passport, chose the first-postcard action, opened Library and selected
+Only me before posting. The Android picker step selected the synthetic
+photo only after matching all 48 visible color tiles twice.
+
+Both runs used real signed PUTs to local Supabase Storage and the checkout's
+part listing, assembly and byte verification code. The account, slot,
+publication and Passport responses came from the local fixture. The API
+used the production 4 MiB part size. Android reported the upload service in
+the foreground while the launcher was visible.
+
+- **A** uploaded both parts. The server read 7,894,350 of 7,910,734 bytes
+  after Home appeared. Assembly finished while the launcher was visible.
+  The same app process completed publication on return.
+- **B** stored the first 4,194,304 bytes before the QA process stopped
+  during the second PUT. Remember me was off. Signing back into the same
+  account in a fresh process resumed the existing job. The next session
+  reported part 0 present and requested only the remaining 3,716,430 bytes.
+
+Each local account received one private postcard. Maestro verified both in
+Passport. Both stored images retained all 64 tiles and had SHA-256
+`6e924e02cc1831a71f9437284454305aa5ab5be6d93169a7903160664abb91b3`.
+The device checks cover Android with a local backend. iOS suspension and
+hosted service behavior remain unverified.
+
+The first B recovery attempt waited at Android's second notification
+prompt until the signed URL expired. The fixture converted Storage's
+HTTP 400 to HTTP 500. The proxy now preserves the Storage response, and
+Maestro handles the second prompt. A fresh installation repeated the
+interruption and recovery with no extra foreground transition. All seven
+final Maestro flows passed, three on A and four on B.
+
+Cleanup removed the test packages, generated photo, album, Maestro
+drivers and port mappings. The two pre-existing apps retained their
+versions, installation times and APK checksums.
+
+Both TypeScript checks passed. The focused media runs passed 244 Node tests,
+141 media component tests, 56 composer tests and 70 API transport tests.
+The report and sanitized test inputs are in
+`.local/dec30/background-releases-20261231/evidence/galaxy-2246/`.
+The final census log prefix is `background-pair-final-`.
 
 ### Supplemental database tests
 

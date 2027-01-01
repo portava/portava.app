@@ -1,6 +1,6 @@
 # Android upload execution
 
-Local Expo module `PortavaBackgroundUpload` supplies the Android transport used by the durable postcard upload queue. It needs a native rebuild; Expo Go does not contain this service. The resumable upload flag remains **OFF** pending integrated app/device acceptance.
+Local Expo module `PortavaBackgroundUpload` supplies the Android transport used by the durable postcard upload queue. It needs a native rebuild; Expo Go does not contain this service. The postcard queue enables resumable uploads by default. A client without the native service can still upload in the foreground. See the [local device checks](../../../docs/qualification/dec30-six-local.md).
 
 The non-exported Android `dataSync` foreground service streams private application files through three native workers and displays progress plus Cancel. Signed PUT destinations must use HTTPS, match the configured Storage origin exactly, and use the signed-upload path. Redirects are refused. Files, task count, staging memory/disk, concurrent workers and HTTP lifetimes are bounded. No bearer token enters this module. Transfer URLs and bytes are not written to a native journal.
 

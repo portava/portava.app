@@ -2624,3 +2624,7 @@ The associated test doubles accept the time condition. The upload changes recove
 **W122 stays C.** A Buddy administrator may have to retry a same-status note or page repair during an upgrade. That private decision path leaves the Wall’s checks for active status, a risk hold, current availability and booking eligibility intact. The loader still calls `artifacts/api-server/src/services/wall/WallCandidateLoaders.ts:1072#await enforceBookingCreationGates`. Mounting the browser host after the navigation stack changes neither feed selection nor the Wall tab’s visibility.
 
 **W146 remains unresolved.** The first-page model now measures process CPU time in microseconds and converts it to milliseconds before adding 4 ms per serialized round. The separate elapsed p50 and p95 checks, read budgets, 110-round limit and 500 ms target still apply. The focused local run counted 98 rounds and modelled 402 ms. Production latency with a real database remains unmeasured.
+
+## Postcard upload review, 31 December 2026
+
+The layout edit only explains postcard recovery. It leaves Wall loading, ranking, audience checks and place signals unchanged.

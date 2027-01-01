@@ -133,7 +133,7 @@ position, cover and a per-attachment visibility override.
   - `artifacts/api-server/src/routes/postcardMediaTransport.ts:259#/postcards/:id/media/:mediaId/upload-session/assemble`;
   - `artifacts/api-server/src/lib/postcardMediaTransport.ts:231#export async function assembleParts(`;
   - `artifacts/api-server/src/lib/postcardMediaTransport.ts:114#export function summarizeParts(`.
-  - The client ships it off: `travel-buddy-standalone/src/services/media/uploadTransportFlag.ts:19#const DEFAULT_ENABLED = false;`.
+  - The 31 December local build enables postcard transfers at launch (`travel-buddy-standalone/src/services/media/uploadTransportFlag.ts:19#const DEFAULT_ENABLED = true;`).
 - **Poster uploads** cap their body while it is still being read:
   - `artifacts/api-server/src/routes/postcardMediaTransport.ts:142#export function collectBody(limitBytes: number) {`;
   - `artifacts/api-server/src/lib/postcardMediaTransport.ts:63#export const POSTER_MAX_BYTES = 5 * 1024 * 1024;`.
@@ -143,8 +143,8 @@ upload. §40 covers the client upload service.
 
 **Gaps, by census row**
 - **MD281.** C (§22.3).
-- **MD284.** W (§22.5): only the in-flight part continues while the app is
-  suspended.
+- **MD284.** W (§22.5). The client now queues all missing parts. iOS suspension
+  still needs device verification.
 - **MD282.** N (§22.5): no video transcoding.
 
 **Risks**
