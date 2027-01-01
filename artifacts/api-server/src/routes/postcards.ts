@@ -552,7 +552,7 @@ router.post('/postcards/:id/media/upload-url', async (req, res) => {
   if (replay) {
     // A retry for the tenth item must still work after it took the last slot.
     const prior = operationId ? await sc.from('post_media')
-      .select('id, post_id, user_id, storage_path, storage_bucket, media_type, mime_type, file_size_bytes, processing_status, moderation_status, deleted_at')
+      .select('id, post_id, user_id, storage_path, storage_bucket, media_type, mime_type, file_size_bytes, processing_status, moderation_status, deleted_at, updated_at')
       .eq('id', mediaId).eq('post_id', postId).eq('user_id', user.id).maybeSingle() : null;
     if (prior?.error) { unavailable(); return; }
     const row = prior?.data;
@@ -562,8 +562,14 @@ router.post('/postcards/:id/media/upload-url', async (req, res) => {
     if (!row || row.id !== mediaId || row.post_id !== postId || row.user_id !== user.id ||
         row.storage_path !== storagePath || row.storage_bucket !== STORAGE_BUCKET ||
         row.media_type !== mimeInfo.mediaType || row.mime_type !== mimeType ||
-        Number(row.file_size_bytes) !== fileSizeBytes || row.deleted_at != null ||
+        Number(row.file_size_bytes) !== fileSizeBytes ||
         row.processing_status !== 'pending' || row.moderation_status !== 'pending') {
+      sendError(res, 'conflict', 'This reservation is no longer available for this file.'); return;
+    }
+    if (row.deleted_at != null) {
+      // The clean-up of abandoned uploads leaves updated_at as it was, whoever removes the file sets it (4039). The clean-up
+      // takes the whole slot away in a moment, and then the same request gets a new one: the app tries again later.
+      if (Date.parse(row.updated_at) < Date.parse(row.deleted_at)) { unavailable(); return; }
       sendError(res, 'conflict', 'This reservation is no longer available for this file.'); return;
     }
     // Revalidate the parent and renew the sweep clock before granting a new URL.

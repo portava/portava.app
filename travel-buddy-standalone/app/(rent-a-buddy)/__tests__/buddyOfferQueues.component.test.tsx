@@ -274,11 +274,13 @@ describe('the offer form when its request closed elsewhere', () => {
   });
 });
 
-it('names how an offer is paid: in the app, partly in cash, or in cash only', async () => {
+it('names how an offer is paid: whole in the app or whole in cash, also when it was written with a deposit', async () => {
   api.getRequestOffers.mockResolvedValue(ok({ offers: [
-    offer('a'), { ...offer('b'), depositAmountUsd: 10, cashBalanceUsd: 30 }, { ...offer('c'), cashBalanceUsd: 40, paymentMode: 'full_cash' },
+    offer('a'), { ...offer('b'), depositAmountUsd: 10, cashBalanceUsd: 30, paymentMode: 'deposit_plus_cash' },
+    { ...offer('c'), cashBalanceUsd: 40, paymentMode: 'deposit_plus_cash' }, { ...offer('d'), depositAmountUsd: 40 },
   ] }));
   await render(<Offers />); await settle();
-  expect(screen.getAllByText(/in-app|cash/).map((x) => [x.props.children].flat(2).join(''))).toEqual(['Full in-app', '$10.00 deposit + $30.00 cash', '$40.00 cash']);
+  expect(screen.getAllByText(/in-app|cash/).map((x) => [x.props.children].flat(2).join(''))).toEqual(['Full in-app', '$40.00 cash', '$40.00 cash', 'Full in-app']);
+  expect(screen.queryByText(/deposit/i)).toBeNull();
   expect(screen.queryByText(/Expires .*:\d\d:\d\d/)).toBeNull();
 });

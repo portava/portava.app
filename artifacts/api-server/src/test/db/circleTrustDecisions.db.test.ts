@@ -272,11 +272,14 @@ function cases(migrated: boolean) {
     await c.checkIn("Cafe One");
     assert.equal((await c.help()).status, 200);
     assert.deepEqual([c.row().expires_at, await c.seen()], [null, [[null, "Cafe One"]]], "the place they shared stays with the call");
+    exec(`UPDATE circle_presence SET status_label='At Cafe One' WHERE user_id='${c.a}'`);
+    assert.equal((await c.own()).statusLabel, "At Cafe One");
     aged(c.a, "25 hours");
-    assert.deepEqual([(await c.own()).status, (await c.own()).venueLabel, await c.seen()], ["needs_help", null, [[null, null]]]);
+    assert.deepEqual([(await c.own()).status, (await c.own()).statusLabel, await c.seen()], ["needs_help", null, [[null, null]]]);
     // A second call does not bring the ended place back.
     assert.equal((await c.help()).status, 200);
     assert.deepEqual([(await c.own()).status, c.row().venue_label, await c.seen()], ["needs_help", null, [[null, null]]]);
+    assert.equal((await c.own()).statusLabel, null);
     // The clean-up takes what is over and leaves the call.
     await other.checkIn("Hotel");
     exec(`UPDATE circle_presence SET expires_at=NULL WHERE user_id='${other.a}'`);
@@ -286,6 +289,23 @@ function cases(migrated: boolean) {
     try { assert.equal((await realFetch(`${origin}/circle/internal/cleanup-presence`, { method: "POST", headers: { "x-internal-secret": "local" } })).status, 200); }
     finally { if (secret === undefined) delete process.env.INTERNAL_API_SECRET; else process.env.INTERNAL_API_SECRET = secret; }
     assert.deepEqual([c.row()?.status, other.row()], ["needs_help", undefined]);
+  });
+
+  it("a call for help gives the place that was shared before it no more time, also when the ended place cannot be taken away first", async () => {
+    const c = await circle();
+    exec(`UPDATE trips SET end_date=NULL WHERE id='${c.t}'`);
+    const later = (hours: number) => exec(`UPDATE circle_presence SET last_seen_at=last_seen_at-interval '${hours} hours',expires_at=expires_at-interval '${hours} hours' WHERE user_id='${c.a}'`);
+    await c.checkIn("Cafe One");
+    later(23);
+    assert.equal((await c.help()).status, 200);
+    assert.deepEqual(await c.seen(), [[null, "Cafe One"]], "its time is not over");
+    later(2);
+    assert.deepEqual([await c.seen(), (await c.own()).status], [[[null, null]], "needs_help"]);
+    await c.checkIn("Cafe Two");
+    later(25);
+    assert.deepEqual([await c.seen(), c.row().venue_label], [[], "Cafe Two"], "over, and still in the row");
+    assert.equal((await refusing(/UPDATE public\."circle_presence"/, 1, () => c.help())).status, 200);
+    assert.deepEqual([c.row(), await c.seen()], [{ status: "needs_help", venue_label: null, expires_at: null }, [[null, null]]]);
   });
 
   it("a call for help after the trip or event is over stays in the caller's own status", async () => {

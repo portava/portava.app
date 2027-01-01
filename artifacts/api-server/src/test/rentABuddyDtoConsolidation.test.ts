@@ -627,6 +627,15 @@ describe("GET /rent-a-buddy/requests/:requestId/offers — the embedded buddy ca
     assert.equal(a.buddy.averageRating, 4.5);
   });
 
+  it("an offer written with a deposit says what is paid now: the whole price, in the app or in cash", async () => {
+    const paid = async (payment_mode: string) => {
+      const { list } = await offers(state({ rent_buddy_offers: [{ ...offerRow("a", U_A), payment_mode }] }));
+      return [list[0].paymentMode, list[0].depositAmountUsd, list[0].cashBalanceUsd];
+    };
+    assert.deepEqual(await paid("deposit_plus_cash"), ["deposit_plus_cash", 0, 100]);
+    assert.deepEqual(await paid("full_in_app"), ["full_in_app", 0, 0]);
+  });
+
   it("leaves the offer envelope alone", async () => {
     const { list } = await offers(state());
     assert.equal(list[0].proposedPriceUsd, 100);

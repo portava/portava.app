@@ -42,7 +42,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native';
 import { makeStripLook, say } from '../ui/look.ts'; import { StripChip } from '../ui/StripChip.tsx';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
-import { TypedMessageRenderer, locationEnded, rendersTypedKind } from '../kinds/TypedMessageRenderer.tsx';
+import { TypedMessageRenderer, endedLocationText, locationEnded, rendersTypedKind } from '../kinds/TypedMessageRenderer.tsx';
 import { acknowledgeAnnouncement, respondToAction } from '../coordination/coordinationApi.ts'; import { parseKindEnvelope, type RunningShare } from '../kinds/kindsApi.ts'; import { askToEndShare } from '../kinds/otherShares.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts'; import { senderLine } from '../../../lib/identityLine.ts';
 import {
   PANEL_DRAWN_KINDS,
@@ -198,7 +198,7 @@ export function SemanticLayersStrip({
     if (locationEnds.get(item.messageId)?.some((end) => locationEnded(end, clock)) || (item.nowReason === 'location_scope' && !m && !item.expiresAt)) {
       return (
         <View key={item.messageId} style={styles.row} testID={`telegraph-layer-item-${item.messageId}`}>
-          <Text style={styles.title}>Location shared, ended</Text>
+          <Text style={styles.title}>{endedLocationText(m && parseKindEnvelope(m.msgType ?? null, m.body ?? null)?.payload)}</Text>
         </View>
       );
     }

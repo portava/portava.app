@@ -643,6 +643,23 @@ describe('POST /api/postcards/:id/media/upload-url', () => {
     assert.equal(allPostMedia.length, 1);
   });
 
+  it('a slot that the clean-up is taking away is tried again later; one whose file was removed is not', async () => {
+    const op = globalThis.crypto.randomUUID(), idle = new Date(Date.now() - 3 * 3_600_000).toISOString(), now = new Date().toISOString();
+    assert.equal((await reserve(op)).status, 200);
+    const [slot] = allPostMedia, mediaId = slot.id;
+    Object.assign(slot, { updated_at: now, deleted_at: now });
+    assert.equal((await reserve(op)).status, 409, 'its owner or an administrator removed it');
+    slot.updated_at = idle; // the clean-up leaves the last activity as it was
+    const meanwhile = await reserve(op);
+    assert.deepEqual([meanwhile.status, meanwhile.body.uploadUrl], [500, undefined], 'no address into a slot that goes away');
+    assert.equal((await reserve(op, 999)).status, 409, 'another file never gets it');
+    slot.moderation_status = 'rejected';
+    assert.equal((await reserve(op)).status, 409);
+    allPostMedia.length = 0; // the clean-up is done
+    const again = await reserve(op);
+    assert.deepEqual([again.status, again.body.mediaId], [200, mediaId]);
+  });
+
   it('returns a signed upload URL for a valid JPEG image', async () => {
     const { status, body } = await apiReq(
       'POST', `/postcards/${POST_ID}/media/upload-url`,
