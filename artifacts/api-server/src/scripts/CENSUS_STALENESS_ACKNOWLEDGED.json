@@ -14784,8 +14784,6 @@
     "artifacts/api-server/src/test/db/migratedCatalogSnapshot.ts": "d31df744db10adfde9e10c2776d669a3b61e7fce",
     "artifacts/api-server/src/test/db/moderationReportsResolverColumns.db.test.ts": "18e9843af13d640e9208ff5d81a63d385f80883e",
     "artifacts/api-server/src/test/db/passportMemorySources.db.test.ts": "e2b7649e307ae62715c4c66d124fe63e6a70953b",
-    "artifacts/api-server/src/test/db/paymentLedger.db.test.ts": "f8aae27eae68990d49721c97f17a2b6b2a06d117",
-    "artifacts/api-server/src/test/db/paymentLedgerFixture.ts": "9637de50dc11b1d5835e8a942c30697e913be184",
     "artifacts/api-server/src/test/db/paymentLedgerRoutes.db.test.ts": "1d2baf059b5af63467345871c8b09b991eebd1dd",
     "artifacts/api-server/src/test/db/placeCooccurrenceRebuild.db.test.ts": "05b259456c18acba61b2146542b18f3f42aee11b",
     "artifacts/api-server/src/test/db/placeDependents.ts": "3549b8ca8574b0b4c292ca7130309451150b357c",
