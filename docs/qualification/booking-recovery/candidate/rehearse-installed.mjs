@@ -1,9 +1,10 @@
-// Disposable 4434 seed only. Rehearse the held pair AFTER the recorded 4496
+// Disposable 4434 seed only. Rehearse the held pair AFTER the recorded 4501
 // history, independently of rehearse.mjs (which tests filename order).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { installedHistory } from './installed-history.mjs';
 import { candidate, manifest } from './bundle.mjs';
 import { approvedPlan } from '../../migration-crosswalk-dec18/verify-release-plan.mjs';
 import {
@@ -14,25 +15,11 @@ import {
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 assert.equal(manifest, read('manifest.csv'));
 assert.equal(checksumOf(manifest), 'f8e5113a88f98741bab0e3b01a2a423717ffe66fefaae50c47ca3d69291ff858');
-assert.equal(checksumOf(approvedPlan), '6a6ca3966ef599cffe68c7371832f623dd70b194c13fa4993593105ece0f244c');
-const history = approvedPlan.trimEnd().split('\n').slice(1).map(line => {
-  const [position, filename, digest] = line.split(',');
-  const sql = read('../../../../artifacts/api-server/src/migrations/' + filename);
-  assert.equal(checksumOf(sql), digest, filename);
-  return { position: Number(position), filename, sql };
-}).filter(f => f.filename >= '4435');
-
-// The last 15 additions were installed together after the other 136 files.
-// Pin their ordered filename/checksum digest separately (December 29, 4bba4ee5ec).
-const added = new Set([124, 125, 126, 136, 137, 140, 142, 143, 145, 146, 147, 148, 149, 150, 151]);
-const earlier = history.filter(f => !added.has(f.position));
-const last = history.filter(f => added.has(f.position));
-assert.equal(earlier.length, 26);
-assert.equal(checksumOf(last.map(f => f.filename + '|' + checksumOf(f.sql)).join('\n')),
-  'e400d468c14b952625af7a7d0177a834ca35334a17e954acf33e3fdb9f2f17cb');
+const { earlier, december29, december31 } = installedHistory();
+const history = [...earlier, ...december29, ...december31];
 const pair = candidate.map(c => ({ filename: c.name + '.sql', sql: c.forward }));
 const all = [...history, ...pair];
-const marker = 'isolated booking after 4496';
+const marker = 'isolated booking after 4501';
 const local = process.env.LOCAL_DB_URL ?? '';
 const cluster = process.env.PORTAVA_TEST_CLUSTER_ID ?? '';
 assert.match(local, /^postgresql:\/\/postgres@127\.0\.0\.1:[1-9]\d{1,4}\/portava_local$/);
@@ -152,8 +139,11 @@ try {
   assert.equal(sql(TRIAL_FEE_RULE_SQL), '');
   assert.deepEqual(suffix(), []);
   await apply(earlier);
-  checkPlan(history, last);
-  await apply(last);
+  // The later nine were not on disk for the December 29 installation.
+  checkPlan([...earlier, ...december29], december29);
+  await apply(december29);
+  checkPlan(history, december31);
+  await apply(december31);
   checkPlan(all, pair);
   const base = receipts();
   const prior = catalog();
@@ -206,7 +196,7 @@ try {
   assert.deepEqual(receipts().filter(r => !pair.some(f => f.filename === r.filename)), base);
   assert.equal(sql(TRIAL_FEE_RULE_SQL), '');
   console.log(JSON.stringify({ server: sql('SHOW server_version'), approvedPlan: checksumOf(approvedPlan),
-    manifest: checksumOf(manifest), earlier: earlier.length, last: last.length, retained: base.length,
+    manifest: checksumOf(manifest), earlier: earlier.length, december29: december29.length, december31: december31.length, retained: base.length,
     resumed: checkout.filename, reversed: pair.map(f => f.filename).reverse(), restoredFacts: Object.keys(prior).length,
     refused, retryPending: 0, receipts: suffix().map(({filename, checksum}) => ({filename, checksum})) }, null, 2));
 } finally {

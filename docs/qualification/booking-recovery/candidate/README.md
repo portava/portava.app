@@ -69,9 +69,15 @@ node docs/qualification/booking-recovery/candidate/rehearse.mjs
 
 The runner creates and drops its own test database. Only the test clone receives the pause flag or synthetic receipts. The [shared-history plan](../../migration-crosswalk-dec18/dec28-combined.csv) excludes these two locally reserved candidates. Deployment still requires a separate decision and a target inventory.
 
-## Local installation after 4496
+## Local installation after 4501
 
-The December 29 shared CI inventory already had the [151 approved files](../../migration-crosswalk-dec18/dec29-through-4496.csv), including the tax and price guards in 4491 and 4492. It lacked both recovery proposals. The [separate rehearsal](rehearse-installed.mjs) checks all 151 source digests and both directions of the pair against the pinned manifest. On a disposable 4434 seed it installs the 26 earlier files after 4434, then the 15 additions whose ordered digest was recorded at `4bba4ee5ec`. Only then does it try 4435 followed by 4436.
+The [installed-history rehearsal](rehearse-installed.mjs) checks the SQL against the
+[160 approved files](../../migration-crosswalk-dec18/dec29-local-4501.csv) and both
+directions of the two held proposals against their separate manifest. On a
+disposable 4434 seed it applies the 26 later files from the 136-file plan, then
+the 15 December 29 additions and finally the nine December 31 additions. It
+checks each batch against the files available at the time. For example, 4486
+arrived after 4496. Only then does the runner try 4435 followed by 4436.
 
 Use the same isolated 4434 template, loopback URL and cluster identifier described above. Confirm the cron worker has moved to `postgres` and scheduling is off. From the repository root run
 
@@ -79,8 +85,14 @@ Use the same isolated 4434 template, loopback URL and cluster identifier describ
 node docs/qualification/booking-recovery/candidate/rehearse-installed.mjs
 ```
 
-On December 30, PostgreSQL 16.15 and 17.11 produced the same 43 receipt checksums for the 41 later files and two proposals. A fault after the checkout receipt insert rolled back that entire transaction. The next plan selected only 4436. Removing 4436 then 4435 preserved all 423 local receipts present before the pair and restored 537 fingerprints covering Trail, Roam and Buddy function definitions and grants plus booking payment triggers. Reinstallation reproduced the installed fingerprints and left zero files pending.
+In the earlier December 30 run, PostgreSQL 16.15 and 17.11 produced the same 43 receipt checksums for the 41 later files and two proposals. A fault after the checkout receipt insert rolled back that entire transaction. The next plan selected only 4436. Removing 4436 then 4435 preserved all 423 local receipts present before the pair and restored 537 fingerprints covering Trail, Roam and Buddy function definitions and grants plus booking payment triggers. Reinstallation reproduced the installed fingerprints and left zero files pending.
+
+On December 31, PostgreSQL 16.15 and 17.11 agreed on all 52 checksums after
+the 50 later files and two proposals. An interrupted checkout left only 4436
+pending. Reversing the pair restored all 432 earlier synthetic receipts and 537
+catalog fingerprints. Reapplication left no pending files. Both proposals remain
+outside the approved plan.
 
 The runner checks effective permissions for anonymous, authenticated and service roles and detects an extra operator grant. Negative cases cover an unknown pause, an active lease, unfinished work without a lease, an unprocessed webhook, checkout before recovery, reversal in the wrong order, a changed receipt checksum and a retained pair closure. The extra checks for unfinished jobs and webhooks belong to this rehearsal. They do not alter the candidate SQL.
 
-The local seed omits the unavailable vector extension migration and the PostgreSQL 17 privilege change on version 16. Its synthetic ledger differs from the 1,224 recorded shared CI entries. Promotion still needs the migration owner's agreement on new ordered files and reversals, a fresh target inventory and permission check, a verified backup, confirmed dispatcher pause and drain, provider reconciliation and evidence of handover notice timing. Preserve the original receipts and all in-flight work until those checks are complete.
+The local seed omits the unavailable vector extension migration and the PostgreSQL 17 privilege change on version 16. Its synthetic ledger differs from the 1,233 recorded shared CI entries. Promotion still needs the migration owner's agreement on new ordered files and reversals, a fresh target inventory and permission check, a verified backup, confirmed dispatcher pause and drain, provider reconciliation and evidence of handover notice timing. Preserve the original receipts and all in-flight work until those checks are complete.
