@@ -2674,7 +2674,7 @@
         "artifacts/api-server/src/services/telegraph/voiceUploadNotes.ts": "71dbae1be7d8ac9831c28c87d94eb22f63804221",
         "travel-buddy-standalone/src/features/telegraph/__tests__/voiceUploadedAgain.component.test.tsx": "1297438281cabc76432b24ac4b98da247fdd519f",
         "travel-buddy-standalone/src/features/telegraph/kinds/unsupportedPayload.ts": "ae4d22e12208267ca07e9390b47f41707a82c486",
-        "artifacts/api-server/src/routes/messaging.ts": "2d957439faa39feea5cdfbfa672b4f8fc59245b0",
+        "artifacts/api-server/src/routes/messaging.ts": "f33de9133f33c102ca3c594b4a4131610ed9175c",
         "artifacts/api-server/src/services/telegraph/onTripNow.ts": "82cd12aaa7cfa4e20f54402d8a9b92ddc3081210",
         "artifacts/api-server/src/lib/calls/eventCallDeparture.ts": "e534926b6f8d94a40078350e584e5fc54991f221",
         "artifacts/api-server/src/services/notifications/noticeAudience.ts": "ded6f8772fd7b35bba4dc9ee10e80405ff1fd6de",
@@ -2870,7 +2870,7 @@
         "artifacts/api-server/src/test/messageMediaTransport.test.ts": "0105b11b13fd19c730629f98780f9623167eb363",
         "artifacts/api-server/src/test/telegraphCoordinationLifecycle.test.ts": "38b6e3340f69e39e0b87b57022a5899dba249e01",
         "artifacts/api-server/src/test/telegraphLifecycle.test.ts": "df36596a6f64ee133cc3e77b45b5278594d7354b",
-        "artifacts/api-server/src/test/telegraphReliability.test.ts": "7e3d4e90d85eed185d1032b4a87b3baa3dc71942",
+        "artifacts/api-server/src/test/telegraphReliability.test.ts": "4172483d99d59606783cc138f5e8cf052da5fa70",
         "travel-buddy-standalone/src/features/telegraph/__tests__/SharedContextRail.component.test.tsx": "2804a9a1fdbb20d159b38bcdb066ad05a4c666ea",
         "artifacts/api-server/src/domain/telegraph/invariants/adversarialFixtures.ts": "b9b9858218975f73cabc36674a5323ae610ba7cb",
         "artifacts/api-server/src/domain/telegraph/invariants/rlsAuthorizationMatrix.ts": "e52351ad6f3e22ccdbdff9ec856563977e028de7",
@@ -3171,7 +3171,8 @@
       "review20270101LaunchPages": "app.ts got one router after every /api route and after the built pages: the front page and six old landing pages lead to the launch site. The observability mount, the diagnostics router and the webhooks are unchanged and on the same lines.",
       "review20270101CallCleanup": "A new group room whose starter was not admitted is closed by a plain read only when both database functions of 4339 are missing or withdrawn; after a timeout it is left to the sweep. T152, T198 and the rows on booking calls rest on who may start or join, and on the seats; that code is unchanged and on the same lines. No row moves.",
       "review20270101StagingLink": "The test of link previews also asks that a link of the staging server is ours, so that no preview is fetched for it. Nothing else in the file changed.",
-      "review20270101JoinedTests": "2027-01-01: three test files follow the joined code. The postcard of the share sheet is a group that is read out as one and can only load a failed picture again; it still has nothing to press. The clean-up of the payment tests takes the deleted entries out of the balances that stay. NO ROW MOVES."
+      "review20270101JoinedTests": "2027-01-01: three test files follow the joined code. The postcard of the share sheet is a group that is read out as one and can only load a failed picture again; it still has nothing to press. The clean-up of the payment tests takes the deleted entries out of the balances that stay. NO ROW MOVES.",
+      "review20270101PagesByTime": "2027-01-01: while telegraph_sequence_state_enabled is on, a conversation page for an app that names only a time (before, without beforeSequence) is ordered by time again and ends at a whole time, as it does while the switch is off; messages that shared the time at the edge of a page were left out. The sequence and history windows of the membership also hold for the read that completes a time. Apps that name a sequence are served as before. The switch is off by default. routes/messaging.ts changed in place, so the cited lines stand where they stood; lines 591 and 794 of census-telegraph.md quote the changed line, and 794 says what it does now. Both test files have new cases and lost none. NO ROW MOVES."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -3492,7 +3493,7 @@
         "artifacts/api-server/src/routes/compassHome.ts": "d80021e3154a1eaae7f6e4810452212df90d125c",
         "artifacts/api-server/src/routes/mediaFeed.ts": "b70584ab79b24a133cd2b4eadf9ba08a2a9a6a0a",
         "artifacts/api-server/src/routes/memories.ts": "2e83634c24e26699cefb1e7f29a255b67195d7f2",
-        "artifacts/api-server/src/routes/messaging.ts": "2d957439faa39feea5cdfbfa672b4f8fc59245b0",
+        "artifacts/api-server/src/routes/messaging.ts": "f33de9133f33c102ca3c594b4a4131610ed9175c",
         "artifacts/api-server/src/routes/trips.ts": "9c6c6ae9780c86711d1cbec345e2a2d4aca7e34d",
         "artifacts/api-server/src/scripts/checkFlagSchemaPrerequisites.ts": "3c44b48848531fe5e5b90554ff637caa1307638e",
         "artifacts/api-server/src/server/trips/privateAnchorShares.ts": "dd3bf159f750da3d6d3edd028d491f5082d5b595",
@@ -3641,7 +3642,8 @@
       "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test.",
       "review20270101OwnerAnswerWithdrawn": "2027-01-01: a message request that its sender took back leaves the recipient's open list at once, and accepting or declining it is answered with \"This request is no longer available\" (owner decision 2026-12-22). In routes/messaging.ts the cancel route also sends the existing event, with the request's number only, to the recipient, unless one of the two blocked the other or the blocks cannot be read. Accept and decline of a request with any other end answer as before. Nothing this census grades changed. NO ROW MOVES.",
       "review20270101Device323": "Row 323: who is around, for Compass, leaves out a status that is over, also one without a date, and a closed Safe Return no longer opens the safety variant. Nothing new is shown. NO ROW MOVES.",
-      "review20270101SuspendedTraveler": "Joining row 323 left one part out: a traveler whose account is suspended keeps their Safe Return share and stays known to their own contact, as before this join, because no owner answer about it is recorded. A suspended contact is still refused, and the end of the session, a block and the end of the time still close the share. NO ROW MOVES."
+      "review20270101SuspendedTraveler": "Joining row 323 left one part out: a traveler whose account is suspended keeps their Safe Return share and stays known to their own contact, as before this join, because no owner answer about it is recorded. A suspended contact is still refused, and the end of the session, a block and the end of the time still close the share. NO ROW MOVES.",
+      "review20270101PagesByTime": "2027-01-01: while telegraph_sequence_state_enabled is on, a conversation page for an app that names only a time (before, without beforeSequence) is ordered by time again and ends at a whole time, as it does while the switch is off; messages that shared the time at the edge of a page were left out. The sequence and history windows of the membership also hold for the read that completes a time. Apps that name a sequence are served as before. The switch is off by default. routes/messaging.ts changed in place, so the cited lines stand where they stood; lines 591 and 794 of census-telegraph.md quote the changed line, and 794 says what it does now. Both test files have new cases and lost none. NO ROW MOVES."
     },
     {
       "review20261222DraftProposal": "The keyed postcard HTTP test double now projects only the columns inserted by the SQL function. The 4338 control documents lost draft state and the proposed version tests deferred publication. The proposal is not deployed. No production media verdict is upgraded.",
@@ -7870,7 +7872,7 @@
         "artifacts/api-server/src/test/db/layoverExperienceGeometry.db.test.ts": "354a69c3319c2384dd0ab9b616c51e2da68abdb6",
         "artifacts/api-server/src/test/db/rentBuddyAdminDecisions.db.test.ts": "50236e7a0f0f085b2ca7207c030917b3d8551c20",
         "artifacts/api-server/src/test/db/stampNonRepeatableOnce.db.test.ts": "040b35167e39ce2196f10dfadf86c4148ddb5b01",
-        "artifacts/api-server/src/test/db/telegraphDecisions.db.test.ts": "d20b625e3224a165716dc8a42b9f7636ad41c5ba",
+        "artifacts/api-server/src/test/db/telegraphDecisions.db.test.ts": "d16519342060612e0ace5ba735b9141bd0383787",
         "artifacts/api-server/src/test/db/telegraphDecisionsMigration.db.test.ts": "4bc4f373543a7e2aaa3eaed5f5597dad36c9a76b",
         "artifacts/api-server/src/services/passport/PassportConsumerProjections.ts": "e9ca0b7398c3458c9787984eabe2f60a450ea2f9",
         "travel-buddy-standalone/src/services/__tests__/trips.readFailure.component.test.ts": "20b771d2af76f6a2df3dfc5c7221f8eb89945df1",
@@ -8335,7 +8337,8 @@
       "review20270101SuspendedTraveler": "Joining row 323 left one part out: a traveler whose account is suspended keeps their Safe Return share and stays known to their own contact, as before this join, because no owner answer about it is recorded. A suspended contact is still refused, and the end of the session, a block and the end of the time still close the share. NO ROW MOVES.",
       "review20270101SpokenNotices": "2027-01-01: three places for the screen reader. The ground behind the message actions answers the double tap itself, with the function of its press; two Safe Return notices are read out when they appear. Text, rules and data are unchanged. NO ROW MOVES.",
       "review20270101SafeReturnEnd": "rollbackOrderGuards.db.test.ts was read again. It has one more case: the script that takes 4505 back (no cancel after the end of a Safe Return timer) asks for its own receipt first. The trip scripts and their cases are unchanged. safeReturnCancelDeadline.db.test.ts is new and tests only that file, on safe_return_sessions. No row moves.",
-      "review20270101VisitorCenters": "ReviewedVenueHours.ts, TripExperienceCompiler.ts and venueSchedules.db.test.ts were read again. A visitor center is a building, so without reviewed hours it is no longer offered or accepted as if it were always open. Parks and the other open-air types are decided as before. The census cites three lines of the compiler that moved by five; the citations follow. \u00a713.1 and \u00a722.4 stand."
+      "review20270101VisitorCenters": "ReviewedVenueHours.ts, TripExperienceCompiler.ts and venueSchedules.db.test.ts were read again. A visitor center is a building, so without reviewed hours it is no longer offered or accepted as if it were always open. Parks and the other open-air types are decided as before. The census cites three lines of the compiler that moved by five; the citations follow. \u00a713.1 and \u00a722.4 stand.",
+      "review20270101PagesByTime": "2027-01-01: while telegraph_sequence_state_enabled is on, a conversation page for an app that names only a time (before, without beforeSequence) is ordered by time again and ends at a whole time, as it does while the switch is off; messages that shared the time at the edge of a page were left out. The sequence and history windows of the membership also hold for the read that completes a time. Apps that name a sequence are served as before. The switch is off by default. routes/messaging.ts changed in place, so the cited lines stand where they stood; lines 591 and 794 of census-telegraph.md quote the changed line, and 794 says what it does now. Both test files have new cases and lost none. NO ROW MOVES."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -9899,7 +9902,7 @@
         "artifacts/api-server/src/routes/index.ts": "ce9430bf74f6860597ab53a7642f4df226ee1693",
         "artifacts/api-server/src/routes/mediaFeed.ts": "b70584ab79b24a133cd2b4eadf9ba08a2a9a6a0a",
         "artifacts/api-server/src/routes/meetups.ts": "3d3cd0283fcd4524ec70c5b8cce3b4bd694e38b1",
-        "artifacts/api-server/src/routes/messaging.ts": "2d957439faa39feea5cdfbfa672b4f8fc59245b0",
+        "artifacts/api-server/src/routes/messaging.ts": "f33de9133f33c102ca3c594b4a4131610ed9175c",
         "artifacts/api-server/src/routes/passport.ts": "41814a995b22f297156dda0364433b714083df95",
         "artifacts/api-server/src/routes/profile.ts": "8ef283e1de388955d005b428971d516317857ffb",
         "artifacts/api-server/src/routes/rentABuddy.ts": "f51477a247f96824cf5091cf44e942f74feaffc8",
@@ -10128,7 +10131,8 @@
       "review20270101Device323": "Row 323: a circle status without an end of its own is over a day after it was shared, and every reader of the circle uses that one rule (lib/circlePresenceExpiry.ts). A call for help keeps going as before; only the place beside it ends. An ended place leaves the chat. A Safe Return share and the small profile of a contact are closed when the session is closed or the contact's own account is restricted. A restricted traveler stays visible to their contact, as before; whether that should end is an open owner question. Access is only narrowed. NO ROW MOVES.",
       "review20270101SuspendedTraveler": "Joining row 323 left one part out: a traveler whose account is suspended keeps their Safe Return share and stays known to their own contact, as before this join, because no owner answer about it is recorded. A suspended contact is still refused, and the end of the session, a block and the end of the time still close the share. NO ROW MOVES.",
       "review20270101PlaceBackup": "The backup for places adds no read of a birth date or an identity. The gate for adult venues goes by the type of the place, which both sources fill from the same tag. No row moves.",
-      "review20270101LaunchPages": "app.ts got one router after every /api route and after the built pages: the front page and six old landing pages lead to the launch site. It reads no account. The verification webhook is unchanged and on the same line."
+      "review20270101LaunchPages": "app.ts got one router after every /api route and after the built pages: the front page and six old landing pages lead to the launch site. It reads no account. The verification webhook is unchanged and on the same line.",
+      "review20270101PagesByTime": "2027-01-01: while telegraph_sequence_state_enabled is on, a conversation page for an app that names only a time (before, without beforeSequence) is ordered by time again and ends at a whole time, as it does while the switch is off; messages that shared the time at the edge of a page were left out. The sequence and history windows of the membership also hold for the read that completes a time. Apps that name a sequence are served as before. The switch is off by default. routes/messaging.ts changed in place, so the cited lines stand where they stood; lines 591 and 794 of census-telegraph.md quote the changed line, and 794 says what it does now. Both test files have new cases and lost none. NO ROW MOVES."
     },
     {
       "census": "census-wall.md",
@@ -10854,7 +10858,7 @@
         "artifacts/api-server/src/routes/stories.ts": "0bf0d96a4b3bc8ae2c9eff5d13ea51da8284ee2e",
         "artifacts/api-server/src/compass/ProjectedMemoryPrompt.ts": "0302ed00dc691d71d02789ee521635e52f3c03e1",
         "artifacts/api-server/src/services/highlights/highlightLifecycle.ts": "90d3163bcf4119cb702f781c11a8630cf8ac9f85",
-        "artifacts/api-server/src/routes/messaging.ts": "2d957439faa39feea5cdfbfa672b4f8fc59245b0",
+        "artifacts/api-server/src/routes/messaging.ts": "f33de9133f33c102ca3c594b4a4131610ed9175c",
         "artifacts/api-server/src/services/memory/memoryAudienceRevocation.ts": "521da68fd866e9ee9995e8d42a4104c954e15f81",
         "artifacts/api-server/src/services/highlights/highlightProjectionPolicy.ts": "6b2ddeb59d103e396ffe6736142ba49b19410b97",
         "artifacts/api-server/src/services/highlights/highlightResurfacing.ts": "de5a5d1287b46fb7e8468db6bf66c6b30d3440eb",
@@ -11099,7 +11103,8 @@
       "review20270101OwnerAnswerWithdrawn": "2027-01-01: a message request that its sender took back leaves the recipient's open list at once, and accepting or declining it is answered with \"This request is no longer available\" (owner decision 2026-12-22). In routes/messaging.ts the cancel route also sends the existing event, with the request's number only, to the recipient, unless one of the two blocked the other or the blocks cannot be read. Accept and decline of a request with any other end answer as before. Nothing this census grades changed. NO ROW MOVES.",
       "review20270101Device201": "lib/mediaAccess.ts and mediaFileOwnership.test.ts: branch 3b refuses a file while the owner's posts that list it cannot be read; before, a running story or a public highlight opened it, although the unread post could be one that was taken down. Line 10362 says it. Nothing is written or deleted. NO ROW MOVES.",
       "review20270101Device323": "Row 323: a circle status without an end of its own is over a day after it was shared, and every reader of the circle uses that one rule (lib/circlePresenceExpiry.ts). A call for help keeps going as before; only the place beside it ends. An ended place leaves the chat. A Safe Return share and the small profile of a contact are closed when the session is closed or the contact's own account is restricted. A restricted traveler stays visible to their contact, as before; whether that should end is an open owner question. Access is only narrowed. NO ROW MOVES.",
-      "review20270101StampDesign": "formatStamps now leaves the personal design, and with it the neighborhood, out for a reader who may not open the passport. H4 rests on the place and the presence claim of a stamp, which the same function decides before that, unchanged. Two lines changed in place, so the cited lines stand where they stood. No row moves."
+      "review20270101StampDesign": "formatStamps now leaves the personal design, and with it the neighborhood, out for a reader who may not open the passport. H4 rests on the place and the presence claim of a stamp, which the same function decides before that, unchanged. Two lines changed in place, so the cited lines stand where they stood. No row moves.",
+      "review20270101PagesByTime": "2027-01-01: while telegraph_sequence_state_enabled is on, a conversation page for an app that names only a time (before, without beforeSequence) is ordered by time again and ends at a whole time, as it does while the switch is off; messages that shared the time at the edge of a page were left out. The sequence and history windows of the membership also hold for the read that completes a time. Apps that name a sequence are served as before. The switch is off by default. routes/messaging.ts changed in place, so the cited lines stand where they stood; lines 591 and 794 of census-telegraph.md quote the changed line, and 794 says what it does now. Both test files have new cases and lost none. NO ROW MOVES."
     },
     {
       "review20261222CrewAndEvent": "D42-7 updates the existing crew location card and component test. Expiry and refresh now remove unavailable positions from both card and map. Late responses cannot restore them after unmount. No grant, precision or retention policy changed. A remote stop still requires a fresh read.",
