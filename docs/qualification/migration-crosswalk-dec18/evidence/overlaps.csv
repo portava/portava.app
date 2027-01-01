@@ -169,6 +169,11 @@ pr827-first,column,public.ban_return_signs.keep_until,changed only in the hybrid
 pr827-first,column,public.ban_return_signs.kind,changed only in the hybrid,,,4422_returning_after_ban.sql
 pr827-first,column,public.ban_return_signs.offence,changed only in the hybrid,,,4422_returning_after_ban.sql
 pr827-first,column,public.ban_return_signs.user_id,changed only in the hybrid,,,4422_returning_after_ban.sql
+pr827-first,column,public.discovery_osm_catalog.build,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+pr827-first,column,public.discovery_osm_catalog.data_date,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+pr827-first,column,public.discovery_osm_catalog.payload,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+pr827-first,column,public.discovery_osm_catalog.refreshed_at,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+pr827-first,column,public.discovery_osm_catalog.tile_key,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 pr827-first,column,public.event_menu_community_assignments.assigned_by,changed only in the hybrid,,,4461_event_community_assignment.sql
 pr827-first,column,public.event_menu_community_assignments.command_id,changed only in the hybrid,,,4461_event_community_assignment.sql
 pr827-first,column,public.event_menu_community_assignments.community_id,changed only in the hybrid,,,4461_event_community_assignment.sql
@@ -252,6 +257,10 @@ pr827-first,constraint,public.ban_return_signs.ban_return_signs_offence_check,ch
 pr827-first,constraint,public.ban_return_signs.ban_return_signs_once,changed only in the hybrid,,,4422_returning_after_ban.sql
 pr827-first,constraint,public.ban_return_signs.ban_return_signs_pkey,changed only in the hybrid,,,4422_returning_after_ban.sql
 pr827-first,constraint,public.ban_return_signs.ban_return_signs_user_id_fkey,changed only in the hybrid,,,4422_returning_after_ban.sql
+pr827-first,constraint,public.discovery_osm_catalog.discovery_osm_catalog_build_check,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+pr827-first,constraint,public.discovery_osm_catalog.discovery_osm_catalog_payload_check,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+pr827-first,constraint,public.discovery_osm_catalog.discovery_osm_catalog_pkey,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+pr827-first,constraint,public.discovery_osm_catalog.discovery_osm_catalog_tile_key_check,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 pr827-first,constraint,public.event_menu_community_assignments.event_menu_community_assignments_assigned_by_fkey,changed only in the hybrid,,,4461_event_community_assignment.sql
 pr827-first,constraint,public.event_menu_community_assignments.event_menu_community_assignments_person_fkey,changed only in the hybrid,,,4461_event_community_assignment.sql
 pr827-first,constraint,public.event_menu_community_assignments.event_menu_community_assignments_pkey,changed only in the hybrid,,,4461_event_community_assignment.sql
@@ -322,6 +331,7 @@ pr827-first,function,public.friend_pair_blocked(),changed only in the hybrid,,,4
 pr827-first,function,public.friend_pair_joined(),changed only in the hybrid,,,4469_friend_request_decisions.sql
 pr827-first,function,public.friend_pair_parted(),changed only in the hybrid,,,4469_friend_request_decisions.sql
 pr827-first,function,"public.friend_request_decide(p_actor uuid, p_other uuid, p_action text, p_request uuid, p_seen_status text, p_seen_at timestamp with time zone)",changed only in the hybrid,,,4469_friend_request_decisions.sql
+pr827-first,function,public.guard_safe_return_cancellation(),changed only in the hybrid,,,4505_safe_return_cancel_deadline.sql
 pr827-first,function,public.insert_trip_memory_once(p_row jsonb),changed only in the hybrid,,,4475_memory_highlight_story_decisions.sql
 pr827-first,function,public.interaction_pause_kept(),changed only in the hybrid,,,4469_friend_request_decisions.sql
 pr827-first,function,"public.introduction_loses_person(was public.rab_introductions, becomes public.rab_introductions)",changed only in the hybrid,,,4419_booking_records_without_person.sql
@@ -377,6 +387,7 @@ pr827-first,function,"public.settle_push_token(p_user_id uuid, p_push_token text
 pr827-first,function,public.shared_moment_still_open(),changed only in the hybrid,,,4481_moments_and_photo_sources.sql
 pr827-first,function,public.start_safe_return_share(),changed only in the hybrid,,,4451_safe_return_one_share_per_contact.sql
 pr827-first,function,"public.stop_event_passport_share(p_user_id uuid, p_event_id uuid)",changed only in the hybrid,,,4484_newer_choice_stands.sql
+pr827-first,function,public.store_discovery_osm_tiles(batch jsonb),changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 pr827-first,function,"public.story_request_hash(p_upload text, s public.stories)",changed only in the hybrid,,,4410_story_publication_receipts.sql
 pr827-first,function,"public.story_upload_key(p_owner uuid, p_media text)",changed only in the hybrid,,,4410_story_publication_receipts.sql
 pr827-first,function,"public.telegraph_add_coordination_step(p_thread_id uuid, p_session_id uuid, p_sender_id uuid, p_body text, p_subtype text, p_seen integer)",changed only in the hybrid,,,4476_telegraph_repeats_and_group_host.sql
@@ -460,6 +471,7 @@ pr827-first,grant-function,public.friend_pair_joined() TO postgres,changed only 
 pr827-first,grant-function,public.friend_pair_parted() TO postgres,changed only in the hybrid,,,4469_friend_request_decisions.sql
 pr827-first,grant-function,"public.friend_request_decide(p_actor uuid, p_other uuid, p_action text, p_request uuid, p_seen_status text, p_seen_at timestamp with time zone) TO postgres",changed only in the hybrid,,,4469_friend_request_decisions.sql
 pr827-first,grant-function,"public.friend_request_decide(p_actor uuid, p_other uuid, p_action text, p_request uuid, p_seen_status text, p_seen_at timestamp with time zone) TO service_role",changed only in the hybrid,,,4469_friend_request_decisions.sql
+pr827-first,grant-function,public.guard_safe_return_cancellation() TO postgres,changed only in the hybrid,,,4505_safe_return_cancel_deadline.sql
 pr827-first,grant-function,public.insert_trip_memory_once(p_row jsonb) TO postgres,changed only in the hybrid,,,4475_memory_highlight_story_decisions.sql
 pr827-first,grant-function,public.insert_trip_memory_once(p_row jsonb) TO service_role,changed only in the hybrid,,,4475_memory_highlight_story_decisions.sql
 pr827-first,grant-function,public.interaction_pause_kept() TO postgres,changed only in the hybrid,,,4469_friend_request_decisions.sql
@@ -554,6 +566,8 @@ pr827-first,grant-function,public.start_safe_return_share() TO postgres,changed 
 pr827-first,grant-function,public.start_safe_return_share() TO service_role,changed only in the hybrid,,,4451_safe_return_one_share_per_contact.sql
 pr827-first,grant-function,"public.stop_event_passport_share(p_user_id uuid, p_event_id uuid) TO postgres",changed only in the hybrid,,,4484_newer_choice_stands.sql
 pr827-first,grant-function,"public.stop_event_passport_share(p_user_id uuid, p_event_id uuid) TO service_role",changed only in the hybrid,,,4484_newer_choice_stands.sql
+pr827-first,grant-function,public.store_discovery_osm_tiles(batch jsonb) TO postgres,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+pr827-first,grant-function,public.store_discovery_osm_tiles(batch jsonb) TO service_role,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 pr827-first,grant-function,"public.story_request_hash(p_upload text, s public.stories) TO postgres",changed only in the hybrid,,,4410_story_publication_receipts.sql
 pr827-first,grant-function,"public.story_request_hash(p_upload text, s public.stories) TO service_role",changed only in the hybrid,,,4410_story_publication_receipts.sql
 pr827-first,grant-function,"public.story_upload_key(p_owner uuid, p_media text) TO postgres",changed only in the hybrid,,,4410_story_publication_receipts.sql
@@ -596,6 +610,8 @@ pr827-first,grant-relation,public.ban_return_matches TO postgres,changed only in
 pr827-first,grant-relation,public.ban_return_matches TO service_role,changed only in the hybrid,,,4422_returning_after_ban.sql
 pr827-first,grant-relation,public.ban_return_signs TO postgres,changed only in the hybrid,,,4422_returning_after_ban.sql
 pr827-first,grant-relation,public.ban_return_signs TO service_role,changed only in the hybrid,,,4422_returning_after_ban.sql
+pr827-first,grant-relation,public.discovery_osm_catalog TO postgres,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+pr827-first,grant-relation,public.discovery_osm_catalog TO service_role,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 pr827-first,grant-relation,public.event_menu_community_assignments TO postgres,changed only in the hybrid,,,4461_event_community_assignment.sql
 pr827-first,grant-relation,public.event_menu_community_assignments TO service_role,changed only in the hybrid,,,4461_event_community_assignment.sql
 pr827-first,grant-relation,public.passport_stamp_styles TO postgres,changed only in the hybrid,,,4463_passport_stamp_styles.sql
@@ -619,6 +635,8 @@ pr827-first,index,public.ban_return_signs_once,changed only in the hybrid,,,4422
 pr827-first,index,public.ban_return_signs_pkey,changed only in the hybrid,,,4422_returning_after_ban.sql
 pr827-first,index,public.buddy_booking_change_requests_one_open,changed only in the hybrid,,,4467_rab_one_change_decision.sql
 pr827-first,index,public.circle_meeting_points_one_active,changed only in the hybrid,,,4479_circle_follow_trust_decisions.sql
+pr827-first,index,public.discovery_osm_catalog_age,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+pr827-first,index,public.discovery_osm_catalog_pkey,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 pr827-first,index,public.event_menu_community_assignments_by,changed only in the hybrid,,,4461_event_community_assignment.sql
 pr827-first,index,public.event_menu_community_assignments_person,changed only in the hybrid,,,4461_event_community_assignment.sql
 pr827-first,index,public.event_menu_community_assignments_pkey,changed only in the hybrid,,,4461_event_community_assignment.sql
@@ -648,6 +666,7 @@ pr827-first,index,public.trip_departure_notices_pkey,changed only in the hybrid,
 pr827-first,index,public.trip_plan_items_telegraph_card_once,changed only in the hybrid,,,4453_telegraph_card_once_in_a_plan.sql
 pr827-first,index,public.trust_events_returning_once,changed only in the hybrid,,,4422_returning_after_ban.sql
 pr827-first,index,public.trust_restrictions_one_active,changed only in the hybrid,,,4479_circle_follow_trust_decisions.sql
+pr827-first,policy,public.discovery_osm_catalog.catalog_server_only,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 pr827-first,policy,public.story_publication_receipts.story_publication_receipt_service,changed only in the hybrid,,,4410_story_publication_receipts.sql
 pr827-first,rls,public.account_table_ruling_now,changed only in the hybrid,,,4420_account_table_rulings.sql
 pr827-first,rls,public.account_table_ruling_numbers,changed only in the hybrid,,,4420_account_table_rulings.sql
@@ -655,6 +674,7 @@ pr827-first,rls,public.account_table_ruling_opened_columns,changed only in the h
 pr827-first,rls,public.ban_return_checks,changed only in the hybrid,,,4422_returning_after_ban.sql
 pr827-first,rls,public.ban_return_matches,changed only in the hybrid,,,4422_returning_after_ban.sql
 pr827-first,rls,public.ban_return_signs,changed only in the hybrid,,,4422_returning_after_ban.sql
+pr827-first,rls,public.discovery_osm_catalog,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 pr827-first,rls,public.event_menu_community_assignments,changed only in the hybrid,,,4461_event_community_assignment.sql
 pr827-first,rls,public.passport_stamp_styles,changed only in the hybrid,,,4463_passport_stamp_styles.sql
 pr827-first,rls,public.roam_approval_restarts,changed only in the hybrid,,,4430_roam_approval_restart.sql
@@ -667,6 +687,7 @@ pr827-first,table,public.account_table_ruling_opened_columns,changed only in the
 pr827-first,table,public.ban_return_checks,changed only in the hybrid,,,4422_returning_after_ban.sql
 pr827-first,table,public.ban_return_matches,changed only in the hybrid,,,4422_returning_after_ban.sql
 pr827-first,table,public.ban_return_signs,changed only in the hybrid,,,4422_returning_after_ban.sql
+pr827-first,table,public.discovery_osm_catalog,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 pr827-first,table,public.event_menu_community_assignments,changed only in the hybrid,,,4461_event_community_assignment.sql
 pr827-first,table,public.passport_stamp_styles,changed only in the hybrid,,,4463_passport_stamp_styles.sql
 pr827-first,table,public.roam_approval_restarts,changed only in the hybrid,,,4430_roam_approval_restart.sql
@@ -702,6 +723,7 @@ pr827-first,trigger,public.roam_core_jobs.roam_close_expired_review,changed only
 pr827-first,trigger,public.roam_occurrences.roam_review_changed_hosts,changed only in the hybrid,,,4434_roam_unsent_expiry.sql
 pr827-first,trigger,public.roam_trip_coordinators.roam_end_removed_permission,changed only in the hybrid,,,4434_roam_unsent_expiry.sql
 pr827-first,trigger,public.safe_return_live_shares.start_safe_return_share,changed only in the hybrid,,,4451_safe_return_one_share_per_contact.sql
+pr827-first,trigger,public.safe_return_sessions.safe_return_cancel_before_deadline,changed only in the hybrid,,,4505_safe_return_cancel_deadline.sql
 pr827-first,trigger,public.safe_return_sessions.safe_return_capture_miss,changed only in the hybrid,,,4413_safe_return_missed_alerts.sql
 pr827-first,trigger,public.shared_moment_contributions.shared_moment_contributions_open_guard,changed only in the hybrid,,,4481_moments_and_photo_sources.sql
 pr827-first,trigger,public.shared_moment_memberships.shared_moment_memberships_open_guard,changed only in the hybrid,,,4481_moments_and_photo_sources.sql
@@ -755,6 +777,7 @@ pr827-first,trigger-enabled,public.roam_core_jobs.roam_close_expired_review,chan
 pr827-first,trigger-enabled,public.roam_occurrences.roam_review_changed_hosts,changed only in the hybrid,,,4434_roam_unsent_expiry.sql
 pr827-first,trigger-enabled,public.roam_trip_coordinators.roam_end_removed_permission,changed only in the hybrid,,,4434_roam_unsent_expiry.sql
 pr827-first,trigger-enabled,public.safe_return_live_shares.start_safe_return_share,changed only in the hybrid,,,4451_safe_return_one_share_per_contact.sql
+pr827-first,trigger-enabled,public.safe_return_sessions.safe_return_cancel_before_deadline,changed only in the hybrid,,,4505_safe_return_cancel_deadline.sql
 pr827-first,trigger-enabled,public.safe_return_sessions.safe_return_capture_miss,changed only in the hybrid,,,4413_safe_return_missed_alerts.sql
 pr827-first,trigger-enabled,public.shared_moment_contributions.shared_moment_contributions_open_guard,changed only in the hybrid,,,4481_moments_and_photo_sources.sql
 pr827-first,trigger-enabled,public.shared_moment_memberships.shared_moment_memberships_open_guard,changed only in the hybrid,,,4481_moments_and_photo_sources.sql
@@ -949,6 +972,11 @@ shared-ci,column,public.ban_return_signs.keep_until,changed only in the hybrid,,
 shared-ci,column,public.ban_return_signs.kind,changed only in the hybrid,,,4422_returning_after_ban.sql
 shared-ci,column,public.ban_return_signs.offence,changed only in the hybrid,,,4422_returning_after_ban.sql
 shared-ci,column,public.ban_return_signs.user_id,changed only in the hybrid,,,4422_returning_after_ban.sql
+shared-ci,column,public.discovery_osm_catalog.build,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+shared-ci,column,public.discovery_osm_catalog.data_date,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+shared-ci,column,public.discovery_osm_catalog.payload,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+shared-ci,column,public.discovery_osm_catalog.refreshed_at,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+shared-ci,column,public.discovery_osm_catalog.tile_key,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 shared-ci,column,public.event_menu_community_assignments.assigned_by,changed only in the hybrid,,,4461_event_community_assignment.sql
 shared-ci,column,public.event_menu_community_assignments.command_id,changed only in the hybrid,,,4461_event_community_assignment.sql
 shared-ci,column,public.event_menu_community_assignments.community_id,changed only in the hybrid,,,4461_event_community_assignment.sql
@@ -1032,6 +1060,10 @@ shared-ci,constraint,public.ban_return_signs.ban_return_signs_offence_check,chan
 shared-ci,constraint,public.ban_return_signs.ban_return_signs_once,changed only in the hybrid,,,4422_returning_after_ban.sql
 shared-ci,constraint,public.ban_return_signs.ban_return_signs_pkey,changed only in the hybrid,,,4422_returning_after_ban.sql
 shared-ci,constraint,public.ban_return_signs.ban_return_signs_user_id_fkey,changed only in the hybrid,,,4422_returning_after_ban.sql
+shared-ci,constraint,public.discovery_osm_catalog.discovery_osm_catalog_build_check,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+shared-ci,constraint,public.discovery_osm_catalog.discovery_osm_catalog_payload_check,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+shared-ci,constraint,public.discovery_osm_catalog.discovery_osm_catalog_pkey,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+shared-ci,constraint,public.discovery_osm_catalog.discovery_osm_catalog_tile_key_check,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 shared-ci,constraint,public.event_menu_community_assignments.event_menu_community_assignments_assigned_by_fkey,changed only in the hybrid,,,4461_event_community_assignment.sql
 shared-ci,constraint,public.event_menu_community_assignments.event_menu_community_assignments_person_fkey,changed only in the hybrid,,,4461_event_community_assignment.sql
 shared-ci,constraint,public.event_menu_community_assignments.event_menu_community_assignments_pkey,changed only in the hybrid,,,4461_event_community_assignment.sql
@@ -1102,6 +1134,7 @@ shared-ci,function,public.friend_pair_blocked(),changed only in the hybrid,,,446
 shared-ci,function,public.friend_pair_joined(),changed only in the hybrid,,,4469_friend_request_decisions.sql
 shared-ci,function,public.friend_pair_parted(),changed only in the hybrid,,,4469_friend_request_decisions.sql
 shared-ci,function,"public.friend_request_decide(p_actor uuid, p_other uuid, p_action text, p_request uuid, p_seen_status text, p_seen_at timestamp with time zone)",changed only in the hybrid,,,4469_friend_request_decisions.sql
+shared-ci,function,public.guard_safe_return_cancellation(),changed only in the hybrid,,,4505_safe_return_cancel_deadline.sql
 shared-ci,function,public.insert_trip_memory_once(p_row jsonb),changed only in the hybrid,,,4475_memory_highlight_story_decisions.sql
 shared-ci,function,public.interaction_pause_kept(),changed only in the hybrid,,,4469_friend_request_decisions.sql
 shared-ci,function,"public.introduction_loses_person(was public.rab_introductions, becomes public.rab_introductions)",changed only in the hybrid,,,4419_booking_records_without_person.sql
@@ -1157,6 +1190,7 @@ shared-ci,function,"public.settle_push_token(p_user_id uuid, p_push_token text, 
 shared-ci,function,public.shared_moment_still_open(),changed only in the hybrid,,,4481_moments_and_photo_sources.sql
 shared-ci,function,public.start_safe_return_share(),changed only in the hybrid,,,4451_safe_return_one_share_per_contact.sql
 shared-ci,function,"public.stop_event_passport_share(p_user_id uuid, p_event_id uuid)",changed only in the hybrid,,,4484_newer_choice_stands.sql
+shared-ci,function,public.store_discovery_osm_tiles(batch jsonb),changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 shared-ci,function,"public.story_request_hash(p_upload text, s public.stories)",changed only in the hybrid,,,4410_story_publication_receipts.sql
 shared-ci,function,"public.story_upload_key(p_owner uuid, p_media text)",changed only in the hybrid,,,4410_story_publication_receipts.sql
 shared-ci,function,"public.telegraph_add_coordination_step(p_thread_id uuid, p_session_id uuid, p_sender_id uuid, p_body text, p_subtype text, p_seen integer)",changed only in the hybrid,,,4476_telegraph_repeats_and_group_host.sql
@@ -1240,6 +1274,7 @@ shared-ci,grant-function,public.friend_pair_joined() TO postgres,changed only in
 shared-ci,grant-function,public.friend_pair_parted() TO postgres,changed only in the hybrid,,,4469_friend_request_decisions.sql
 shared-ci,grant-function,"public.friend_request_decide(p_actor uuid, p_other uuid, p_action text, p_request uuid, p_seen_status text, p_seen_at timestamp with time zone) TO postgres",changed only in the hybrid,,,4469_friend_request_decisions.sql
 shared-ci,grant-function,"public.friend_request_decide(p_actor uuid, p_other uuid, p_action text, p_request uuid, p_seen_status text, p_seen_at timestamp with time zone) TO service_role",changed only in the hybrid,,,4469_friend_request_decisions.sql
+shared-ci,grant-function,public.guard_safe_return_cancellation() TO postgres,changed only in the hybrid,,,4505_safe_return_cancel_deadline.sql
 shared-ci,grant-function,public.insert_trip_memory_once(p_row jsonb) TO postgres,changed only in the hybrid,,,4475_memory_highlight_story_decisions.sql
 shared-ci,grant-function,public.insert_trip_memory_once(p_row jsonb) TO service_role,changed only in the hybrid,,,4475_memory_highlight_story_decisions.sql
 shared-ci,grant-function,public.interaction_pause_kept() TO postgres,changed only in the hybrid,,,4469_friend_request_decisions.sql
@@ -1334,6 +1369,8 @@ shared-ci,grant-function,public.start_safe_return_share() TO postgres,changed on
 shared-ci,grant-function,public.start_safe_return_share() TO service_role,changed only in the hybrid,,,4451_safe_return_one_share_per_contact.sql
 shared-ci,grant-function,"public.stop_event_passport_share(p_user_id uuid, p_event_id uuid) TO postgres",changed only in the hybrid,,,4484_newer_choice_stands.sql
 shared-ci,grant-function,"public.stop_event_passport_share(p_user_id uuid, p_event_id uuid) TO service_role",changed only in the hybrid,,,4484_newer_choice_stands.sql
+shared-ci,grant-function,public.store_discovery_osm_tiles(batch jsonb) TO postgres,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+shared-ci,grant-function,public.store_discovery_osm_tiles(batch jsonb) TO service_role,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 shared-ci,grant-function,"public.story_request_hash(p_upload text, s public.stories) TO postgres",changed only in the hybrid,,,4410_story_publication_receipts.sql
 shared-ci,grant-function,"public.story_request_hash(p_upload text, s public.stories) TO service_role",changed only in the hybrid,,,4410_story_publication_receipts.sql
 shared-ci,grant-function,"public.story_upload_key(p_owner uuid, p_media text) TO postgres",changed only in the hybrid,,,4410_story_publication_receipts.sql
@@ -1376,6 +1413,8 @@ shared-ci,grant-relation,public.ban_return_matches TO postgres,changed only in t
 shared-ci,grant-relation,public.ban_return_matches TO service_role,changed only in the hybrid,,,4422_returning_after_ban.sql
 shared-ci,grant-relation,public.ban_return_signs TO postgres,changed only in the hybrid,,,4422_returning_after_ban.sql
 shared-ci,grant-relation,public.ban_return_signs TO service_role,changed only in the hybrid,,,4422_returning_after_ban.sql
+shared-ci,grant-relation,public.discovery_osm_catalog TO postgres,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+shared-ci,grant-relation,public.discovery_osm_catalog TO service_role,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 shared-ci,grant-relation,public.event_menu_community_assignments TO postgres,changed only in the hybrid,,,4461_event_community_assignment.sql
 shared-ci,grant-relation,public.event_menu_community_assignments TO service_role,changed only in the hybrid,,,4461_event_community_assignment.sql
 shared-ci,grant-relation,public.passport_stamp_styles TO postgres,changed only in the hybrid,,,4463_passport_stamp_styles.sql
@@ -1399,6 +1438,8 @@ shared-ci,index,public.ban_return_signs_once,changed only in the hybrid,,,4422_r
 shared-ci,index,public.ban_return_signs_pkey,changed only in the hybrid,,,4422_returning_after_ban.sql
 shared-ci,index,public.buddy_booking_change_requests_one_open,changed only in the hybrid,,,4467_rab_one_change_decision.sql
 shared-ci,index,public.circle_meeting_points_one_active,changed only in the hybrid,,,4479_circle_follow_trust_decisions.sql
+shared-ci,index,public.discovery_osm_catalog_age,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+shared-ci,index,public.discovery_osm_catalog_pkey,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 shared-ci,index,public.event_menu_community_assignments_by,changed only in the hybrid,,,4461_event_community_assignment.sql
 shared-ci,index,public.event_menu_community_assignments_person,changed only in the hybrid,,,4461_event_community_assignment.sql
 shared-ci,index,public.event_menu_community_assignments_pkey,changed only in the hybrid,,,4461_event_community_assignment.sql
@@ -1428,6 +1469,7 @@ shared-ci,index,public.trip_departure_notices_pkey,changed only in the hybrid,,,
 shared-ci,index,public.trip_plan_items_telegraph_card_once,changed only in the hybrid,,,4453_telegraph_card_once_in_a_plan.sql
 shared-ci,index,public.trust_events_returning_once,changed only in the hybrid,,,4422_returning_after_ban.sql
 shared-ci,index,public.trust_restrictions_one_active,changed only in the hybrid,,,4479_circle_follow_trust_decisions.sql
+shared-ci,policy,public.discovery_osm_catalog.catalog_server_only,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 shared-ci,policy,public.story_publication_receipts.story_publication_receipt_service,changed only in the hybrid,,,4410_story_publication_receipts.sql
 shared-ci,rls,public.account_table_ruling_now,changed only in the hybrid,,,4420_account_table_rulings.sql
 shared-ci,rls,public.account_table_ruling_numbers,changed only in the hybrid,,,4420_account_table_rulings.sql
@@ -1435,6 +1477,7 @@ shared-ci,rls,public.account_table_ruling_opened_columns,changed only in the hyb
 shared-ci,rls,public.ban_return_checks,changed only in the hybrid,,,4422_returning_after_ban.sql
 shared-ci,rls,public.ban_return_matches,changed only in the hybrid,,,4422_returning_after_ban.sql
 shared-ci,rls,public.ban_return_signs,changed only in the hybrid,,,4422_returning_after_ban.sql
+shared-ci,rls,public.discovery_osm_catalog,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 shared-ci,rls,public.event_menu_community_assignments,changed only in the hybrid,,,4461_event_community_assignment.sql
 shared-ci,rls,public.passport_stamp_styles,changed only in the hybrid,,,4463_passport_stamp_styles.sql
 shared-ci,rls,public.roam_approval_restarts,changed only in the hybrid,,,4430_roam_approval_restart.sql
@@ -1447,6 +1490,7 @@ shared-ci,table,public.account_table_ruling_opened_columns,changed only in the h
 shared-ci,table,public.ban_return_checks,changed only in the hybrid,,,4422_returning_after_ban.sql
 shared-ci,table,public.ban_return_matches,changed only in the hybrid,,,4422_returning_after_ban.sql
 shared-ci,table,public.ban_return_signs,changed only in the hybrid,,,4422_returning_after_ban.sql
+shared-ci,table,public.discovery_osm_catalog,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 shared-ci,table,public.event_menu_community_assignments,changed only in the hybrid,,,4461_event_community_assignment.sql
 shared-ci,table,public.passport_stamp_styles,changed only in the hybrid,,,4463_passport_stamp_styles.sql
 shared-ci,table,public.roam_approval_restarts,changed only in the hybrid,,,4430_roam_approval_restart.sql
@@ -1482,6 +1526,7 @@ shared-ci,trigger,public.roam_core_jobs.roam_close_expired_review,changed only i
 shared-ci,trigger,public.roam_occurrences.roam_review_changed_hosts,changed only in the hybrid,,,4434_roam_unsent_expiry.sql
 shared-ci,trigger,public.roam_trip_coordinators.roam_end_removed_permission,changed only in the hybrid,,,4434_roam_unsent_expiry.sql
 shared-ci,trigger,public.safe_return_live_shares.start_safe_return_share,changed only in the hybrid,,,4451_safe_return_one_share_per_contact.sql
+shared-ci,trigger,public.safe_return_sessions.safe_return_cancel_before_deadline,changed only in the hybrid,,,4505_safe_return_cancel_deadline.sql
 shared-ci,trigger,public.safe_return_sessions.safe_return_capture_miss,changed only in the hybrid,,,4413_safe_return_missed_alerts.sql
 shared-ci,trigger,public.shared_moment_contributions.shared_moment_contributions_open_guard,changed only in the hybrid,,,4481_moments_and_photo_sources.sql
 shared-ci,trigger,public.shared_moment_memberships.shared_moment_memberships_open_guard,changed only in the hybrid,,,4481_moments_and_photo_sources.sql
@@ -1535,6 +1580,7 @@ shared-ci,trigger-enabled,public.roam_core_jobs.roam_close_expired_review,change
 shared-ci,trigger-enabled,public.roam_occurrences.roam_review_changed_hosts,changed only in the hybrid,,,4434_roam_unsent_expiry.sql
 shared-ci,trigger-enabled,public.roam_trip_coordinators.roam_end_removed_permission,changed only in the hybrid,,,4434_roam_unsent_expiry.sql
 shared-ci,trigger-enabled,public.safe_return_live_shares.start_safe_return_share,changed only in the hybrid,,,4451_safe_return_one_share_per_contact.sql
+shared-ci,trigger-enabled,public.safe_return_sessions.safe_return_cancel_before_deadline,changed only in the hybrid,,,4505_safe_return_cancel_deadline.sql
 shared-ci,trigger-enabled,public.safe_return_sessions.safe_return_capture_miss,changed only in the hybrid,,,4413_safe_return_missed_alerts.sql
 shared-ci,trigger-enabled,public.shared_moment_contributions.shared_moment_contributions_open_guard,changed only in the hybrid,,,4481_moments_and_photo_sources.sql
 shared-ci,trigger-enabled,public.shared_moment_memberships.shared_moment_memberships_open_guard,changed only in the hybrid,,,4481_moments_and_photo_sources.sql
@@ -1726,6 +1772,11 @@ release-first,column,public.ban_return_signs.keep_until,changed only in the hybr
 release-first,column,public.ban_return_signs.kind,changed only in the hybrid,,,4422_returning_after_ban.sql
 release-first,column,public.ban_return_signs.offence,changed only in the hybrid,,,4422_returning_after_ban.sql
 release-first,column,public.ban_return_signs.user_id,changed only in the hybrid,,,4422_returning_after_ban.sql
+release-first,column,public.discovery_osm_catalog.build,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+release-first,column,public.discovery_osm_catalog.data_date,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+release-first,column,public.discovery_osm_catalog.payload,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+release-first,column,public.discovery_osm_catalog.refreshed_at,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+release-first,column,public.discovery_osm_catalog.tile_key,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 release-first,column,public.event_menu_community_assignments.assigned_by,changed only in the hybrid,,,4461_event_community_assignment.sql
 release-first,column,public.event_menu_community_assignments.command_id,changed only in the hybrid,,,4461_event_community_assignment.sql
 release-first,column,public.event_menu_community_assignments.community_id,changed only in the hybrid,,,4461_event_community_assignment.sql
@@ -1809,6 +1860,10 @@ release-first,constraint,public.ban_return_signs.ban_return_signs_offence_check,
 release-first,constraint,public.ban_return_signs.ban_return_signs_once,changed only in the hybrid,,,4422_returning_after_ban.sql
 release-first,constraint,public.ban_return_signs.ban_return_signs_pkey,changed only in the hybrid,,,4422_returning_after_ban.sql
 release-first,constraint,public.ban_return_signs.ban_return_signs_user_id_fkey,changed only in the hybrid,,,4422_returning_after_ban.sql
+release-first,constraint,public.discovery_osm_catalog.discovery_osm_catalog_build_check,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+release-first,constraint,public.discovery_osm_catalog.discovery_osm_catalog_payload_check,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+release-first,constraint,public.discovery_osm_catalog.discovery_osm_catalog_pkey,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+release-first,constraint,public.discovery_osm_catalog.discovery_osm_catalog_tile_key_check,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 release-first,constraint,public.event_menu_community_assignments.event_menu_community_assignments_assigned_by_fkey,changed only in the hybrid,,,4461_event_community_assignment.sql
 release-first,constraint,public.event_menu_community_assignments.event_menu_community_assignments_person_fkey,changed only in the hybrid,,,4461_event_community_assignment.sql
 release-first,constraint,public.event_menu_community_assignments.event_menu_community_assignments_pkey,changed only in the hybrid,,,4461_event_community_assignment.sql
@@ -1879,6 +1934,7 @@ release-first,function,public.friend_pair_blocked(),changed only in the hybrid,,
 release-first,function,public.friend_pair_joined(),changed only in the hybrid,,,4469_friend_request_decisions.sql
 release-first,function,public.friend_pair_parted(),changed only in the hybrid,,,4469_friend_request_decisions.sql
 release-first,function,"public.friend_request_decide(p_actor uuid, p_other uuid, p_action text, p_request uuid, p_seen_status text, p_seen_at timestamp with time zone)",changed only in the hybrid,,,4469_friend_request_decisions.sql
+release-first,function,public.guard_safe_return_cancellation(),changed only in the hybrid,,,4505_safe_return_cancel_deadline.sql
 release-first,function,public.insert_trip_memory_once(p_row jsonb),changed only in the hybrid,,,4475_memory_highlight_story_decisions.sql
 release-first,function,public.interaction_pause_kept(),changed only in the hybrid,,,4469_friend_request_decisions.sql
 release-first,function,"public.introduction_loses_person(was public.rab_introductions, becomes public.rab_introductions)",changed only in the hybrid,,,4419_booking_records_without_person.sql
@@ -1934,6 +1990,7 @@ release-first,function,"public.settle_push_token(p_user_id uuid, p_push_token te
 release-first,function,public.shared_moment_still_open(),changed only in the hybrid,,,4481_moments_and_photo_sources.sql
 release-first,function,public.start_safe_return_share(),changed only in the hybrid,,,4451_safe_return_one_share_per_contact.sql
 release-first,function,"public.stop_event_passport_share(p_user_id uuid, p_event_id uuid)",changed only in the hybrid,,,4484_newer_choice_stands.sql
+release-first,function,public.store_discovery_osm_tiles(batch jsonb),changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 release-first,function,"public.story_request_hash(p_upload text, s public.stories)",changed only in the hybrid,,,4410_story_publication_receipts.sql
 release-first,function,"public.story_upload_key(p_owner uuid, p_media text)",changed only in the hybrid,,,4410_story_publication_receipts.sql
 release-first,function,"public.telegraph_add_coordination_step(p_thread_id uuid, p_session_id uuid, p_sender_id uuid, p_body text, p_subtype text, p_seen integer)",changed only in the hybrid,,,4476_telegraph_repeats_and_group_host.sql
@@ -2017,6 +2074,7 @@ release-first,grant-function,public.friend_pair_joined() TO postgres,changed onl
 release-first,grant-function,public.friend_pair_parted() TO postgres,changed only in the hybrid,,,4469_friend_request_decisions.sql
 release-first,grant-function,"public.friend_request_decide(p_actor uuid, p_other uuid, p_action text, p_request uuid, p_seen_status text, p_seen_at timestamp with time zone) TO postgres",changed only in the hybrid,,,4469_friend_request_decisions.sql
 release-first,grant-function,"public.friend_request_decide(p_actor uuid, p_other uuid, p_action text, p_request uuid, p_seen_status text, p_seen_at timestamp with time zone) TO service_role",changed only in the hybrid,,,4469_friend_request_decisions.sql
+release-first,grant-function,public.guard_safe_return_cancellation() TO postgres,changed only in the hybrid,,,4505_safe_return_cancel_deadline.sql
 release-first,grant-function,public.insert_trip_memory_once(p_row jsonb) TO postgres,changed only in the hybrid,,,4475_memory_highlight_story_decisions.sql
 release-first,grant-function,public.insert_trip_memory_once(p_row jsonb) TO service_role,changed only in the hybrid,,,4475_memory_highlight_story_decisions.sql
 release-first,grant-function,public.interaction_pause_kept() TO postgres,changed only in the hybrid,,,4469_friend_request_decisions.sql
@@ -2111,6 +2169,8 @@ release-first,grant-function,public.start_safe_return_share() TO postgres,change
 release-first,grant-function,public.start_safe_return_share() TO service_role,changed only in the hybrid,,,4451_safe_return_one_share_per_contact.sql
 release-first,grant-function,"public.stop_event_passport_share(p_user_id uuid, p_event_id uuid) TO postgres",changed only in the hybrid,,,4484_newer_choice_stands.sql
 release-first,grant-function,"public.stop_event_passport_share(p_user_id uuid, p_event_id uuid) TO service_role",changed only in the hybrid,,,4484_newer_choice_stands.sql
+release-first,grant-function,public.store_discovery_osm_tiles(batch jsonb) TO postgres,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+release-first,grant-function,public.store_discovery_osm_tiles(batch jsonb) TO service_role,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 release-first,grant-function,"public.story_request_hash(p_upload text, s public.stories) TO postgres",changed only in the hybrid,,,4410_story_publication_receipts.sql
 release-first,grant-function,"public.story_request_hash(p_upload text, s public.stories) TO service_role",changed only in the hybrid,,,4410_story_publication_receipts.sql
 release-first,grant-function,"public.story_upload_key(p_owner uuid, p_media text) TO postgres",changed only in the hybrid,,,4410_story_publication_receipts.sql
@@ -2153,6 +2213,8 @@ release-first,grant-relation,public.ban_return_matches TO postgres,changed only 
 release-first,grant-relation,public.ban_return_matches TO service_role,changed only in the hybrid,,,4422_returning_after_ban.sql
 release-first,grant-relation,public.ban_return_signs TO postgres,changed only in the hybrid,,,4422_returning_after_ban.sql
 release-first,grant-relation,public.ban_return_signs TO service_role,changed only in the hybrid,,,4422_returning_after_ban.sql
+release-first,grant-relation,public.discovery_osm_catalog TO postgres,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+release-first,grant-relation,public.discovery_osm_catalog TO service_role,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 release-first,grant-relation,public.event_menu_community_assignments TO postgres,changed only in the hybrid,,,4461_event_community_assignment.sql
 release-first,grant-relation,public.event_menu_community_assignments TO service_role,changed only in the hybrid,,,4461_event_community_assignment.sql
 release-first,grant-relation,public.passport_stamp_styles TO postgres,changed only in the hybrid,,,4463_passport_stamp_styles.sql
@@ -2176,6 +2238,8 @@ release-first,index,public.ban_return_signs_once,changed only in the hybrid,,,44
 release-first,index,public.ban_return_signs_pkey,changed only in the hybrid,,,4422_returning_after_ban.sql
 release-first,index,public.buddy_booking_change_requests_one_open,changed only in the hybrid,,,4467_rab_one_change_decision.sql
 release-first,index,public.circle_meeting_points_one_active,changed only in the hybrid,,,4479_circle_follow_trust_decisions.sql
+release-first,index,public.discovery_osm_catalog_age,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+release-first,index,public.discovery_osm_catalog_pkey,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 release-first,index,public.event_menu_community_assignments_by,changed only in the hybrid,,,4461_event_community_assignment.sql
 release-first,index,public.event_menu_community_assignments_person,changed only in the hybrid,,,4461_event_community_assignment.sql
 release-first,index,public.event_menu_community_assignments_pkey,changed only in the hybrid,,,4461_event_community_assignment.sql
@@ -2205,6 +2269,7 @@ release-first,index,public.trip_departure_notices_pkey,changed only in the hybri
 release-first,index,public.trip_plan_items_telegraph_card_once,changed only in the hybrid,,,4453_telegraph_card_once_in_a_plan.sql
 release-first,index,public.trust_events_returning_once,changed only in the hybrid,,,4422_returning_after_ban.sql
 release-first,index,public.trust_restrictions_one_active,changed only in the hybrid,,,4479_circle_follow_trust_decisions.sql
+release-first,policy,public.discovery_osm_catalog.catalog_server_only,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 release-first,policy,public.story_publication_receipts.story_publication_receipt_service,changed only in the hybrid,,,4410_story_publication_receipts.sql
 release-first,rls,public.account_table_ruling_now,changed only in the hybrid,,,4420_account_table_rulings.sql
 release-first,rls,public.account_table_ruling_numbers,changed only in the hybrid,,,4420_account_table_rulings.sql
@@ -2212,6 +2277,7 @@ release-first,rls,public.account_table_ruling_opened_columns,changed only in the
 release-first,rls,public.ban_return_checks,changed only in the hybrid,,,4422_returning_after_ban.sql
 release-first,rls,public.ban_return_matches,changed only in the hybrid,,,4422_returning_after_ban.sql
 release-first,rls,public.ban_return_signs,changed only in the hybrid,,,4422_returning_after_ban.sql
+release-first,rls,public.discovery_osm_catalog,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 release-first,rls,public.event_menu_community_assignments,changed only in the hybrid,,,4461_event_community_assignment.sql
 release-first,rls,public.passport_stamp_styles,changed only in the hybrid,,,4463_passport_stamp_styles.sql
 release-first,rls,public.roam_approval_restarts,changed only in the hybrid,,,4430_roam_approval_restart.sql
@@ -2224,6 +2290,7 @@ release-first,table,public.account_table_ruling_opened_columns,changed only in t
 release-first,table,public.ban_return_checks,changed only in the hybrid,,,4422_returning_after_ban.sql
 release-first,table,public.ban_return_matches,changed only in the hybrid,,,4422_returning_after_ban.sql
 release-first,table,public.ban_return_signs,changed only in the hybrid,,,4422_returning_after_ban.sql
+release-first,table,public.discovery_osm_catalog,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 release-first,table,public.event_menu_community_assignments,changed only in the hybrid,,,4461_event_community_assignment.sql
 release-first,table,public.passport_stamp_styles,changed only in the hybrid,,,4463_passport_stamp_styles.sql
 release-first,table,public.roam_approval_restarts,changed only in the hybrid,,,4430_roam_approval_restart.sql
@@ -2259,6 +2326,7 @@ release-first,trigger,public.roam_core_jobs.roam_close_expired_review,changed on
 release-first,trigger,public.roam_occurrences.roam_review_changed_hosts,changed only in the hybrid,,,4434_roam_unsent_expiry.sql
 release-first,trigger,public.roam_trip_coordinators.roam_end_removed_permission,changed only in the hybrid,,,4434_roam_unsent_expiry.sql
 release-first,trigger,public.safe_return_live_shares.start_safe_return_share,changed only in the hybrid,,,4451_safe_return_one_share_per_contact.sql
+release-first,trigger,public.safe_return_sessions.safe_return_cancel_before_deadline,changed only in the hybrid,,,4505_safe_return_cancel_deadline.sql
 release-first,trigger,public.safe_return_sessions.safe_return_capture_miss,changed only in the hybrid,,,4413_safe_return_missed_alerts.sql
 release-first,trigger,public.shared_moment_contributions.shared_moment_contributions_open_guard,changed only in the hybrid,,,4481_moments_and_photo_sources.sql
 release-first,trigger,public.shared_moment_memberships.shared_moment_memberships_open_guard,changed only in the hybrid,,,4481_moments_and_photo_sources.sql
@@ -2312,6 +2380,7 @@ release-first,trigger-enabled,public.roam_core_jobs.roam_close_expired_review,ch
 release-first,trigger-enabled,public.roam_occurrences.roam_review_changed_hosts,changed only in the hybrid,,,4434_roam_unsent_expiry.sql
 release-first,trigger-enabled,public.roam_trip_coordinators.roam_end_removed_permission,changed only in the hybrid,,,4434_roam_unsent_expiry.sql
 release-first,trigger-enabled,public.safe_return_live_shares.start_safe_return_share,changed only in the hybrid,,,4451_safe_return_one_share_per_contact.sql
+release-first,trigger-enabled,public.safe_return_sessions.safe_return_cancel_before_deadline,changed only in the hybrid,,,4505_safe_return_cancel_deadline.sql
 release-first,trigger-enabled,public.safe_return_sessions.safe_return_capture_miss,changed only in the hybrid,,,4413_safe_return_missed_alerts.sql
 release-first,trigger-enabled,public.shared_moment_contributions.shared_moment_contributions_open_guard,changed only in the hybrid,,,4481_moments_and_photo_sources.sql
 release-first,trigger-enabled,public.shared_moment_memberships.shared_moment_memberships_open_guard,changed only in the hybrid,,,4481_moments_and_photo_sources.sql
@@ -2506,6 +2575,11 @@ merged,column,public.ban_return_signs.keep_until,changed only in the hybrid,,,44
 merged,column,public.ban_return_signs.kind,changed only in the hybrid,,,4422_returning_after_ban.sql
 merged,column,public.ban_return_signs.offence,changed only in the hybrid,,,4422_returning_after_ban.sql
 merged,column,public.ban_return_signs.user_id,changed only in the hybrid,,,4422_returning_after_ban.sql
+merged,column,public.discovery_osm_catalog.build,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+merged,column,public.discovery_osm_catalog.data_date,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+merged,column,public.discovery_osm_catalog.payload,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+merged,column,public.discovery_osm_catalog.refreshed_at,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+merged,column,public.discovery_osm_catalog.tile_key,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 merged,column,public.event_menu_community_assignments.assigned_by,changed only in the hybrid,,,4461_event_community_assignment.sql
 merged,column,public.event_menu_community_assignments.command_id,changed only in the hybrid,,,4461_event_community_assignment.sql
 merged,column,public.event_menu_community_assignments.community_id,changed only in the hybrid,,,4461_event_community_assignment.sql
@@ -2589,6 +2663,10 @@ merged,constraint,public.ban_return_signs.ban_return_signs_offence_check,changed
 merged,constraint,public.ban_return_signs.ban_return_signs_once,changed only in the hybrid,,,4422_returning_after_ban.sql
 merged,constraint,public.ban_return_signs.ban_return_signs_pkey,changed only in the hybrid,,,4422_returning_after_ban.sql
 merged,constraint,public.ban_return_signs.ban_return_signs_user_id_fkey,changed only in the hybrid,,,4422_returning_after_ban.sql
+merged,constraint,public.discovery_osm_catalog.discovery_osm_catalog_build_check,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+merged,constraint,public.discovery_osm_catalog.discovery_osm_catalog_payload_check,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+merged,constraint,public.discovery_osm_catalog.discovery_osm_catalog_pkey,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+merged,constraint,public.discovery_osm_catalog.discovery_osm_catalog_tile_key_check,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 merged,constraint,public.event_menu_community_assignments.event_menu_community_assignments_assigned_by_fkey,changed only in the hybrid,,,4461_event_community_assignment.sql
 merged,constraint,public.event_menu_community_assignments.event_menu_community_assignments_person_fkey,changed only in the hybrid,,,4461_event_community_assignment.sql
 merged,constraint,public.event_menu_community_assignments.event_menu_community_assignments_pkey,changed only in the hybrid,,,4461_event_community_assignment.sql
@@ -2659,6 +2737,7 @@ merged,function,public.friend_pair_blocked(),changed only in the hybrid,,,4469_f
 merged,function,public.friend_pair_joined(),changed only in the hybrid,,,4469_friend_request_decisions.sql
 merged,function,public.friend_pair_parted(),changed only in the hybrid,,,4469_friend_request_decisions.sql
 merged,function,"public.friend_request_decide(p_actor uuid, p_other uuid, p_action text, p_request uuid, p_seen_status text, p_seen_at timestamp with time zone)",changed only in the hybrid,,,4469_friend_request_decisions.sql
+merged,function,public.guard_safe_return_cancellation(),changed only in the hybrid,,,4505_safe_return_cancel_deadline.sql
 merged,function,public.insert_trip_memory_once(p_row jsonb),changed only in the hybrid,,,4475_memory_highlight_story_decisions.sql
 merged,function,public.interaction_pause_kept(),changed only in the hybrid,,,4469_friend_request_decisions.sql
 merged,function,"public.introduction_loses_person(was public.rab_introductions, becomes public.rab_introductions)",changed only in the hybrid,,,4419_booking_records_without_person.sql
@@ -2714,6 +2793,7 @@ merged,function,"public.settle_push_token(p_user_id uuid, p_push_token text, p_r
 merged,function,public.shared_moment_still_open(),changed only in the hybrid,,,4481_moments_and_photo_sources.sql
 merged,function,public.start_safe_return_share(),changed only in the hybrid,,,4451_safe_return_one_share_per_contact.sql
 merged,function,"public.stop_event_passport_share(p_user_id uuid, p_event_id uuid)",changed only in the hybrid,,,4484_newer_choice_stands.sql
+merged,function,public.store_discovery_osm_tiles(batch jsonb),changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 merged,function,"public.story_request_hash(p_upload text, s public.stories)",changed only in the hybrid,,,4410_story_publication_receipts.sql
 merged,function,"public.story_upload_key(p_owner uuid, p_media text)",changed only in the hybrid,,,4410_story_publication_receipts.sql
 merged,function,"public.telegraph_add_coordination_step(p_thread_id uuid, p_session_id uuid, p_sender_id uuid, p_body text, p_subtype text, p_seen integer)",changed only in the hybrid,,,4476_telegraph_repeats_and_group_host.sql
@@ -2797,6 +2877,7 @@ merged,grant-function,public.friend_pair_joined() TO postgres,changed only in th
 merged,grant-function,public.friend_pair_parted() TO postgres,changed only in the hybrid,,,4469_friend_request_decisions.sql
 merged,grant-function,"public.friend_request_decide(p_actor uuid, p_other uuid, p_action text, p_request uuid, p_seen_status text, p_seen_at timestamp with time zone) TO postgres",changed only in the hybrid,,,4469_friend_request_decisions.sql
 merged,grant-function,"public.friend_request_decide(p_actor uuid, p_other uuid, p_action text, p_request uuid, p_seen_status text, p_seen_at timestamp with time zone) TO service_role",changed only in the hybrid,,,4469_friend_request_decisions.sql
+merged,grant-function,public.guard_safe_return_cancellation() TO postgres,changed only in the hybrid,,,4505_safe_return_cancel_deadline.sql
 merged,grant-function,public.insert_trip_memory_once(p_row jsonb) TO postgres,changed only in the hybrid,,,4475_memory_highlight_story_decisions.sql
 merged,grant-function,public.insert_trip_memory_once(p_row jsonb) TO service_role,changed only in the hybrid,,,4475_memory_highlight_story_decisions.sql
 merged,grant-function,public.interaction_pause_kept() TO postgres,changed only in the hybrid,,,4469_friend_request_decisions.sql
@@ -2891,6 +2972,8 @@ merged,grant-function,public.start_safe_return_share() TO postgres,changed only 
 merged,grant-function,public.start_safe_return_share() TO service_role,changed only in the hybrid,,,4451_safe_return_one_share_per_contact.sql
 merged,grant-function,"public.stop_event_passport_share(p_user_id uuid, p_event_id uuid) TO postgres",changed only in the hybrid,,,4484_newer_choice_stands.sql
 merged,grant-function,"public.stop_event_passport_share(p_user_id uuid, p_event_id uuid) TO service_role",changed only in the hybrid,,,4484_newer_choice_stands.sql
+merged,grant-function,public.store_discovery_osm_tiles(batch jsonb) TO postgres,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+merged,grant-function,public.store_discovery_osm_tiles(batch jsonb) TO service_role,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 merged,grant-function,"public.story_request_hash(p_upload text, s public.stories) TO postgres",changed only in the hybrid,,,4410_story_publication_receipts.sql
 merged,grant-function,"public.story_request_hash(p_upload text, s public.stories) TO service_role",changed only in the hybrid,,,4410_story_publication_receipts.sql
 merged,grant-function,"public.story_upload_key(p_owner uuid, p_media text) TO postgres",changed only in the hybrid,,,4410_story_publication_receipts.sql
@@ -2933,6 +3016,8 @@ merged,grant-relation,public.ban_return_matches TO postgres,changed only in the 
 merged,grant-relation,public.ban_return_matches TO service_role,changed only in the hybrid,,,4422_returning_after_ban.sql
 merged,grant-relation,public.ban_return_signs TO postgres,changed only in the hybrid,,,4422_returning_after_ban.sql
 merged,grant-relation,public.ban_return_signs TO service_role,changed only in the hybrid,,,4422_returning_after_ban.sql
+merged,grant-relation,public.discovery_osm_catalog TO postgres,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+merged,grant-relation,public.discovery_osm_catalog TO service_role,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 merged,grant-relation,public.event_menu_community_assignments TO postgres,changed only in the hybrid,,,4461_event_community_assignment.sql
 merged,grant-relation,public.event_menu_community_assignments TO service_role,changed only in the hybrid,,,4461_event_community_assignment.sql
 merged,grant-relation,public.passport_stamp_styles TO postgres,changed only in the hybrid,,,4463_passport_stamp_styles.sql
@@ -2956,6 +3041,8 @@ merged,index,public.ban_return_signs_once,changed only in the hybrid,,,4422_retu
 merged,index,public.ban_return_signs_pkey,changed only in the hybrid,,,4422_returning_after_ban.sql
 merged,index,public.buddy_booking_change_requests_one_open,changed only in the hybrid,,,4467_rab_one_change_decision.sql
 merged,index,public.circle_meeting_points_one_active,changed only in the hybrid,,,4479_circle_follow_trust_decisions.sql
+merged,index,public.discovery_osm_catalog_age,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
+merged,index,public.discovery_osm_catalog_pkey,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 merged,index,public.event_menu_community_assignments_by,changed only in the hybrid,,,4461_event_community_assignment.sql
 merged,index,public.event_menu_community_assignments_person,changed only in the hybrid,,,4461_event_community_assignment.sql
 merged,index,public.event_menu_community_assignments_pkey,changed only in the hybrid,,,4461_event_community_assignment.sql
@@ -2985,6 +3072,7 @@ merged,index,public.trip_departure_notices_pkey,changed only in the hybrid,,,444
 merged,index,public.trip_plan_items_telegraph_card_once,changed only in the hybrid,,,4453_telegraph_card_once_in_a_plan.sql
 merged,index,public.trust_events_returning_once,changed only in the hybrid,,,4422_returning_after_ban.sql
 merged,index,public.trust_restrictions_one_active,changed only in the hybrid,,,4479_circle_follow_trust_decisions.sql
+merged,policy,public.discovery_osm_catalog.catalog_server_only,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 merged,policy,public.story_publication_receipts.story_publication_receipt_service,changed only in the hybrid,,,4410_story_publication_receipts.sql
 merged,rls,public.account_table_ruling_now,changed only in the hybrid,,,4420_account_table_rulings.sql
 merged,rls,public.account_table_ruling_numbers,changed only in the hybrid,,,4420_account_table_rulings.sql
@@ -2992,6 +3080,7 @@ merged,rls,public.account_table_ruling_opened_columns,changed only in the hybrid
 merged,rls,public.ban_return_checks,changed only in the hybrid,,,4422_returning_after_ban.sql
 merged,rls,public.ban_return_matches,changed only in the hybrid,,,4422_returning_after_ban.sql
 merged,rls,public.ban_return_signs,changed only in the hybrid,,,4422_returning_after_ban.sql
+merged,rls,public.discovery_osm_catalog,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 merged,rls,public.event_menu_community_assignments,changed only in the hybrid,,,4461_event_community_assignment.sql
 merged,rls,public.passport_stamp_styles,changed only in the hybrid,,,4463_passport_stamp_styles.sql
 merged,rls,public.roam_approval_restarts,changed only in the hybrid,,,4430_roam_approval_restart.sql
@@ -3004,6 +3093,7 @@ merged,table,public.account_table_ruling_opened_columns,changed only in the hybr
 merged,table,public.ban_return_checks,changed only in the hybrid,,,4422_returning_after_ban.sql
 merged,table,public.ban_return_matches,changed only in the hybrid,,,4422_returning_after_ban.sql
 merged,table,public.ban_return_signs,changed only in the hybrid,,,4422_returning_after_ban.sql
+merged,table,public.discovery_osm_catalog,changed only in the hybrid,,,4466_discovery_osm_catalog.sql
 merged,table,public.event_menu_community_assignments,changed only in the hybrid,,,4461_event_community_assignment.sql
 merged,table,public.passport_stamp_styles,changed only in the hybrid,,,4463_passport_stamp_styles.sql
 merged,table,public.roam_approval_restarts,changed only in the hybrid,,,4430_roam_approval_restart.sql
@@ -3039,6 +3129,7 @@ merged,trigger,public.roam_core_jobs.roam_close_expired_review,changed only in t
 merged,trigger,public.roam_occurrences.roam_review_changed_hosts,changed only in the hybrid,,,4434_roam_unsent_expiry.sql
 merged,trigger,public.roam_trip_coordinators.roam_end_removed_permission,changed only in the hybrid,,,4434_roam_unsent_expiry.sql
 merged,trigger,public.safe_return_live_shares.start_safe_return_share,changed only in the hybrid,,,4451_safe_return_one_share_per_contact.sql
+merged,trigger,public.safe_return_sessions.safe_return_cancel_before_deadline,changed only in the hybrid,,,4505_safe_return_cancel_deadline.sql
 merged,trigger,public.safe_return_sessions.safe_return_capture_miss,changed only in the hybrid,,,4413_safe_return_missed_alerts.sql
 merged,trigger,public.shared_moment_contributions.shared_moment_contributions_open_guard,changed only in the hybrid,,,4481_moments_and_photo_sources.sql
 merged,trigger,public.shared_moment_memberships.shared_moment_memberships_open_guard,changed only in the hybrid,,,4481_moments_and_photo_sources.sql
@@ -3092,6 +3183,7 @@ merged,trigger-enabled,public.roam_core_jobs.roam_close_expired_review,changed o
 merged,trigger-enabled,public.roam_occurrences.roam_review_changed_hosts,changed only in the hybrid,,,4434_roam_unsent_expiry.sql
 merged,trigger-enabled,public.roam_trip_coordinators.roam_end_removed_permission,changed only in the hybrid,,,4434_roam_unsent_expiry.sql
 merged,trigger-enabled,public.safe_return_live_shares.start_safe_return_share,changed only in the hybrid,,,4451_safe_return_one_share_per_contact.sql
+merged,trigger-enabled,public.safe_return_sessions.safe_return_cancel_before_deadline,changed only in the hybrid,,,4505_safe_return_cancel_deadline.sql
 merged,trigger-enabled,public.safe_return_sessions.safe_return_capture_miss,changed only in the hybrid,,,4413_safe_return_missed_alerts.sql
 merged,trigger-enabled,public.shared_moment_contributions.shared_moment_contributions_open_guard,changed only in the hybrid,,,4481_moments_and_photo_sources.sql
 merged,trigger-enabled,public.shared_moment_memberships.shared_moment_memberships_open_guard,changed only in the hybrid,,,4481_moments_and_photo_sources.sql

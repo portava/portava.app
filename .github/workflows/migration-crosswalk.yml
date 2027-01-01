@@ -232,6 +232,7 @@ jobs:
           retention-days: 30
 
   # The owner approved the 160-file list through 4501. Production and beta remain held.
+  # 4466 and 4505 are not on it. Until the owner has decided about them, each replay above ends red at its last step, which names them.
   plan:
     name: approved plan and proposal match the files
     runs-on: ubuntu-24.04

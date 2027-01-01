@@ -35,19 +35,15 @@ The full catalog digest was `ee2386f51fe291f89d6bd352970267b40cf445d9f9236c249ba
 The 94 pinned definition hashes and all 91 policies matched, including predicate text and role sets. Both snapshots used the identical catalog state. The prior reference is available on the approved branch.
 These local checks confer no permission to install the additional files on a hosted target.
 
-## January 1 local source check for 4466 and 4505
+## Local replay with 4466 and 4505
 
-The [approved list of 160](../../../docs/qualification/migration-crosswalk-dec18/dec31-through-4501.md) is unchanged.
-The catalog source fingerprint includes the baseline and all 1,235 SQL files, including the two additional inputs.
-The isolated PostgreSQL 17.11 shared-history replay reached all three stages with 118, 53 and 162 files applied.
-The local harness lacked vector for 3982. The existing independent check of that extension still applies.
+Two inputs came after the fingerprint above: `4466_discovery_osm_catalog.sql` and `4505_safe_return_cancel_deadline.sql`. The baseline and the other 1,233 SQL sources have the same bytes. Nobody has approved the two files. The [local rehearsal](../../../docs/qualification/migration-crosswalk-dec18/jan01-local-4505.md) says what was exercised.
+The fingerprint now covers the baseline and all 1,235 SQL sources. A new PostgreSQL 17.11 shared-history replay installed 118, 53 and 162 files in order.
+The full catalog digest was `36917c2e691a88580a3c3774799806fa816c25c2ba08ffa453185fe847de6015`. The second export, with the search path set to public and extensions, produced `62e39b4e0c91eef12b7f4b8956a20062884d86b85f6c148b8fa45704b4551ec5`.
+Both exports hold 26,503 facts, 24 of them about the objects of the two files. Without those 24, each export is the earlier one byte for byte and gives the digest from above. The 94 pinned definition hashes and all 91 policies matched again, each compared with the new export.
+The pins for the managed schemas, the hosted migration history and migration 3982 do not come from this replay. They were not read again and have not changed.
 
-The full catalog SHA-256 was `36917c2e691a88580a3c3774799806fa816c25c2ba08ffa453185fe847de6015`.
-The public and extensions export was `62e39b4e0c91eef12b7f4b8956a20062884d86b85f6c148b8fa45704b4551ec5`.
-The full export matched the replay snapshot before and after the second export.
-All 94 pinned definitions and 91 policies matched, including the policy predicates and sorted roles.
-Only the input fingerprint changed in the reference.
-
-The receipt verifier returned STOP for 4466 and 4505 because they fall outside the approved list.
-Keep both stops. This comparison only establishes the source of the catalog reference.
-It does not qualify a new release list or authorize either migration on a hosted database.
+An independent comparison on the combined branch reproduced both catalog digests.
+The earlier 160-file verifier stopped on both additional receipts, as expected.
+The updated catalog comparison recognizes the proposed files separately from approval.
+A matching catalog grants no permission to apply migrations or release.

@@ -13,7 +13,7 @@ import { bookingOwnerWorld, type Session, type World } from "./bookingOwnerWorld
 import { migration, rollback } from "./proposalFixtures.ts";
 import { lit, makeBridge } from "./postgrestSqlBridge.ts";
 import { checksumOf } from "../../../../../scripts/src/apply-migrations.ts";
-import { cancelSession, confirmSafe, extendTimer, markMissed } from "../../services/safeReturn/SafeReturnService.ts";
+import { cancelSession, confirmSafe, extendTimer, markMissed, startSession } from "../../services/safeReturn/SafeReturnService.ts";
 
 const LAYER = migration(4505), UNDO = rollback(4505), FILE = "4505_safe_return_cancel_deadline.sql";
 const RECEIPT = `SELECT count(*)::int FROM public.schema_migration_ledger WHERE filename='${FILE}'`;
@@ -152,5 +152,45 @@ describe("4505: no cancel after the end of a Safe Return timer", { skip: !HAVE_D
     await w.script(LAYER);
     await writtenInTime(id);
     assert.deepEqual(await cancelSession(clientOn(await w.session("owner")), id, user), { outcome: "no_match" }, "installed again, it guards again");
+  });
+
+  /** The rollback on a connection of its own, as an operator runs it, and how it ended. */
+  async function undoBeside() {
+    await record(checksumOf(LAYER));
+    const s = await w.session("owner");
+    const end = s.client.query(UNDO).then(() => "ran", async (e) => { await s.all("ROLLBACK"); return String(e.message); });
+    await w.waitingOnLock(s.pid);
+    return { end, locks: await w.root.all("SELECT mode FROM pg_locks WHERE pid=$1 AND relation='public.safe_return_sessions'::regclass AND granted", [s.pid]) };
+  }
+
+  it("its rollback waits for a start that has locked its timer, and the start goes through", async () => {
+    await w.root.all("INSERT INTO public.feature_flags(flag,enabled) VALUES ('safe_return_enabled',true) ON CONFLICT (flag) DO UPDATE SET enabled=true");
+    const { id, user } = timer("1 hour", "pending"), r = await row(id);
+    await w.root.all("INSERT INTO public.safe_return_events(session_id,user_id,event_type,metadata) VALUES ($1,$2,'session_created','{\"contactsSaved\":0,\"contactsRequested\":0}')", [id, user]);
+    const review = { updatedAt: r.updated_at, timerEndAt: r.timer_end_at, tripId: null, planItemId: null, escalationLevel: r.escalation_level, trustedCircleEnabled: r.trusted_circle_enabled,
+      liveShareEnabled: r.live_share_enabled, notifyHostEnabled: r.notify_host_enabled, notifyTripCrewEnabled: r.notify_trip_crew_enabled, contacts: [] };
+    // start_reviewed_safe_return locks the timer first and reads the switch last, just before it changes the timer. It stops between the two.
+    const held = await w.hold("SELECT flag FROM public.feature_flags WHERE flag='safe_return_enabled' FOR UPDATE"), s = await w.session("owner");
+    const started = startSession(clientOn(s), id, user, review, { tripId: null, subgroupId: null });
+    await w.waitingOnLock(s.pid);
+    const undo = await undoBeside();
+    // PostgreSQL looks for a deadlock once, a second after a session begins to wait. Past that the start would be the one it ends.
+    await w.root.all("SELECT pg_sleep(1.3)");
+    await held.release();
+    const answer = await started;
+    assert.equal(answer.outcome, "ok", JSON.stringify(answer));
+    assert.deepEqual(undo.locks, [], "while it waits it holds nothing that a start could need");
+    assert.equal(await undo.end, "ran");
+    assert.deepEqual([await w.root.one(GUARD), await w.root.one(RECEIPT), (await row(id)).status], [false, 0, "active"]);
+    await w.script(LAYER);
+    await record(checksumOf(LAYER));
+  });
+
+  it("its rollback gives up after three seconds and has changed nothing", async () => {
+    const { id } = timer("1 hour"), busy = await w.hold("SELECT id FROM public.safe_return_sessions WHERE id=$1 FOR UPDATE", [id]);
+    const undo = await undoBeside();
+    assert.match(await undo.end, /canceling statement due to lock timeout/);
+    await busy.release();
+    assert.deepEqual([await w.root.one(GUARD), await w.root.one(RECEIPT)], [true, 1]);
   });
 });

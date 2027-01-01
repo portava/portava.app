@@ -108,6 +108,8 @@ it("a script that undoes a whole file also takes its receipt back", () => {
       const receipt = `filename='${fileOf(n)}' AND checksum='${checksumOf(migration(n))}'`;
       assert.match(sql, new RegExp(`IF NOT EXISTS \\( SELECT FROM public\\.schema_migration_ledger WHERE ${receipt} \\) OR .* THEN RAISE EXCEPTION .* DROP TRIGGER`));
       assert.ok(sql.includes(`DELETE FROM public.schema_migration_ledger WHERE ${receipt};`), String(n));
+      // The strongest lock first: with a weaker one a running start is ended with a deadlock (safeReturnCancelDeadline.db.test.ts).
+      assert.match(sql, /^ SET LOCAL lock_timeout='3s'; LOCK TABLE public\.safe_return_sessions IN ACCESS EXCLUSIVE MODE; /);
     } else {
       assert.ok(sql.includes(`${own};`), String(n));
     }
@@ -690,6 +692,37 @@ it("queued and leased requests survive a refused dispatch rollback", { skip: !HA
         assert.deepEqual(await s.durable(), before);
       }
     }
+  } finally { await w.close(); }
+});
+
+it("the 4466 rollback gives way to map tiles that are being stored", { skip: !HAVE_DB }, async () => {
+  const w = await bookingOwnerWorld("tile_race");
+  try {
+    const tile = JSON.stringify([{ tile_key: "14/1/1", build: "20261220", data_date: "2026-12-19", payload: "x" }]);
+    const newer = tile.replace("20261220", "20261221");
+    const stored = () => w.root.one<number>("SELECT public.store_discovery_osm_tiles($1::jsonb)", [tile]);
+    assert.equal(await stored(), 1);
+    /** A store that has locked its table and waits for its row, and the rollback behind it. */
+    async function beside() {
+      const held = await w.hold("SELECT FROM public.discovery_osm_catalog FOR UPDATE"), [storing, undoing] = [await w.session("owner"), await w.session("owner")];
+      const store = storing.one("SELECT public.store_discovery_osm_tiles($1::jsonb)", [newer]).catch((e) => String(e.message));
+      await w.waitingOnLock(storing.pid);
+      const undo = undoing.client.query(rollback(4466)).then(() => "ran", async (e) => { await undoing.all("ROLLBACK"); return String(e.message); });
+      await w.waitingOnLock(undoing.pid);
+      return { held, store, undo };
+    }
+    const late = await beside();
+    assert.match(await late.undo, /canceling statement due to lock timeout/);
+    await late.held.release();
+    assert.equal(await late.store, 1, "the rollback gave up, and the tile is stored");
+    await w.root.all("UPDATE public.discovery_osm_catalog SET build='20261220'");
+
+    const soon = await beside();
+    await w.root.all("SELECT pg_sleep(1.3)"); // a deadlock would be found after a second
+    await soon.held.release();
+    assert.equal(await soon.store, 1, "the store ends first");
+    assert.equal(await soon.undo, "ran");
+    assert.equal(await w.root.one("SELECT to_regclass('public.discovery_osm_catalog')"), null);
   } finally { await w.close(); }
 });
 
