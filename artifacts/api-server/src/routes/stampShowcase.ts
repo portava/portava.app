@@ -18,7 +18,7 @@
 
 import { shareableShowcase } from "../services/passport/publicPrints.js";
 import { Router } from "express";
-import { readStampStyles, visibleFront } from "../services/passport/stampStyles.js";
+import { readableFronts, visibleFront } from "../services/passport/stampStyles.js";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
@@ -76,7 +76,7 @@ async function loadStamps(sc: any, ownerId: string, ids: string[], publicOnly = 
   if (error) throw new Error(error.message);
   const view = await readStampPresenceView(sc, (data ?? []) as any[], undefined, { shownTo });
   const placed = withPresencePlaces(view, (data ?? []) as any[], ["city", "country"]);
-  const styles = await readStampStyles(sc, placed.filter(row => !publicOnly || row.visibility === "public"));
+  const styles = await readableFronts(sc, placed.filter(row => !publicOnly || row.visibility === "public"), shownTo);
   return new Map(placed.map(r => [r.id, {
     ...r, presenceClaimHolds: view.presenceClaimHolds(r), front: visibleFront(styles.get(r.id), !publicOnly),
   }]));

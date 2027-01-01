@@ -1182,7 +1182,7 @@
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "a9c4e31dfa00139e828c8912c6d867afbc0ef48a",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "1558ecd5f626ef3ce8eef6dc89c6cd76a2201dc4",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "4c9784f75679241713a014ec41a0ba4824fd1fa6",
-        "artifacts/api-server/package.json": "2517eaaffd6ebfffa1eeb4158dfaa98309fb79f0",
+        "artifacts/api-server/package.json": "cc3dda68b4906fe56b609c4e8d8b72e91e7d2a7e",
         "travel-buddy-standalone/app/search.tsx": "67fd2cbace9e0f233fa810f63581016abc123148",
         "artifacts/api-server/src/routes/compass.ts": "16a7b9c0ff12931f2982158e5195482c54812918",
         "artifacts/api-server/src/routes/discovery.ts": "06e300c01f5b0826f8007c1ab2f27ae9029b7bfd",
@@ -1584,7 +1584,8 @@
       "review20270101JoinRepairs": "Suggestions report an unread Rent a Buddy switch and unread Buddy accounts instead of only leaving the Buddies out; nobody more is offered. The city page asks the Buddy search for suggestions, so who switched recommendations off is not shown there. B03 and the launch leg stay as written.",
       "review20270101PlaceBackup": "Places while Overpass does not answer come from a backup on a server that says it is production or beta. Read against DV-83, section 126 and the table of section 47.2: \"overpass\" stays a failed source and the answer partial, also from a cache; counts never use such rows; they are kept ten minutes in memory and never stored. Listed hours come first in food when no order was asked for. The new section at the end says so. One cited call has a new name on the same line. No row moves. The two files of the backup and its test are new and are watched from here on: reading them is what this entry rests on.",
       "review20270101LaunchPages": "Two tests of the launch pages were added to the test script. Nothing of Discovery is in them.",
-      "review20270101SafeReturnSetting": "One test of the Safe Return loop was added to the test script. Nothing of Discovery is in it."
+      "review20270101SafeReturnSetting": "One test of the Safe Return loop was added to the test script. Nothing of Discovery is in it.",
+      "review20270101StampDesign": "One test of the stamp lists was added to the test script. Nothing of Discovery is in it."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -10793,7 +10794,7 @@
         "artifacts/api-server/src/routes/memories.ts": "2e83634c24e26699cefb1e7f29a255b67195d7f2",
         "artifacts/api-server/src/routes/passportStamps.ts": "1d88283cbbb4855865df3776f646629ef0978258",
         "artifacts/api-server/src/routes/posts.ts": "5a8d12206175a5bce53af45ae583f9413fe26185",
-        "artifacts/api-server/src/routes/stamps.ts": "062a92d5f8e8255a50c11faceb90f3908027aba3",
+        "artifacts/api-server/src/routes/stamps.ts": "cba25a99518ae884df265bd1a1e7add6b184073e",
         "artifacts/api-server/src/routes/storyArchive.ts": "235462677435910a348327f55e74052f9544f2ce",
         "artifacts/api-server/src/routes/trips.ts": "9c6c6ae9780c86711d1cbec345e2a2d4aca7e34d",
         "artifacts/api-server/src/routes/wellKnownShare.ts": "51f12a9960b142df4f83c1fdb258d929a8efc240",
@@ -11008,7 +11009,8 @@
       "review20261227Incoming": "The four statements about a file whose Story is gone. Memories, events, gems and Buddy listings now decide by the rule of their own page, and a failed read closes the file. What changed in each of the 71 files read for this report, and which rows rest on it, stands in docs/qualification/census-review-20261227-files.csv.",
       "review20270101Combined": "Joined the December 30 integration reviews and the December 31 source census. The dated review at the end of the census records the updated counts. Device and provider tests remain separate.",
       "review20270101d8df80e3c1reason": "2027-01-01, the question from the map: GET /compass/recommendations reads the question when it comes from the map, and every other request there takes the path it took; only its text no longer calls an ordinary place a hidden gem. The lines that this census cites in the file are unchanged and stand where they stood. No verdict moves.\n\n2027-01-01, what was sent away is gone from the lists of trends and from the map too. routes/mapProjection.ts was read again from the version reviewed above to the version pinned here. One line changed: the place layer leaves out what the reader sent away for good, and it is not named as read when that could not be read. H86 rests on the protected locations that the route applies, and two sentences name the file as work on the map. The protection was not touched. NO ROW MOVES.",
-      "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test."
+      "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test.",
+      "review20270101StampDesign": "formatStamps now leaves the personal design, and with it the neighborhood, out for a reader who may not open the passport. H4 rests on the place and the presence claim of a stamp, which the same function decides before that, unchanged. Two lines changed in place, so the cited lines stand where they stood. No row moves."
     },
     {
       "review20261222CrewAndEvent": "D42-7 updates the existing crew location card and component test. Expiry and refresh now remove unavailable positions from both card and map. Late responses cannot restore them after unmount. No grant, precision or retention policy changed. A remote stop still requires a fresh read.",

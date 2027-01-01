@@ -63,3 +63,49 @@ export function visibleFront(front: StampFront | undefined, owner: boolean) {
   if (owner && front) return front;
   return front?.personalStyle ? { personalStyle: front.personalStyle } : {};
 }
+
+/**
+ * The designs this reader may see. A public stamp is shown to everybody, its
+ * personal design (with the neighborhood) only to who may open the passport.
+ * One owner: the full rule, so a follower or friend counts. Several owners, as in
+ * the lists of new stamps and of a place: only designs of passports open to all,
+ * so that no account is asked for one stamp at a time. Anything unread withholds.
+ */
+export async function readableFronts(sc: SupabaseClient | null | undefined,
+  rows: readonly (PlacedRow & { user_id?: string; visibility?: string })[], viewerId?: string | null) {
+  const fronts = await readStampStyles(sc, rows);
+  if (!sc) return fronts;
+  const external = rows.filter(r => r.user_id !== viewerId && fronts.get(r.id)?.personalStyle);
+  if (!external.length) return fronts;
+  const owners = [...new Set(external.map(r => r.user_id).filter((v): v is string => !!v))];
+  const allowed = new Set<string>();
+  try {
+    const { data, error } = await sc.from("profiles")
+      .select("id, passport_visibility, is_private, account_status").in("id", owners);
+    if (!error && Array.isArray(data)) {
+      if (owners.length === 1 && data.length === 1) {
+        const { resolveProfileVisibility } = await import("../../lib/profileVisibility.js");
+        const profile = data[0]!;
+        const audience = await resolveProfileVisibility(sc, viewerId ?? null, profile.id, profile);
+        const open = !profile.is_private && (!profile.passport_visibility || profile.passport_visibility === "public");
+        if (!audience.privacySettingsUnavailable && audience.privacySettings?.show_stamps !== false &&
+          (audience.visibility === "followers_only" || (audience.visibility === "full" && open))) allowed.add(profile.id);
+      } else {
+        const settings = await sc.from("profile_privacy_settings")
+          .select("user_id, show_stamps, profile_visibility").in("user_id", owners);
+        if (!settings.error && Array.isArray(settings.data)) {
+          for (const profile of data) {
+            const rule = settings.data.find(r => r.user_id === profile.id);
+            if (profile.account_status === "active" && !profile.is_private && profile.passport_visibility === "public" &&
+              rule?.show_stamps !== false && (!rule?.profile_visibility || rule.profile_visibility === "public")) allowed.add(profile.id);
+          }
+        }
+      }
+    }
+  } catch { /* Withhold personal details if privacy cannot be established. */ }
+  for (const row of external) {
+    if (!row.user_id || !allowed.has(row.user_id) ||
+      !(row.visibility === "public" || (viewerId && row.visibility === "friends_only"))) fronts.delete(row.id);
+  }
+  return fronts;
+}

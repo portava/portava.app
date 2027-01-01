@@ -24,7 +24,7 @@
  * trigger/service code). Admin HTTP award goes through /api/admin/stamps/award.
  */
 
-import { patchStyleSchema, readStampStyles, visibleFront } from "../services/passport/stampStyles.js";
+import { patchStyleSchema, readStampStyles, readableFronts, visibleFront } from "../services/passport/stampStyles.js";
 import { Router } from "express";
 import { buildStampCollections, withUnlockInstructions } from "../services/passport/stampCollections.js";
 import { TRIP_STAMP_TARGETS, tripStampProgress } from "../services/passport/tripStampProgress.js";
@@ -1154,7 +1154,7 @@ async function formatStamps(
   const placed = withPresencePlaces(view, kept, ["city", "country"]);
   const [artworkMap, styles] = await Promise.all([
     buildCatalogArtworkMap(sc, placed),
-    readStampStyles(sc, placed),
+    readableFronts(sc, placed, opts.shownTo ?? opts.ownerId), // the personal design only for who may open the passport
   ]);
   const shown = placed.map((r) =>
     !view.mayShowPlace(r) && typeof r.catalog_id === "string" && artworkMap.get(r.catalog_id)?.placeScoped ? { ...r, catalog_id: null } : r,
