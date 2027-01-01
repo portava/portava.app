@@ -105,13 +105,13 @@ const CONSUMERS: Record<string, Consumer> = {
     ],
     proofs: [
       { file: 'src/components/discovery/__tests__/ForYouTab.refusal.component.test.tsx', mentions: 'for-you-community-refused' },
-      { file: 'src/components/discovery/__tests__/ForYouTab.refusal.component.test.tsx', mentions: 'for-you-partial' },
+      { file: 'src/components/discovery/__tests__/ForYouTab.refusal.component.test.tsx', mentions: 'for-you-partial' }, { file: 'src/components/discovery/__tests__/ForYouTab.cachedPartial.component.test.tsx', mentions: 'N1 a partial page of one category is said at the neighborhoods and at the dots' },
     ],
-    partial: 'rows kept, one "may be incomplete" line per lane; no rows is never "No recommendations yet"',
+    partial: 'rows kept, one "may be incomplete" line per lane, at the neighborhoods and at the dots of the map; no rows is never "No recommendations yet", and no neighborhoods says that they cannot be listed',
     partialBranches: [
       "{source === 'osm' && osmPartial && (",
       "{source === 'none' && osmPartial && (",
-      '{community.incomplete && !community.refused && (',
+      '{community.incomplete && !community.refused && (', 'pages.some(page => isPartial(page?.refusal))', 'onOpen={openCityPlace} partial={cityPartial}', 'places={cityPlaces} partial={cityPartial}',
     ],
   },
   'src/components/discovery/city/CityOpenNow.tsx': {

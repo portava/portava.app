@@ -45,6 +45,7 @@ jest.mock('../../../src/services/ownedApiRequest.ts', () => ({
   fetchOwnedApi: jest.fn(),
 }));
 const tabProps: Array<{ destination?: string; lat?: number | null; lng?: number | null }> = [];
+let mockCityPages: { counts: object | null; again: () => void }; // what the For You tab was last told about the round of counting
 
 // ── expo-router ───────────────────────────────────────────────────────────────
 jest.mock('expo-router', () => ({
@@ -235,8 +236,8 @@ jest.mock('../../../src/components/discovery/ForYouTab', () => {
   const React = require('react');
   const { Text } = require('react-native');
   return {
-    ForYouTab: (props: { destination?: string; lat?: number | null; lng?: number | null; onAddToPlan: (card: object) => void }) => {
-      mockForYouAdd = props.onAddToPlan;
+    ForYouTab: (props: { destination?: string; lat?: number | null; lng?: number | null; cityPages: typeof mockCityPages; onAddToPlan: (card: object) => void }) => {
+      mockForYouAdd = props.onAddToPlan; mockCityPages = props.cityPages;
       tabProps.push({ destination: props.destination, lat: props.lat, lng: props.lng });
       return (
         <Text testID="tab-coords">{`${props.destination ?? ''}|${props.lat ?? 'null'}|${props.lng ?? 'null'}`}</Text>
@@ -489,6 +490,24 @@ describe('Category link', () => {
     await act(async () => { arrived({ food: 12, nightlife: 7 }); finish(every); });
     expect(screen.getByText('Food')).toBeTruthy();
     expect(screen.getByText('Nightlife')).toBeTruthy();
+  });
+
+  it('tells the For You tab the numbers of a finished round only, and counts again when that tab asks', async () => {
+    let finish!: (counts: object) => void;
+    const short = { ...every, beaches: undefined };
+    answer().mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await renderHub();
+    await act(async () => { counts()[0][9]({ food: 12 }); });
+    expect(mockCityPages.counts).toBeNull(); // still counting: nothing was left out yet
+    await act(async () => { finish(short); });
+    expect(mockCityPages.counts).toEqual(short);
+    answer().mockRejectedValueOnce(new Error('offline'));
+    await act(async () => { mockCityPages.again(); });
+    expect(counts()).toHaveLength(2);
+    expect(mockCityPages.counts).toEqual({}); // the round broke off: every category was left out
+    await act(async () => { mockCityPages.again(); });
+    expect(counts()).toHaveLength(3);
+    expect(mockCityPages.counts).toEqual(every);
   });
 
   it('stops counting a city as soon as another one is chosen, and counts that one once it has settled', async () => {

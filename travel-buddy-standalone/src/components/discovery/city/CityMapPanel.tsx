@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { MapPinned } from 'lucide-react-native';
 import type { DiscoveryPlace } from '../../../services/discovery.ts';
+import { listPartialNotice } from '../../../services/discoveryCoverageNotice.ts';
 import { brand, corner, displayText, displayWidth, voice } from '../../../theme/brand.ts';
 import { neighborhoodsOf, placeKey, plotPlaces } from './cityPlaces.ts';
 
@@ -16,6 +17,8 @@ interface CityMapPanelProps {
   zoom?: number;
   /** Every place of this city that is loaded. */
   places: readonly DiscoveryPlace[];
+  /** A list that these places come from did not come whole. */
+  partial?: boolean;
 }
 
 /** The map page, open on this city. */
@@ -25,7 +28,7 @@ export function cityMapHref(city: string, lat?: number | null, lng?: number | nu
 }
 
 /** The way to the map. The dots are the loaded places where they lie to each other, and not a drawing. */
-export const CityMapPanel = memo(function CityMapPanel({ city, lat, lng, zoom, places }: CityMapPanelProps) {
+export const CityMapPanel = memo(function CityMapPanel({ city, lat, lng, zoom, places, partial = false }: CityMapPanelProps) {
   const [width, setWidth] = useState(343);
   const { fontScale } = useWindowDimensions();
   const points = useMemo(() => plotPlaces(places), [places]);
@@ -46,8 +49,10 @@ export const CityMapPanel = memo(function CityMapPanel({ city, lat, lng, zoom, p
         && names.every(other => other.right + 6 < box.left || other.left - 6 > box.right || other.bottom < box.top || other.top > box.bottom));
     if (spot) names.push(spot);
   }
+  // Without dots the panel says nothing about the places.
+  const notice = partial && points.length > 1 ? listPartialNotice('places', 'map') : null;
   return (
-    <Pressable testID="city-map-panel" accessibilityRole="link" accessibilityLabel={`See all of ${city} on the map`} onLayout={event => setWidth(event.nativeEvent.layout.width)}
+    <Pressable testID="city-map-panel" accessibilityRole="link" accessibilityLabel={[`See all of ${city} on the map`, notice].filter(Boolean).join('. ')} onLayout={event => setWidth(event.nativeEvent.layout.width)}
       onPress={() => router.push(cityMapHref(city, lat, lng, zoom) as never)} style={({ pressed }) => [s.panel, pressed && s.pressed]}>
       {points.length > 1 ? (
         <View style={s.plot} pointerEvents="none" aria-hidden>
@@ -62,6 +67,7 @@ export const CityMapPanel = memo(function CityMapPanel({ city, lat, lng, zoom, p
         </View>
       ) : null}
       <View style={s.foot}>
+        {notice ? <Text style={s.partial} testID="city-map-partial">{notice}</Text> : null}
         <Text style={[displayText(38 / Math.max(1, fontScale)), s.title]}>See it all on the map</Text>
         <View style={s.button}>
           <MapPinned size={21} strokeWidth={2.3} color={brand.ink} />
@@ -78,6 +84,7 @@ const s = StyleSheet.create({
   area: { position: 'absolute', fontSize: 15, lineHeight: 20, fontWeight: '800', letterSpacing: -0.4, color: brand.paper },
   foot: { padding: 22, paddingTop: 14, gap: 18 },
   title: { color: brand.paper },
+  partial: { fontSize: 15, lineHeight: 21, letterSpacing: -0.2, color: brand.onInk },
   button: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 54, borderRadius: 27, paddingHorizontal: 24, paddingVertical: 14, backgroundColor: brand.orange },
   buttonText: { ...voice.button, fontSize: 17, flexShrink: 1, color: brand.ink },
   pressed: { transform: [{ scale: 0.985 }], opacity: 0.92 },
