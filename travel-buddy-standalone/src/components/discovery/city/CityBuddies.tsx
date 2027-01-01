@@ -36,14 +36,14 @@ function Portrait({ buddy }: { buddy: BuddyProfile }) {
 export const CityBuddies = memo(function CityBuddies({ city, refreshKey }: { city: string; refreshKey: number }) {
   const { fontScale } = useWindowDimensions();
   const read = useCityRead<{ buddies: BuddyProfile[]; total: number }>(async () => {
-    const answer = await searchBuddies({ city, perPage: MOST });
+    const answer = await searchBuddies({ city, perPage: MOST, suggested: true });
     return answer.ok && answer.data ? { buddies: answer.data.buddies, total: answer.data.total } : null;
   }, refreshKey);
   if (read.status === 'failed') return <View style={s.apart}><ShelfMissing testID="city-buddies-missing" text={`The Buddies of ${city} did not load.`} onRetry={read.again} /></View>;
   if (read.status === 'loading') return <View style={[s.panel, s.waiting]} aria-hidden />;
   const { buddies, total } = read.data!;
   if (buddies.length === 0) return null;
-  // A page may hold fewer than were counted: somebody can have paused since. Never say fewer than are shown.
+  // It counts the marketplace, also those who do not want to be suggested and are not shown here. Never say fewer than are shown.
   const count = Math.max(total ?? 0, buddies.length);
   return (
     <View style={s.panel} testID="city-buddies">

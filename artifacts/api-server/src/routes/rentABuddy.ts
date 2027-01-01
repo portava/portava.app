@@ -1012,7 +1012,7 @@ router.post("/rent-a-buddy/search", async (req, res) => {
     city, category, language, maxBudgetUsd, buddyLevel, sortBy, verifiedOnly, minRating,
     nightlifeAvailable, publicMeetupOnly, lat, lng, page = 1, perPage = 20,
   } = req.body ?? {};
-  const wantedOrder = SEARCH_ORDERS.has(sortBy);
+  const wantedOrder = SEARCH_ORDERS.has(sortBy), suggested = req.body?.suggested === true; // a page shows them although nobody asked for them (suggestedTo, at the end)
 
   // Reject any non-numeric (but present) coord value — string, boolean, object, etc.
   if (isNonNumericCoord(lat) || isNonNumericCoord(lng)) {
@@ -1051,7 +1051,7 @@ router.post("/rent-a-buddy/search", async (req, res) => {
   if (viewerId) {
     blockedSet = await fetchBlockedSet(serviceClient as any, viewerId);
     if (blockedSet === null) {
-      return res.json({ buddies: [], total: 0, page, perPage });
+      return suggested ? sendError(res, "degraded_unavailable", "The list could not be loaded. Please try again.") : res.json({ buddies: [], total: 0, page, perPage });
     }
   }
 
@@ -1073,7 +1073,7 @@ router.post("/rent-a-buddy/search", async (req, res) => {
   // With an origin point, proximity ranking happens in JS across the whole
   // candidate pool, so pagination must also happen after sorting. An order that was asked for goes before nearness.
   const byNearness = origin !== null && !wantedOrder;
-  query = byNearness
+  query = byNearness || suggested // who is not suggested goes before the page is cut, too
     ? query.limit(500)
     : query.range((page - 1) * perPage, page * perPage - 1);
 
@@ -1102,7 +1102,7 @@ router.post("/rent-a-buddy/search", async (req, res) => {
     rows = rows.filter((r) => !(r.user_id != null && blocked.has(String(r.user_id))));
     blockedRemoved += before - rows.length;
   }
-
+  if (suggested) { const left = await suggestedTo(serviceClient, viewerId, rows); if (!left) return sendError(res, "degraded_unavailable", "The list could not be loaded. Please try again."); rows = byNearness ? left : left.slice((page - 1) * perPage, page * perPage); }
   const distanceById = new Map<string, number | null>();
 
   if (origin) {
@@ -10858,4 +10858,20 @@ export async function bookingCouldFollow(client: any, res: any, wish: {
   if (age.state === "ok" && age.age !== null && age.age < minAge) return refuse(403, "age_requirement", category === "nightlife"
     ? `Nightlife bookings require you to be at least ${minAge} years old.` : `You must be at least ${minAge} years old to book in this location.`);
   return placeRules();
+}
+
+import { onlySuggestable } from "../lib/chosenVisibility.js"; import { readCompassChoices } from "../lib/compassChoices.js"; import { loadCompassDismissedIds } from "../lib/discoveryDismissed.js"; import { keepRecommendations, recommendedBuddy } from "../lib/recommendationChoices.js";
+/**
+ * Whom of these a page may show although nobody asked for them, as the city page of Discover does: nobody who switched "Show my Buddy profile in
+ * recommendations" off, not the reader, and not what the reader hid or sent away in Compass. The number beside them still counts the marketplace, where
+ * all of them stay. `null`: something could not be read, and the page has to say that instead of "there is nobody". `viewerId` null: nobody signed in.
+ */
+async function suggestedTo(client: any, viewerId: string | null, rows: Record<string, unknown>[]): Promise<Record<string, unknown>[] | null> {
+  const [mine, sentAway] = await Promise.all([viewerId ? readCompassChoices(client, viewerId) : null, loadCompassDismissedIds(client, viewerId)]);
+  if (mine?.ok === false || sentAway.degraded) return null;
+  let whole = true; const notRead = () => { whole = false; };
+  const others = rows.filter((row) => row.user_id !== viewerId && ![row.id, row.user_id].some((id) => sentAway.ids.has(String(id))));
+  const wanted = await keepRecommendations(client, viewerId, others, recommendedBuddy, { choices: mine?.choices, notRead });
+  const offered = await onlySuggestable(client, viewerId ?? "", wanted, (row) => ({ type: "buddy", personId: row.user_id as string }), notRead);
+  return whole ? offered : null;
 }

@@ -5,7 +5,7 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { _clearTestClient } from "../lib/http.js";
-import { onlySuggestableResults, withPostLiftSwitchedOff } from "../lib/chosenVisibility.js";
+import { onlySuggestable, onlySuggestableResults, withPostLiftSwitchedOff } from "../lib/chosenVisibility.js";
 import { getCompassProfile, clearCompassProfileCache } from "../compass/CompassProfileService.js";
 import { buildCompassContext, defaultSignals } from "../compass/CompassContextEngine.js";
 import { currentCompassSources, hydrateCompassItems } from "../compass/CompassItemHydrator.js";
@@ -69,7 +69,7 @@ describe("Show my Buddy profile in recommendations", () => {
     availableNow: (await look(db, marketplaceRouter, "/rent-a-buddy/available-now?city=Lisbon")).buddies,
     top: (await look(db, marketplaceRouter, "/rent-a-buddy/cities/Lisbon/top")).buddies,
     quiz: (await look(db, marketplaceRouter, "/rent-a-buddy/match", { method: "POST", body: { city: "Lisbon" } })).results,
-    shelves: (await look(db, marketplaceRouter, "/rent-a-buddy/sections?city=Lisbon")).sections,
+    shelves: (await look(db, marketplaceRouter, "/rent-a-buddy/sections?city=Lisbon")).sections, cityPage: (await look(db, buddiesRouter, "/rent-a-buddy/search", { method: "POST", body: { city: "Lisbon", perPage: 8, suggested: true } })).buddies ?? [], // unreadable: an error and no list
     preloaded: await preloaded(db, "top_buddies"),
     typing: await onlySuggestableResults(db, VIEWER, [HOST, THIRD].map((id) => ({ type: "buddies", id }))),
   });
@@ -100,7 +100,7 @@ describe("Show my Buddy profile in recommendations", () => {
   it("off: still in the marketplace list, on the own page, and for the other switches nothing changes", async () => {
     const db = world(); await choose(db, { rent_buddy_discoverable: false });
     assert.deepEqual((await look(db, buddiesRouter, "/buddies")).buddies.map((one: any) => one.userId).sort(), [HOST, THIRD]);
-    assert.equal((await look(db, buddiesRouter, "/rent-a-buddy/buddies/p-b1")).buddy?.userId, HOST);
+    assert.equal((await look(db, buddiesRouter, "/rent-a-buddy/buddies/p-b1")).buddy?.userId, HOST); assert.deepEqual((await look(db, buddiesRouter, "/rent-a-buddy/search", { method: "POST", body: { city: "Lisbon" } })).buddies.map((one: any) => one.userId).sort(), [HOST, THIRD]);
     const other = world(); await choose(other, { visibility_sub_controls: { recommend_crew: false, recommend_events: false, show_in_nearby: false, boost_buddy_profile: false, wider_post_reach: false } });
     assert.deepEqual(await inPool(other, "buddy"), [HOST, THIRD]);
   });
@@ -301,4 +301,42 @@ it("a switch that is off counts, whatever the main switch says", async () => {
   const db = world({ compass_active_user_scores: [{ user_id: HOST, boost_visibility_enabled: false }] });
   await choose(db, { visibility_sub_controls: { recommend_events: false } });
   assert.deepEqual(await inPool(db, "event"), [VIEWER, THIRD].sort());
+});
+
+it("an unread switch of Rent a Buddy offers no Buddy and says that it was not read; switched off says nothing", async () => {
+  const ask = async (market: "on" | "off" | "no row" | "error" | "throws", kinds: string[]) => {
+    const db = world(), from = (db as any).from;
+    if (market === "off" || market === "no row") db.tables.feature_flags = market === "off" ? [{ flag: "rent_buddy_enabled", enabled: false }] : [];
+    if (market === "error" || market === "throws") (db as any).from = (table: string) => {
+      if (table !== "feature_flags") return from(table);
+      if (market === "throws") throw new Error("connection lost");
+      const unread: any = { select: () => unread, eq: () => unread, maybeSingle: async () => ({ data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } }) };
+      return unread;
+    };
+    let told = 0;
+    const left = await onlySuggestable(db as any, VIEWER, kinds, (type) => ({ type, personId: HOST }), () => { told++; });
+    return [left, told];
+  };
+  const all = ["buddy", "event"];
+  assert.deepEqual(await ask("on", all), [all, 0]);
+  for (const market of ["off", "no row"] as const) assert.deepEqual(await ask(market, all), [["event"], 0], market);
+  for (const market of ["error", "throws"] as const) {
+    assert.deepEqual(await ask(market, all), [["event"], 1], market);
+    assert.deepEqual(await ask(market, ["event"]), [["event"], 0], `${market}: nobody asked about a Buddy`);
+  }
+});
+
+it("accounts that could not be read offer no Buddy and say so; one closed or broken account leaves out only itself", async () => {
+  const ask = async (accounts: "fine" | "down" | "closed") => {
+    const db = world(), from = (db as any).from;
+    if (accounts === "closed") db.tables.profiles!.find((one) => one.id === HOST)!.account_status = "banned";
+    // Only the read of the accounts: the ages come from the same table.
+    if (accounts === "down") (db as any).from = (table: string) => { const query = from(table); return table !== "profiles" ? query : new Proxy(query, { get: (at, key) => key !== "select" ? at[key] : (columns: string) =>
+      columns.includes("user_account_states") ? { in: async () => ({ data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } }) } : at.select(columns) }); };
+    let told = 0;
+    return [await onlySuggestable(db as any, VIEWER, [HOST, THIRD], (personId) => ({ type: "buddy", personId }), () => { told++; }), told];
+  };
+  assert.deepEqual(await ask("fine"), [[HOST, THIRD], 0]);
+  assert.deepEqual(await ask("closed"), [[THIRD], 0]);
+  assert.deepEqual(await ask("down"), [[], 1]);
 });

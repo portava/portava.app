@@ -339,3 +339,89 @@ describe("POST /api/rent-a-buddy/search — blocked buddies", () => {
     assert.equal(res.body.error, "invalid_payload");
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe("POST /api/rent-a-buddy/search — for a page that shows Buddies nobody asked for (`suggested`)", () => {
+  const CHOICES = "compass_user_preferences", DOWN = { error: { message: "down" } };
+  const ask = async (over: FakeState, body: object, anonymous = false, client = makeClient(state(over))) => {
+    _setTestClient(client as any, true);
+    const res = await search({ perPage: 100, ...body }, { anonymous });
+    return { status: res.status, error: res.body?.error, total: res.body?.total, ids: ((res.body?.buddies ?? []) as any[]).map((b) => String(b.id)), body: JSON.stringify(res.body) };
+  };
+  const suggested = (over: FakeState, anonymous = false) => ask(over, { suggested: true }, anonymous);
+  const searched = (over: FakeState, anonymous = false) => ask(over, {}, anonymous);
+
+  it("leaves out who switched 'Show my Buddy profile in recommendations' off; a search still finds them", async () => {
+    const over = { [CHOICES]: [{ user_id: U_A, rent_buddy_discoverable: false }, { user_id: U_B, rent_buddy_discoverable: true }] };
+    for (const anonymous of [false, true]) {
+      const page = await suggested(over, anonymous), search = await searched(over, anonymous);
+      assert.deepEqual([page.status, page.ids], [200, ["b", "c"]], `anonymous: ${anonymous}`);
+      assert.deepEqual([search.status, search.ids], [200, ["a", "b", "c"]], `anonymous: ${anonymous}`);
+      assert.equal(page.total, 3, "the number is the one of the marketplace, where everybody still is");
+    }
+  });
+
+  it("does not suggest the viewer to themselves; their own search still finds them", async () => {
+    const over = { rent_buddy_profiles: [...ROWS, buddyRow("me", VIEWER)] };
+    assert.deepEqual((await suggested(over)).ids, ["a", "b", "c"]);
+    assert.deepEqual((await searched(over)).ids, ["a", "b", "c", "me"]);
+  });
+
+  it("leaves out what the viewer hid or sent away in Compass, and only for the viewer", async () => {
+    const nights = { ...buddyRow("night", "buddy-user-n"), categories: ["nightlife"] };
+    const over = { rent_buddy_profiles: [...ROWS, nights], [CHOICES]: [{ user_id: VIEWER, hidden_categories: ["nightlife"], ignored_item_ids: [U_A, "b"] }] };
+    assert.deepEqual((await suggested(over)).ids, ["c"], "by the person and by the profile");
+    assert.deepEqual((await suggested(over, true)).ids, ["a", "b", "c", "night"], "nobody signed in hid anything");
+    assert.deepEqual((await searched(over)).ids, ["a", "b", "c", "night"]);
+  });
+
+  it("keeps the two apart whom a block parts", async () => {
+    const over = { blocks: [{ blocker_id: VIEWER, blocked_id: U_A }, { blocker_id: U_B, blocked_id: VIEWER }] };
+    const page = await suggested(over);
+    assert.deepEqual([page.ids, page.total], [["c"], 1]);
+  });
+
+  it("says that it could not be read, where the search goes on as before", async () => {
+    const told = async (over: FakeState, anonymous = false) => {
+      const [page, search] = [await suggested(over, anonymous), await searched(over, anonymous)];
+      return [page.status, page.error, page.ids.length, search.status, search.ids.length];
+    };
+    assert.deepEqual(await told({ blocks: DOWN }), [503, "degraded_unavailable", 0, 200, 0], "the blocks");
+    assert.deepEqual(await told({ [CHOICES]: DOWN }), [503, "degraded_unavailable", 0, 200, 3], "the choices");
+    assert.deepEqual(await told({ [CHOICES]: DOWN }, true), [503, "degraded_unavailable", 0, 200, 3], "the choices, signed out");
+    assert.deepEqual(await told({ blocks: DOWN }, true), [200, undefined, 3, 200, 3], "nobody signed in has blocks");
+  });
+
+  it("says so for each of its three reads of the choices alone", async () => {
+    const without = (lost: string) => {
+      const client = makeClient(state()), none = { data: null, error: { message: "down" } };
+      return { ...client, from: (table: string) => {
+        const query = client.from(table);
+        if (table === CHOICES) query.select = (columns: string) => {
+          const sentAway = columns === "ignored_item_ids";
+          if (lost === (sentAway ? "what the viewer sent away" : "the viewer's choices")) query.maybeSingle = async () => none;
+          if (lost === "the choices of the Buddies") query.then = (done: (v: any) => void) => Promise.resolve(none).then(done);
+          return query;
+        };
+        return query;
+      } };
+    };
+    const of = async (lost: string) => (await ask({}, { suggested: true }, false, without(lost))).status;
+    assert.equal(await of("nothing"), 200);
+    for (const lost of ["the viewer's choices", "what the viewer sent away", "the choices of the Buddies"]) assert.equal(await of(lost), 503, lost);
+  });
+
+  it("cuts the page after that, so those who are left out leave no hole", async () => {
+    const over = { [CHOICES]: [{ user_id: U_A, rent_buddy_discoverable: false }] };
+    assert.deepEqual((await ask(over, { suggested: true, perPage: 2 })).ids, ["b", "c"]);
+    assert.deepEqual((await ask(over, { suggested: true, perPage: 1, page: 2 })).ids, ["c"]);
+    assert.deepEqual((await ask(over, { perPage: 2 })).ids, ["a", "b"]);
+    assert.deepEqual((await ask(over, { suggested: true, perPage: 1, lat: 16.05, lng: 108.2 })).ids, ["b"], "also by nearness");
+  });
+
+  it("everything else in the field is a search, to the byte", async () => {
+    const over = { [CHOICES]: [{ user_id: U_A, rent_buddy_discoverable: false }] }, before = (await searched(over)).body;
+    for (const value of [false, null, 0, "true", 1, {}]) assert.equal((await ask(over, { suggested: value })).body, before, JSON.stringify(value));
+  });
+});

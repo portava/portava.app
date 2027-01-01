@@ -399,6 +399,34 @@ describe("the Compass list and its cards in view, by whose they are and what a m
     assert.deepEqual(body.unreadSources, ["choices_of_others"]);
   });
 
+  it("says so, and keeps no such list, when the switch of Rent a Buddy cannot be read", async () => {
+    const unreadSwitch = "feature_flags:rent_buddy_enabled";
+    faults.add(unreadSwitch);
+    for (const ask of [compassList, () => get(compassRouter, "/compass/feed", {}, {})]) {
+      const { status, body } = await ask();
+      assert.equal(status, 200);
+      assert.deepEqual([...new Set(cardsOf(body))].sort(), without(buddy));
+      assert.deepEqual(body.unreadSources, ["choices_of_others"]);
+    }
+    const byThemselves = () => get(compassRouter, "/compass/recommendations", {}, { surface: "buddy", city: "Lisbon" });
+    tables.rent_buddy_profiles![0]!.verified = true;
+    assert.deepEqual([(await byThemselves()).status, (await byThemselves()).body.recommendations], [503, undefined]);
+    faults.clear();
+    const whole = await compassList();
+    assert.deepEqual(cardsOf(whole.body).sort(), without(), "the list without the Buddy was not kept");
+    assert.equal(whole.body.unreadSources, undefined);
+    assert.equal((await byThemselves()).body.recommendations.length, 1);
+
+    clearL1Cache();
+    for (const table of ["posts", "events", "discovery_places", "hidden_gems"]) tables[table] = [];
+    faults.add(unreadSwitch);
+    assert.equal((await compassList()).status, 503, "nothing is left, and that is not known to be all");
+    faults.clear();
+    tables.feature_flags = tables.feature_flags!.filter((one) => one.flag !== "rent_buddy_enabled");
+    const off = await compassList();
+    assert.deepEqual([off.status, cardsOf(off.body), off.body.unreadSources], [200, [], undefined], "switched off is an answer");
+  });
+
   const sources: Array<[string, string, string]> = [
     ["posts", "posts", post], ["events", "events", event], ["rent_buddy_profiles", "buddies", buddy], ["discovery_places", "places", place], ["hidden_gems", "hidden_gems", gem],
   ];

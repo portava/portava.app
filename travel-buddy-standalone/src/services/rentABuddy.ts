@@ -253,7 +253,7 @@ export type BuddySearchParams = {
   verifiedOnly?: boolean;
   minRating?: number;
   page?: number;
-  perPage?: number;
+  perPage?: number; /** The page shows them although nobody asked for them: without those who do not want to be suggested, and what could not be read is an error. */ suggested?: true;
 } & CoordPair;
 
 export interface BuddySearchResult {

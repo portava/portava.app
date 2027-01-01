@@ -194,6 +194,31 @@ describe('the Buddies of the city', () => {
     expect(mockPush).toHaveBeenLastCalledWith('/discover');
   });
 
+  it('says to the server that nobody asked for them, so that it leaves out who does not want to be suggested', async () => {
+    mockBuddies.mockResolvedValue({ ok: true, data: { buddies: [buddy('b1', 'Haruka')], total: 1 } });
+    await render(<CityPeople city="Tokyo" signedIn refreshKey={0} />);
+    expect(await screen.findByText('1 Buddy in Tokyo')).toBeTruthy();
+    expect(mockBuddies.mock.calls).toEqual([[{ city: 'Tokyo', perPage: 8, suggested: true }]]);
+  });
+
+  it('says that they did not load when the server could not tell, and asks again', async () => {
+    mockBuddies.mockResolvedValueOnce({ ok: false, error: 'degraded_unavailable', httpStatus: 503 }).mockResolvedValueOnce({ ok: true, data: { buddies: [buddy('b1', 'Haruka')], total: 1 } });
+    await render(<CityPeople city="Tokyo" signedIn={false} refreshKey={0} />);
+    expect(await screen.findByText('The Buddies of Tokyo did not load.')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Try again'));
+    expect(await screen.findByLabelText('Haruka')).toBeTruthy();
+    expect(mockBuddies.mock.calls.map(([asked]) => asked.suggested)).toEqual([true, true]);
+  });
+
+  it('takes no room when there is nobody to suggest, whatever the marketplace counts', async () => {
+    for (const total of [0, 3]) {
+      mockBuddies.mockResolvedValueOnce({ ok: true, data: { buddies: [], total } });
+      const view = await render(<CityPeople city="Tokyo" signedIn={false} refreshKey={0} />);
+      await waitFor(() => expect(view.toJSON()).toBeNull());
+      await view.unmount();
+    }
+  });
+
   it('asks nothing while Rent a Buddy is switched off, and offers other travelers only to somebody signed in', async () => {
     mockBuddiesOn = false;
     const view = await render(<CityPeople city="Tokyo" signedIn refreshKey={0} />);
