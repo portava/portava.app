@@ -7284,7 +7284,7 @@
         "db/rollback/2026-12-27-4453-telegraph-card-once-in-a-plan-rollback.sql": "bef6f6c7271d2195418fb06ace623a46fc99ae45",
         "artifacts/api-server/src/test/db/telegraphCardOnce.db.test.ts": "1d28a8620fdbd99332f0d2c76b9951be591d4319",
         "artifacts/api-server/src/test/db/fixtures/rollbackOrderGuardsProposal.sql": "c4940b0a24ba2c535da452a1c9500987eb44df1e",
-        "artifacts/api-server/src/test/db/rollbackOrderGuards.db.test.ts": "5dfb13b876d2c6ef897487370832db75fc03fcd5",
+        "artifacts/api-server/src/test/db/rollbackOrderGuards.db.test.ts": "7135d283186a93a88644a31a0750ac9c6c0a79fd",
         "artifacts/api-server/src/migrations/4432_roam_fresh_handover.sql": "0c3e0516851c6a0be7b8bbbc4d3b34c27de5f11f",
         "artifacts/api-server/src/test/db/bookingOwnerLegacyGrants.db.test.ts": "357107c9ff9f74b07da8e67ed88ede84e9621c63",
         "artifacts/api-server/src/test/db/bookingOwnerRoam.db.test.ts": "85ce3ab0f01626a7802086997f39ee29a8523f59",
@@ -8017,7 +8017,7 @@
         "artifacts/api-server/src/test/db/fixtures/trailOpenBuddyDisputeProposal.sql": "5d3f97cbcb15f3db2d39213675ec20e28f531523",
         "artifacts/api-server/src/test/db/fixtures/trailOpenBuddyDisputeRollbackProposal.sql": "208d855e3d54d67145567dfaa3ebdbe7ddd1c5ca",
         "artifacts/api-server/src/test/db/postcardCaptureUpload.db.test.ts": "2e5249bce2535e3ccc03ab021895ce2341259b8c",
-        "artifacts/api-server/src/test/db/safeReturnCancelDeadline.db.test.ts": "b7d52d9e077d4a7481d1aa5a25159ff20b9f4c9e"
+        "artifacts/api-server/src/test/db/safeReturnCancelDeadline.db.test.ts": "2cb9287777baac3e09d93779ddef974669e1995e"
       },
       "review20261216ChatSuggestions": "TR5 and shared-plan authority. Trip context still comes from the Trips projection. Add-to-plan rechecks the accepted role, actual trip and existing restrictions before the unchanged kernel and legacy writes. No new payment, command or trip writer. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
@@ -8344,7 +8344,8 @@
       "review20270101SpokenNotices": "2027-01-01: three places for the screen reader. The ground behind the message actions answers the double tap itself, with the function of its press; two Safe Return notices are read out when they appear. Text, rules and data are unchanged. NO ROW MOVES.",
       "review20270101SafeReturnEnd": "rollbackOrderGuards.db.test.ts was read again. It has one more case: the script that takes 4505 back (no cancel after the end of a Safe Return timer) asks for its own receipt first. The trip scripts and their cases are unchanged. safeReturnCancelDeadline.db.test.ts is new and tests only that file, on safe_return_sessions. No row moves.",
       "review20270101VisitorCenters": "ReviewedVenueHours.ts, TripExperienceCompiler.ts and venueSchedules.db.test.ts were read again. A visitor center is a building, so without reviewed hours it is no longer offered or accepted as if it were always open. Parks and the other open-air types are decided as before. The census cites three lines of the compiler that moved by five; the citations follow. \u00a713.1 and \u00a722.4 stand.",
-      "review20270101CircleExpiry": "Use the Circle changes from 93a7a86c2f. A help call preserves the last share time and withholds an expired place. The roster checks distinguish stale presence from sharing that ended after a day."
+      "review20270101CircleExpiry": "Use the Circle changes from 93a7a86c2f. A help call preserves the last share time and withholds an expired place. The roster checks distinguish stale presence from sharing that ended after a day.",
+      "review20270101RollbackLocks": "Two database tests were read again for the rollback scripts of 4505 and 4466. rollbackOrderGuards.db.test.ts asks that the script of 4505 takes its strongest lock first, and it has one more case: the script of 4466 gives way to map tiles that are being stored. safeReturnCancelDeadline.db.test.ts has two more cases: the script of 4505 waits for a start that is running, and it gives up after three seconds. The trip scripts and their cases are unchanged, and no code of the server changed. No row moves."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
