@@ -37,13 +37,16 @@ export function paymentLedgerPurgeSql(input: {
     "  UNION SELECT transaction_id FROM public.payment_ledger_entries WHERE account_id IN (SELECT id FROM payb_accounts); " +
     "DELETE FROM public.payment_account_balances WHERE account_id IN (SELECT id FROM payb_accounts); " +
     // An entry on an account that stays (Rumazi's own) takes its part of that account's balance with it: a suite that runs later on
-    // the same database checks that every balance is its entries.
-    "WITH gone AS (DELETE FROM public.payment_ledger_entries WHERE transaction_id IN (SELECT id FROM payb_tx) OR account_id IN (SELECT id FROM payb_accounts) RETURNING account_id, amount_minor) " +
-    "UPDATE public.payment_account_balances b SET balance_minor = b.balance_minor - g.minor, entry_count = b.entry_count - g.n FROM (SELECT account_id, sum(amount_minor) AS minor, count(*) AS n FROM gone GROUP BY 1) g WHERE g.account_id = b.account_id; " +
+    // the same database checks that every balance is its entries. A balance exists only while there are entries, so when the last
+    // one goes the balance goes too, but only if its amount is theirs: a wrong one is still refused by pab_entry_count_positive.
+    "CREATE TEMP TABLE payb_gone AS SELECT account_id, sum(amount_minor) AS minor, count(*) AS n FROM public.payment_ledger_entries WHERE transaction_id IN (SELECT id FROM payb_tx) OR account_id IN (SELECT id FROM payb_accounts) GROUP BY 1; " +
+    "DELETE FROM public.payment_ledger_entries WHERE transaction_id IN (SELECT id FROM payb_tx) OR account_id IN (SELECT id FROM payb_accounts); " +
+    "DELETE FROM public.payment_account_balances b USING payb_gone g WHERE g.account_id = b.account_id AND b.entry_count = g.n AND b.balance_minor = g.minor; " +
+    "UPDATE public.payment_account_balances b SET balance_minor = b.balance_minor - g.minor, entry_count = b.entry_count - g.n FROM payb_gone g WHERE g.account_id = b.account_id; " +
     "DELETE FROM public.payment_transactions WHERE id IN (SELECT id FROM payb_tx); " +
     "DELETE FROM public.payment_accounts WHERE id IN (SELECT id FROM payb_accounts); " +
     "DELETE FROM public.payment_parties WHERE id IN (SELECT id FROM payb_parties); " +
-    "DROP TABLE payb_tx; DROP TABLE payb_accounts; DROP TABLE payb_parties; " +
+    "DROP TABLE payb_gone; DROP TABLE payb_tx; DROP TABLE payb_accounts; DROP TABLE payb_parties; " +
     "SET session_replication_role = origin; " +
     `DELETE FROM public.profiles WHERE id IN (${ids(input.profileIds)}); ` +
     `DELETE FROM auth.users WHERE id IN (${ids(input.profileIds)});`
