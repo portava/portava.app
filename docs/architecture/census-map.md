@@ -3766,3 +3766,19 @@ Nothing new is asked of the server. Each pin stands at the position that the ser
 - The tests draw the map and the legend together and compare sign and colour.
 - The pins, a chosen pin, the counts and the legend were looked at in the iOS simulator (iPhone 17e, iOS 26.5), in the real map component with sample objects. Not seen: a signed-in app with objects from a server, and a phone.
 - The web version of the map draws no pins. It asks the reader to open the app on a phone.
+
+## Owner decision (2026-12-31): a saved place stays gold beside an ordinary place. NO ROW MOVES
+
+Asked "Should a saved place stay gold where an ordinary place stands at the same spot?", the owner answered "Keep it gold" (2026-12-31).
+
+Section 31 of the specification suggests an order in which a relevant place stands above a saved place, and says that the lower one is hidden where two overlap. For these two kinds the decision goes before that order. It says nothing about other kinds, and they keep the order.
+
+The phone applies it (`travel-buddy-standalone/src/features/map/render/collision.ts:693#const ordered = savedAtItsSpot(`). The order itself is unchanged, on the phone and on the server. A saved place is judged right before the first ordinary place that it overlaps, so it stands where that pin would have stood. A place that is chosen, that Compass picked or that a route leads to is not an ordinary place, and its pin stays.
+
+| id | was | now | why |
+|---|---|---|---|
+| M42 | W | **W** | The sentence in the section above about a saved place and an ordinary place at one spot is out of date: the gold pin stays (`travel-buddy-standalone/src/features/map/render/__tests__/collision.test.ts:791#a saved place stays where an ordinary place stands at the same spot`, `travel-buddy-standalone/app/map/__tests__/layerFilteredMarkers.component.test.tsx:393#draws the gold pin, and both keep their card`). What is left is the Passport stamp. **What turns it back:** the owner accepts the stamp artwork for Passport, or stamps are drawn with the gold marker. |
+| M241 | C | **C** | The twelve tiers and their order are as before (`travel-buddy-standalone/src/features/map/render/__tests__/collision.test.ts:802#the ladder itself is as §31 suggests`). |
+| M242 | C | **C** | The lower one is still hidden where two overlap, with the one exception that the owner decided. Nothing is lost or doubled, and at one and the same spot no other pin changes (`travel-buddy-standalone/src/features/map/render/__tests__/collision.test.ts:818#no other pin changes`). |
+
+The headline stays 247 C, 37 W, 4 N and 5 CV of 293. Judged from the code and its tests; this change was not looked at on a device.
