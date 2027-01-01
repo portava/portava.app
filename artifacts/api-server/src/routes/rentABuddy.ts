@@ -6168,7 +6168,7 @@ router.post("/rent-a-buddy/dashboard/packages", async (req, res) => {
 
   const { data, error } = await serviceClient.from("rent_buddy_packages").insert({
     buddy_id: (bp as any).id, title, description: description ?? null, category,
-    duration_h: durationH, price_usd: priceUsd, max_group: maxGroup, is_active: true,
+    duration_h: durationH, price_usd: priceUsd, max_group: maxGroup, is_active: true, deposit_required: false, deposit_percent: 0, // named, because the columns' own defaults ask for 20 percent
     stops: Array.isArray(stops) ? stops.filter((s: unknown) => typeof s === "string" && s).slice(0, 20) : [],
     meetup_rules: typeof meetupRules === "string" && meetupRules ? meetupRules.slice(0, 2000) : null,
     updated_at: new Date().toISOString(),

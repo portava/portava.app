@@ -29,7 +29,7 @@ const EXPIRY_OPTIONS = [
 
 const PAYMENT_MODES = [
   { label: 'Full in-app', key: 'full_in_app' },
-  { label: 'Deposit + cash', key: 'deposit_plus_cash' },
+  { label: 'All in cash', key: 'deposit_plus_cash' }, // the stored word for cash; no offer asks for a deposit (owner decision 2026-10-04)
 ] as const;
 
 /** Rows left empty are no stops. A row with only one half stays, so that it is refused and not lost. */
@@ -50,17 +50,17 @@ export default function OfferCreate() {
   const [effort,setEffort]=useState('');const effortId=useRef('');
   const recordEffort=async(outcome:'submitted'|'abandoned')=>{if(!request?.gap||!effort.trim())return;effortId.current||=uuid.v4();return rabProduct('proposal-effort',{id:effortId.current,request:requestId,seconds:Math.round((typedNumber(effort)??NaN)*60),outcome});};
   const [proposedPriceUsd, setProposedPriceUsd] = useState('');
-  const [depositAmountUsd, setDepositAmountUsd] = useState('');
   const [meetupLocation, setMeetupLocation] = useState('');
   const [message, setMessage] = useState('');
   const [includedServices, setIncludedServices] = useState('');
   const [paymentMode, setPaymentMode] = useState<'full_in_app' | 'deposit_plus_cash'>('full_in_app');
   const [expiresInHours, setExpiresInHours] = useState(12);
   const submitLockRef = useRef(false);
-  const form = JSON.stringify([route, required, optional, proposedPriceUsd, depositAmountUsd, meetupLocation, message, includedServices, paymentMode, expiresInHours]);
+  const form = JSON.stringify([route, required, optional, proposedPriceUsd, meetupLocation, message, includedServices, paymentMode, expiresInHours]);
   const check = useSentCheck(form), { look, clear } = check;
-  const price = typedNumber(proposedPriceUsd), deposit = paymentMode === 'deposit_plus_cash' && depositAmountUsd.trim() ? typedNumber(depositAmountUsd) : 0;
-  const cashDue = paymentMode === 'deposit_plus_cash' ? Math.max(0, Math.round((price ?? 0) * 100) - Math.round((deposit ?? 0) * 100)) / 100 : 0;
+  const price = typedNumber(proposedPriceUsd);
+  const inCash = paymentMode === 'deposit_plus_cash';
+  const cashDue = inCash ? Math.round((price ?? 0) * 100) / 100 : 0;
 
   useEffect(() => {
     async function init() {
@@ -94,7 +94,6 @@ export default function OfferCreate() {
       Alert.alert('Missing info', 'Please enter a proposed price.');
       return;
     }
-    if (deposit === null) { Alert.alert('Check the deposit', 'Enter it as an amount, for example 20 or 12.50.'); return; }
     submitLockRef.current = true;
     setSubmitting(true); clear();
     try {
@@ -102,7 +101,6 @@ export default function OfferCreate() {
         ...(request?.gap?{proposedStart:route.start,proposedEnd:route.end,gapPlan:{finishArea:request.gap.shared.finishArea,expensesMinor:Number(route.expenses),fallback:route.fallback,
           stops:[...stopsOf(required,true),...stopsOf(optional,false)]}}:{}),
         proposedPriceUsd: price,
-        depositAmountUsd: paymentMode === 'deposit_plus_cash' ? deposit : undefined,
         cashBalanceDue: cashDue,
         meetupLocation: meetupLocation.trim() || undefined,
         message: message.trim() || undefined,
@@ -121,7 +119,7 @@ export default function OfferCreate() {
       submitLockRef.current = false;
       setSubmitting(false);
     }
-  }, [request,effort,route,required,optional,requestId, price, deposit, cashDue, meetupLocation, message, includedServices, paymentMode, expiresInHours, look, clear]);
+  }, [request,effort,route,required,optional,requestId, price, cashDue, meetupLocation, message, includedServices, paymentMode, expiresInHours, look, clear]);
 
   const header = <BuddyPageHeader inColumn title="Create Offer" onBack={() => returnToPreviousScreen('/(rent-a-buddy)/buddy-dashboard/requests-inbox')} />;
 
@@ -170,14 +168,8 @@ export default function OfferCreate() {
       <View style={s.field}>
         <AskLabel>Payment mode</AskLabel>
         <Choices options={PAYMENT_MODES} chosen={paymentMode} onPick={setPaymentMode} />
+        {inCash ? <Words as="strong">{`Your traveler pays you ${cashDue > 0 ? `$${cashDue.toFixed(2)}` : 'the whole price'} in cash at the end of the session. Never ask for it upfront.`}</Words> : null}
       </View>
-
-      {paymentMode === 'deposit_plus_cash' ? (
-        <View style={s.field}>
-          <FieldBox label="Deposit amount (USD)" accessibilityLabel="Deposit amount, dollars" placeholder="e.g. 20" keyboardType="decimal-pad" style={s.price} value={depositAmountUsd} onChangeText={setDepositAmountUsd} />
-          {cashDue > 0 ? <Words as="strong">Cash balance due at meetup: ${cashDue.toFixed(2)}</Words> : null}
-        </View>
-      ) : null}
 
       <FieldBox label="Meetup location" placeholder="Suggest a public meeting point…" value={meetupLocation} onChangeText={setMeetupLocation} />
       <FieldBox label="Message to traveler" placeholder="Introduce yourself, describe your plan…" value={message} onChangeText={setMessage} multiline numberOfLines={3} style={s.tall} />

@@ -120,7 +120,7 @@ import { syncFavoritesCount } from "../services/rentBuddy/ReliabilityCounters.js
 import { ADDON_ALLOWED_STATUSES, UPCOMING_STATUSES } from "../lib/rentBuddyBookingStatus.js"; import { REQUEST_NOTE_WORDS } from "../lib/rentaBuddyScanner.js";
 import {
   getPricingSuggestion,
-  calculateDeposit,
+  calculateDeposit, splitBookingPayment,
   getBookingExpiresAt,
 } from "../services/rentBuddy/PricingService.js";
 import {
@@ -197,8 +197,8 @@ function mapPackage(row: any) {
     maxGroup: row.max_group ?? 1,
     maxGroupSize: row.max_group ?? 1,
     isActive: row.is_active,
-    depositRequired: row.deposit_required,
-    depositPercent: row.deposit_percent,
+    depositRequired: false, // no booking takes a deposit, whatever an older row or
+    depositPercent: 0, // the default of the column (20) says; neither was ever charged
     paymentModesAllowed: row.payment_modes_allowed ?? ['full_in_app'],
     includedStops: row.included_stops ?? [],
     includedServices: row.included_services ?? [],
@@ -1394,13 +1394,13 @@ router.post("/rent-a-buddy/requests/:requestId/offers", async (req, res) => {
   if (req_.traveler_id === user.id) return sendError(res, 'invalid_payload', "Cannot offer on your own request.");
 
   const {
-    proposedPriceUsd, depositAmountUsd, cashBalanceDue,
+    proposedPriceUsd, depositAmountUsd,
     proposedStart, proposedEnd, meetupLocation, message,
     includedServices, addonsOffered, paymentMode, expiresInHours,
   } = req.body ?? {};
 
   if (!proposedPriceUsd) return sendError(res, 'invalid_payload', "proposedPriceUsd is required.");
-
+  if (asksForDeposit(depositAmountUsd)) return sendError(res, 'invalid_payload', NO_DEPOSIT);
   const expiresAt = new Date(
     Date.now() + (expiresInHours ?? 12) * 60 * 60 * 1000
   ).toISOString();
@@ -1413,8 +1413,8 @@ router.post("/rent-a-buddy/requests/:requestId/offers", async (req, res) => {
       buddy_profile_id: buddyProfile.id,
       buddy_user_id: user.id,
       proposed_price_usd: proposedPriceUsd,
-      deposit_amount_usd: depositAmountUsd ?? 0,
-      cash_balance_usd: cashBalanceDue ?? 0,
+      deposit_amount_usd: 0,
+      cash_balance_usd: splitBookingPayment(proposedPriceUsd, paymentMode === "deposit_plus_cash" ? "none" : "full").cashBalanceUsd,
       proposed_start: proposedStart ?? null,
       proposed_end: proposedEnd ?? null,
       meetup_location: meetupLocation ?? null,
@@ -1656,7 +1656,7 @@ router.post("/rent-a-buddy/me/packages/v2", async (req, res) => {
     includedStops, includedServices, addonIds, isActive,
   } = req.body ?? {};
 
-  if (!title || !category || !priceUsd) return sendError(res, 'invalid_payload', "title, category, priceUsd required.");
+  if (!title || !category || !priceUsd) return sendError(res, 'invalid_payload', "title, category, priceUsd required."); if (asksForDeposit(depositRequired) || asksForDeposit(depositPercent)) return sendError(res, 'invalid_payload', NO_DEPOSIT);
   { const p = Number(priceUsd); if (!Number.isFinite(p) || p <= 0 || p > 100000) return sendError(res, 'invalid_payload', "priceUsd must be a positive number up to 100000."); }  // API-07
 
   if (!isGroupSize(maxGroup ?? 1)) return sendError(res, 'invalid_payload', NO_GROUP_SIZE);
@@ -1719,7 +1719,7 @@ router.patch("/rent-a-buddy/me/packages/v2/:packageId", async (req, res) => {
     includedStops, includedServices, addonIds,
   } = req.body ?? {};
 
-  const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  const patch: Record<string, unknown> = { updated_at: new Date().toISOString() }; if (asksForDeposit(depositRequired) || asksForDeposit(depositPercent)) return sendError(res, 'invalid_payload', NO_DEPOSIT);
   if (title !== undefined) patch.title = title;
   if (description !== undefined) patch.description = description;
   if (priceUsd !== undefined) patch.price_usd = priceUsd;
@@ -3265,3 +3265,7 @@ function answerPackageRequest(res: any, state: Exclude<PackageRequestState, { ki
   logger.error({ err: state.error }, "package booking: an earlier request could not be looked up");
   return sendError(res, "degraded_unavailable", "The booking could not be made. Please try again.");
 }
+
+/** The first release takes no deposit (owner decision 2026-10-04): an offer is paid in the app or in cash, always the whole price. */
+const NO_DEPOSIT = "Offers and packages can't ask for a deposit. Take the whole price in the app, or all of it in cash.";
+const asksForDeposit = (sent: unknown): boolean => sent !== undefined && sent !== null && Number(sent) !== 0;

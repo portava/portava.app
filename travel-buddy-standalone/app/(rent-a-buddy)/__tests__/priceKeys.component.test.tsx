@@ -73,23 +73,21 @@ it.each(KEYS)('an offer for %s asks for 12.50 dollars', async (typed) => {
   expect(calls('createBuddyOffer')).toEqual([['req-1', expect.objectContaining({ priceUsd: 12.5 })]]);
 });
 
-it.each([['80.30', '20.10'], ['80,30', '20,10']])('an offer for %s with a deposit of %s leaves 60.20 in cash', async (price, deposit) => {
+it.each([['80.30'], ['80,30']])('an offer for %s is paid whole, in cash or in the app: no deposit is asked for or sent', async (price) => {
   await render(<OfferCreate />); await settle();
+  expect(screen.queryByText(/deposit/i)).toBeNull();
+  await press('All in cash');
+  expect(screen.getByText('Your traveler pays you the whole price in cash at the end of the session. Never ask for it upfront.')).toBeTruthy();
   await type('e.g. 80', price);
-  await press('Deposit + cash');
-  await type('e.g. 20', deposit);
-  await press(/Send Offer|Submit Offer/i);
-  expect(calls('submitOffer')).toEqual([['req-1', expect.objectContaining({ proposedPriceUsd: 80.3, depositAmountUsd: 20.1, cashBalanceDue: 60.2 })]]);
-});
-
-it('a deposit that is no amount is not sent as none', async () => {
-  await render(<OfferCreate />); await settle();
-  await type('e.g. 80', '80');
-  await press('Deposit + cash');
-  await type('e.g. 20', '1,250');
-  await press(/Send Offer|Submit Offer/i);
-  expect(calls('submitOffer')).toEqual([]);
-  expect(Alert.alert).toHaveBeenCalledWith('Check the deposit', expect.any(String));
+  expect(screen.getByText('Your traveler pays you $80.30 in cash at the end of the session. Never ask for it upfront.')).toBeTruthy();
+  expect(screen.queryByText(/deposit/i)).toBeNull(); expect(screen.queryByPlaceholderText('e.g. 20')).toBeNull();
+  await press(/Send Offer/);
+  await press('Full in-app');
+  expect(screen.queryByText(/in cash at the end/)).toBeNull();
+  await press(/Send Offer/);
+  const sent = calls('submitOffer').map((c) => c[1]);
+  expect(sent.map((o) => [o.paymentMode, o.proposedPriceUsd, o.cashBalanceDue])).toEqual([['deposit_plus_cash', 80.3, 80.3], ['full_in_app', 80.3, 0]]);
+  for (const offer of sent) expect(offer).not.toHaveProperty('depositAmountUsd');
 });
 
 it.each(KEYS)('an hourly rate of %s is 12.50 dollars, and one that is no amount cannot be passed', async (typed) => {
