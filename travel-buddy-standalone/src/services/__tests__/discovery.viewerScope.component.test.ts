@@ -39,7 +39,7 @@ import {
   getCachedDiscoveryPlaces,
   isDiscoveryCacheFresh,
   getCommunityPlaces,
-  getDiscoveryCategoryCounts, getDiscoveryCategoryCountsBatch,
+  getDiscoveryCategoryCounts, getDiscoveryCategoryCountsBatch, forgetWithdrawnPlaces,
   _resetDiscoveryClientCache,
   _discoveryClientCacheSizeForTests,
 } from '../discovery.ts';
@@ -415,11 +415,38 @@ describe('an answer that nobody on the way may keep', () => {
     expect(forYou()).toBeNull();
   });
 
-  it('leaves a page of a walk unkept, as its route asks', async () => {
+  const walked = (n: number, walk: string) => getDiscoveryPlaces('Miami', 'places', FILTERS, n, null, null, null, null, null, null, null, null, false, walk);
+  const places = (anyAge = false) => getCachedDiscoveryPlaces('Miami', 'places', 25, 1, undefined, undefined, anyAge);
+
+  it('keeps the first page of a walk in the same way, so that opening a category takes nothing from For You', async () => {
     signInAs('user-x');
-    respond = () => kept({ ...page('node/1'), pageWalk: 'issued' });
-    expect((await getDiscoveryPlaces('Miami', 'places', FILTERS, 1, null, null, null, null, null, null, null, null, false, 'start')).ok).toBe(true);
-    expect(getCachedDiscoveryPlaces('Miami', 'places', 25, 1)).toBeNull();
+    respond = () => kept(page('node/1'));
+    await getDiscoveryPlaces('Miami', 'places', FILTERS); // counted for the tabs
+    respond = () => kept({ ...page('node/2'), pageWalk: 'issued' });
+    expect((await walked(1, 'start')).ok).toBe(true);
+    expect(places()?.places[0]?.id).toBe('node/2'); // the newer answer, without the token of its walk
+    expect(places()?.pageWalk).toBeUndefined();
+    respond = () => kept({ ...page('node/3'), pageWalk: null });
+    expect((await walked(2, 'issued')).ok).toBe(true);
+    expect(places()?.places[0]?.id).toBe('node/2');
+    setDiscoveryViewerFromSession('user-y');
+    expect(places(true)).toBeNull();
+  });
+
+  it('hands out an old page only when any age is asked for, and never one of another scope or a withdrawn place', async () => {
+    signInAs('user-x');
+    respond = () => kept({ ...page('db/1'), places: [...page('db/1').places, ...page('db/2').places], total: 2 });
+    await getDiscoveryPlaces('Miami', 'places', FILTERS);
+    const now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now + 5 * 60_000);
+    try {
+      expect(places()).toBeNull();
+      expect(places(true)?.places.map((place) => place.id)).toEqual(['db/1', 'db/2']); // also after the ordinary read
+      forgetWithdrawnPlaces(new Set(['1']));
+      expect(places(true)?.places.map((place) => place.id)).toEqual(['db/2']);
+      invalidateDiscoveryCaches(); // a block, a mute, "Not interested"
+      expect(places(true)).toBeNull();
+    } finally { clock.mockRestore(); }
   });
 });
 

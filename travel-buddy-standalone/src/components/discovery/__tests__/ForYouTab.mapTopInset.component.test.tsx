@@ -202,6 +202,29 @@ describe('ForYouTab — the map says that places were refused, with Compass pick
   });
 });
 
+// A pick carries no position. Alone on the map it left every signed-in reader with "0 places".
+describe('ForYouTab — the full map draws the places of the list beside the Compass picks', () => {
+  const drawn = () => (mockMapProps.at(-1)?.places as { name: string; lat: number | null }[]).filter(place => place.lat != null).map(place => place.name);
+
+  it('hands over the picks and the places, and is loading until the places came', async () => {
+    let finish!: (result: typeof PDE_PAGE) => void;
+    mockGetDiscoveryPlaces.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await render(<ForYouTab destination="Lisbon" onAddToPlan={jest.fn()} viewMode="map" />);
+    expect(mockMapProps.at(-1)).toMatchObject({ placesLoading: true }); // not "0 places": nobody has looked yet
+    expect(drawn()).toEqual([]);
+    await act(async () => { finish(PDE_PAGE); });
+    expect(mockMapProps.at(-1)).toMatchObject({ placesLoading: false, placesError: null });
+    expect(drawn()).toEqual(['Ranked First']);
+  });
+
+  it('CONTROL: the list still shows the picks alone', async () => {
+    await render(<ForYouTab destination="Lisbon" onAddToPlan={jest.fn()} />);
+    await act(async () => {});
+    expect(screen.getByText('card:Compass Cafe')).toBeTruthy();
+    expect(screen.queryByText('card:Ranked First')).toBeNull();
+  });
+});
+
 describe('ForYouTab — nothing chosen yet', () => {
   // The first tab of Discover, for somebody who keeps the location to themselves: both views were an empty page.
   it.each(['list', 'map'] as const)('offers cities to choose from instead of an empty %s', async (viewMode) => {

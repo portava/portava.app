@@ -266,9 +266,9 @@ describe('ForYouTab — the sections of the city say when a page behind them was
   const ALFAMA = [at('1', 'Cafe A'), at('2', 'Cafe B')];
   const again = jest.fn();
   const OPTIONS = { minRating: 4, lat: 38.72, lng: -9.14 };
-  /** What the cache holds for each category. Like the real one it answers the whole question only: a page that was counted with other filters is another page. */
-  const cached = (pages: Record<string, object | null>) => mockGetCachedDiscoveryPlaces.mockImplementation((city: string, category: string, radiusKm: number, page: number, mode: unknown, options: unknown) => (
-    city === 'Lisbon' && radiusKm === 15 && page === 1 && mode === 'food' && JSON.stringify(options) === JSON.stringify(OPTIONS) ? pages[category] ?? null : null));
+  /** What the cache holds for each category. Like the real one it answers the whole question only: a page that was counted with other filters is another page. An old one is handed out only to who takes any age. */
+  const cached = (pages: Record<string, object | null>, old = false) => mockGetCachedDiscoveryPlaces.mockImplementation((city: string, category: string, radiusKm: number, page: number, mode: unknown, options: unknown, anyAge: unknown) => (
+    city === 'Lisbon' && radiusKm === 15 && page === 1 && mode === 'food' && (!old || anyAge === true) && JSON.stringify(options) === JSON.stringify(OPTIONS) ? pages[category] ?? null : null));
   const tab = (short: string[] = [], counting = false) => (
     <ForYouTab destination="Lisbon" intentMode={'food' as never} onAddToPlan={jest.fn()} cityPages={{ radiusKm: 15, options: OPTIONS, short, counting, again }} />
   );
@@ -300,13 +300,13 @@ describe('ForYouTab — the sections of the city say when a page behind them was
     expect(said()).toEqual([true, true]);
   });
 
-  it('N9 opening a category takes its page out of the cache, and the notice stays', async () => {
-    cached({ food: { ...COMPLETE_PAGE, places: [...ALFAMA, at('3', 'Cafe C')], refusal: PARTIAL_REFUSAL }, places: { ...COMPLETE_PAGE, places: ALFAMA } });
-    const view = await render(tab(['food']));
+  it('N9 a category that is refused when it is opened takes its page with it, and that is said', async () => {
+    cached({ food: { ...COMPLETE_PAGE, places: [...ALFAMA, at('3', 'Cafe C')] }, places: { ...COMPLETE_PAGE, places: ALFAMA } });
+    const view = await render(tab());
     await act(async () => {});
     expect(screen.getByLabelText('Alfama, 3 places')).toBeTruthy();
-    expect(said()).toEqual([true, true]);
-    await view.unmount(); // another tab was opened, and its list asked for the page anew
+    expect(said()).toEqual([false, false]);
+    await view.unmount(); // its tab was opened, and the list got a refusal
     cached({ places: { ...COMPLETE_PAGE, places: ALFAMA } });
     await render(tab(['food']));
     await act(async () => {});
@@ -342,7 +342,7 @@ describe('ForYouTab — the sections of the city say when a page behind them was
     await act(async () => {});
     const asked = mockGetDiscoveryPlaces.mock.calls.length;
     await fireEvent.press(within(screen.getByTestId('city-neighborhoods-partial')).getByText('Try again'));
-    expect(again).toHaveBeenCalledTimes(1);
+    expect(again.mock.calls).toEqual([[false]]); // now, whatever the age of the round
     expect(mockGetDiscoveryPlaces.mock.calls.length).toBeGreaterThan(asked);
   });
 
@@ -368,11 +368,38 @@ describe('ForYouTab — the sections of the city say when a page behind them was
     expect(said()).toEqual([true, false]);
   });
 
-  it('N7 CONTROL: a refresh of whole pages does not count every category again', async () => {
+  it('N7 CONTROL: a refresh of whole pages counts every category again only when the round is old', async () => {
     cached({ food: { ...COMPLETE_PAGE, places: ALFAMA } });
     await render(tab());
     await act(async () => {});
     await act(async () => { screen.getByTestId('main-scroll').props.refreshControl.props.onRefresh(); });
-    expect(again).not.toHaveBeenCalled();
+    expect(again.mock.calls).toEqual([[true]]);
+  });
+
+  it('N11 a category that was short and has been read whole since is not missing any more', async () => {
+    cached({ food: { ...COMPLETE_PAGE, places: ALFAMA } });
+    await render(tab(['food']));
+    await act(async () => {});
+    expect(screen.getByLabelText('Alfama, 2 places')).toBeTruthy();
+    expect(said()).toEqual([false, false]);
+  });
+
+  it('N12 a page past its four minutes keeps the places that nobody gave; whoever gave one may be blocked by now', async () => {
+    const spot = (id: string) => ({ ...at('1', id), id });
+    const page = { ...COMPLETE_PAGE, places: [spot('node/1'), spot('way/2'), spot('db/3')] };
+    cached({ food: page }, true);
+    const view = await render(tab());
+    await act(async () => {});
+    expect(screen.getByLabelText('Alfama, 2 places')).toBeTruthy();
+    expect(said()).toEqual([false, false]); // nothing failed: a guest's round reads no page, and would never end the notice
+    expect(again.mock.calls).toEqual([[true]]); // whose round does read them gets the third place back by itself
+    await view.rerender(tab([], true));
+    await view.rerender(tab());
+    expect(again).toHaveBeenCalledTimes(1); // one question, not one for each answer
+    await view.rerender(tab(['food'])); // that round could not read the page
+    expect(said()).toEqual([true, true]);
+    cached({ food: page });
+    await view.rerender(tab([], true));
+    expect(screen.getByLabelText('Alfama, 3 places')).toBeTruthy();
   });
 });

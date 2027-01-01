@@ -311,7 +311,7 @@ interface DiscoveryCategoryTabProps {
   /** Kept for back-compat; no longer called by this component. */
   onFiltersChange?: (filters: DiscoveryFilters) => void;
   /** Called when the user pulls to refresh, after the re-fetch is initiated. */
-  onRefresh?: () => void;
+  onRefresh?: () => void; /** Told the category when its first page was refused: what was known of it is gone for For You too. Must not change. */ onShort?: (category: DiscoveryCategory) => void;
   /** Padding applied to the list top so first items clear the floating chrome overlay. 0 for map mode. */
   listTopInset?: number; /** Told how far the list has moved, so that what Discover floats over it leaves with it. */ onListScroll?: OnListScroll;
   /** Rows of the page that stand at the top of the list and scroll with it. */ strips?: React.ReactNode;
@@ -342,7 +342,7 @@ export function DiscoveryCategoryTab({
   listTopInset = 0, onListScroll, strips,
   bottomInset,
   mapBottomInset,
-  onRefresh,
+  onRefresh, onShort,
 }: DiscoveryCategoryTabProps) {
   const nearest = resolveNearestFetchCoords(filters.sortBy, userLat, userLng);
   const pageOptions = { ...filters, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng,
@@ -361,7 +361,7 @@ export function DiscoveryCategoryTab({
   const [page, setPage]             = useState(1);
   const [total, setTotal]           = useState(0);  const [moreRefused, setMoreRefused] = useState(false); const [partial, setPartial] = useState(false);  // DV-83: page ≥ 2 was REFUSED — see load(); §80: a page came back PARTIAL
   const [locationNudge, setLocationNudge] = useState(false); const [liveUnchecked, setLiveUnchecked] = useState(false);  // census-discovery §91 (A07): the served page's "now" claims were withheld (meta.liveSafety)
-  const loadingMore                 = useRef(false);
+  const loadingMore                 = useRef(false); const [remembered, setRemembered] = useState(false); // the list on the screen is from before: where it ends is not known until page 1 was read
   const loadIdRef = useRef(0); const pageRequest = useRef<AbortController | null>(null);  // the one read this list waits for
   const walk = useRef<string | null | undefined>(undefined);
   const [scopeRevision, setScopeRevision] = useState(0);
@@ -477,7 +477,7 @@ export function DiscoveryCategoryTab({
         return loadPage(1, currentFilters, true);
       }
       if (nextPage > 1) { setMoreRefused(true); return; }
-      setError(errorCopy(res.error, 'These places could not be loaded. Please try again.'));
+      setError(errorCopy(res.error, 'These places could not be loaded. Please try again.')); setRemembered(true); onShort?.(category);
       return;
     }
 
@@ -496,7 +496,7 @@ export function DiscoveryCategoryTab({
     // and is rendered. And this is page-1 only — a refused "load more" must not
     // replace a page of genuine results already on screen with a failure card.
     if (nextPage === 1 && res.data.refusal?.coverage === 'nothing') {
-      setError(REFUSED_COPY);
+      setError(REFUSED_COPY); onShort?.(category);
       setPlaces([]);
       setTotal(0); setPartial(false); setLiveUnchecked(false);
       return;
@@ -523,7 +523,7 @@ export function DiscoveryCategoryTab({
     walk.current = res.data.pageWalk;
 
     const filtered = applyClientFilters(res.data.places); const pagePartial = res.data.refusal?.coverage === 'partial'; setPartial((prev) => (nextPage === 1 ? pagePartial : prev || pagePartial)); // §80: page 1 decides; a later partial page keeps the line up
-    setTotal(res.data.total); setLiveUnchecked((prev) => (nextPage === 1 ? false : prev) || liveClaimsUnchecked(res.data));  // §91 (A07): a new page-1 query restates it; a later page can only add it
+    setTotal(res.data.total); setRemembered(false); setLiveUnchecked((prev) => (nextPage === 1 ? false : prev) || liveClaimsUnchecked(res.data));  // §91 (A07): a new page-1 query restates it; a later page can only add it
     // Replace on page-1 (new query), append on subsequent pages (pagination).
     setPlaces((prev) => { const shown = new Set(nextPage === 1 ? [] : prev.map((p) => p.id)); const fresh = filtered.filter((p) => !shown.has(p.id) && shown.add(p.id)); return nextPage === 1 ? fresh : [...prev, ...fresh]; });  // one card, one exposure per place: the set can shift between pages
     setPage(nextPage);
@@ -541,7 +541,7 @@ export function DiscoveryCategoryTab({
     } else {
       setPlaces([]);
     }
-    setPage(1);
+    setPage(1); setRemembered(cachedResult !== null);
     load(1, filters, cachedResult === null); // reset=true (skeleton) only on miss
     return () => { loadIdRef.current += 1; pageRequest.current?.abort(); };
   }, [destination, category, filters, ageFilter, customMinAge, customMaxAge, load, scopeRevision]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -601,7 +601,7 @@ export function DiscoveryCategoryTab({
   const cards = useCardsInView(); useGivenPlaceRecheck(cards, destination || null, places, removeWithdrawn);
   const hidden = useHiddenChoices(); const shown = places.filter((place) => !isHiddenCard(hidden, fromPlace(place))); const reachedEnd = walk.current === undefined ? places.length >= total : walk.current === null; useContentTiming('Discovery', shown.length > 0);
   const hidHere = places.length > 0 || hidden.category.has(category); const handleLoadMore = () => {
-    if (loadingMore.current || reachedEnd) return;
+    if (loadingMore.current || remembered || reachedEnd) return;
     loadingMore.current = true;
     load(page + 1, filters, false);
   };
@@ -643,7 +643,7 @@ export function DiscoveryCategoryTab({
             <Text accessibilityRole="header" style={styles.title}>{`${category.charAt(0).toUpperCase()}${category.slice(1)} in ${destination}`}</Text>
             {partial ? <Text style={styles.note} testID="discovery-category-partial">{listPartialNotice('places')}</Text> : null}
             {uncheckedNotice}
-          </View>}
+          {error ? <View style={styles.notUpdated}><DiscoveryNotice Icon={CloudOff} title="These places couldn't be updated" body={error} action={{ label: 'Try again', onPress: () => load(1, filters, true) }} /></View> : null}</View>}
           keyExtractor={(item) => item.id}
           renderItem={({ item, index }) => (
             <><VisibleRecommendation item={item.id} token={item.recommendationId}><PlaceCard
@@ -693,7 +693,7 @@ export function DiscoveryCategoryTab({
               <View style={styles.moreRefused} testID="discovery-category-more-refused">
                 <DiscoveryNotice Icon={CloudOff} title="The rest did not load" body={REFUSED_COPY} action={{ label: 'Try again', onPress: handleLoadMore }} />
               </View>
-            ) : reachedEnd && places.length > 0 ? (
+            ) : reachedEnd && !remembered && places.length > 0 ? (
               <Text style={styles.endText}>{shown.length === 1 ? '1 place found' : `${shown.length} places found`}</Text>
             ) : null
           }
@@ -715,7 +715,7 @@ const styles = StyleSheet.create({
   note: { fontSize: 14, lineHeight: 20, letterSpacing: -0.15, color: brand.secondary },
   list: { paddingTop: space.sm, paddingBottom: 130 },
   endText: { fontSize: 14, lineHeight: 19, fontWeight: '600', letterSpacing: -0.2, color: brand.secondary, textAlign: 'center', marginVertical: space.xl },
-  moreRefused: { marginVertical: space.xl },
+  moreRefused: { marginVertical: space.xl }, notUpdated: { marginTop: space.sm, marginHorizontal: -20 },
 });
 
 const nudge = StyleSheet.create({

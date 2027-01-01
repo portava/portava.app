@@ -45,7 +45,9 @@ jest.mock('../../../src/services/ownedApiRequest.ts', () => ({
   fetchOwnedApi: jest.fn(),
 }));
 const tabProps: Array<{ destination?: string; lat?: number | null; lng?: number | null }> = [];
-let mockCityPages: { short: string[]; counting: boolean; again: () => void }; // what the For You tab was last told about the round of counting
+let mockCityPages: { short: string[]; counting: boolean; again: (onlyIfOld?: boolean) => void };
+let mockOldPages = false;
+let mockListShort: (category: string) => void; // what the list of a category calls when it was refused // what the For You tab was last told about the round of counting
 
 // ── expo-router ───────────────────────────────────────────────────────────────
 jest.mock('expo-router', () => ({
@@ -192,7 +194,7 @@ jest.mock('../../../src/components/layover/LayoverModeSheet', () => ({ LayoverMo
 // NOTE: intentional stub — must stay exhaustive; the screen imports FilterStrip
 // + SORT_LABELS from this module too (missing exports crash the filters panel).
 jest.mock('../../../src/components/discovery/DiscoveryCategoryTab', () => ({
-  DiscoveryCategoryTab: ({ filters }: { filters: object }) => { mockListFilters.push(filters); return null; }, FilterStrip: Null, SORT_LABELS: {},
+  DiscoveryCategoryTab: ({ filters, onShort }: { filters: object; onShort: typeof mockListShort }) => { mockListFilters.push(filters); mockListShort = onShort; return null; }, FilterStrip: Null, SORT_LABELS: {},
 }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/discovery/PlaceDetailSheet', () => ({
@@ -237,6 +239,7 @@ jest.mock('../../../src/components/discovery/ForYouTab', () => {
   const { Text } = require('react-native');
   return {
     ForYouTab: (props: { destination?: string; lat?: number | null; lng?: number | null; cityPages: typeof mockCityPages; onAddToPlan: (card: object) => void }) => {
+      React.useEffect(() => { if (mockOldPages) props.cityPages.again(true); }, []); // the tab asks by itself when it opens with old pages
       mockForYouAdd = props.onAddToPlan; mockCityPages = props.cityPages;
       tabProps.push({ destination: props.destination, lat: props.lat, lng: props.lng });
       return (
@@ -515,6 +518,57 @@ describe('Category link', () => {
     expect(told()).toEqual([[], false]);
   });
 
+  it('tells the For You tab about a category that was refused when it was opened', async () => {
+    await renderHub();
+    expect(mockCityPages.short).toEqual([]);
+    await open(/^Food/);
+    await act(async () => { mockListShort('food'); });
+    await open(/^For You/);
+    expect(counts()).toHaveLength(1);
+    expect(mockCityPages.short).toEqual(['food']);
+  });
+
+  it('counts an old round again on the way back to For You and on a pull, and keeps the numbers meanwhile', async () => {
+    let now = Date.now(); const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      const view = await renderHub();
+      await act(async () => { mockCityPages.again(true); });
+      await open(/^Food/); await open(/^For You/);
+      expect(counts()).toHaveLength(1); // not old yet
+      now += 4 * 60_000 + 1;
+      await open(/^Food/);
+      expect(counts()).toHaveLength(1); // the pages are wanted on For You only
+      let finish!: (counts: object) => void;
+      answer().mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+      await open(/^For You/);
+      expect(counts()).toHaveLength(2);
+      expect(mockCityPages.counting).toBe(true);
+      expect(screen.getByText('Food · 12')).toBeTruthy(); // the same question: its last answer stands until the next one
+      await act(async () => { counts()[1][9]({ nightlife: 8 }); });
+      expect(screen.getByText('Nightlife · 8')).toBeTruthy();
+      expect(screen.getByText('Food · 12')).toBeTruthy();
+      await act(async () => { finish({ ...every, food: undefined, nightlife: 8 }); });
+      expect(screen.getByText('Food · 12')).toBeTruthy(); // not read this time: the last answer to the same question stays
+      await act(async () => { mockCityPages.again(true); });
+      expect(counts()).toHaveLength(3); // and a pull asks for it, however young that round is
+      await act(async () => { mockCityPages.again(true); });
+      expect(counts()).toHaveLength(3); // nothing is missing now
+      now += 4 * 60_000 + 1;
+      await act(async () => { mockCityPages.again(true); });
+      expect(counts()).toHaveLength(4);
+      now += 4 * 60_000 + 1;
+      await open(/^Food/);
+      mockCategory = 'for_you'; // a link leads back
+      await view.rerender(<DiscoveryHub />);
+      expect(counts()).toHaveLength(5);
+      now += 4 * 60_000 + 1;
+      await open(/^Food/);
+      mockOldPages = true;
+      await open(/^For You/); // the change of the tab and the tab itself both ask: one round
+      expect(counts()).toHaveLength(6);
+    } finally { clock.mockRestore(); mockOldPages = false; }
+  });
+
   it('says that every category is short when a round breaks off, and nothing for a number that a guest did not get', async () => {
     answer().mockRejectedValueOnce(new Error('offline'));
     await renderHub();
@@ -522,8 +576,23 @@ describe('Category link', () => {
     expect(mockCityPages.counting).toBe(false); // broken off is over too, or the sections would wait for ever
     answer().mockResolvedValueOnce({ ...every, beaches: undefined }); // the numbers of a guest come without any page
     await act(async () => { mockCityPages.again(); });
+    expect(screen.getByText('Food · 12')).toBeTruthy();
     expect(mockCityPages.short).toEqual([]);
     expect(mockCityPages.counting).toBe(false);
+    answer().mockRejectedValueOnce(new Error('offline'));
+    await act(async () => { mockCityPages.again(); });
+    expect(screen.getByText('Food · 12')).toBeTruthy(); // the same question, and nothing newer is known
+  });
+
+  it('shows no number of the city before when the round of the new one breaks off', async () => {
+    const view = await renderHub();
+    expect(screen.getByText('Food · 12')).toBeTruthy();
+    answer().mockRejectedValueOnce(new Error('offline'));
+    mockLocationState = { place: { city: 'Osaka', country: 'Japan' }, coords: { lat: 34.69, lng: 135.5 } };
+    await view.rerender(<DiscoveryHub />);
+    await act(async () => { await new Promise((done) => setTimeout(done, 600)); }); // longer than the pause before the counts
+    expect(counts()).toHaveLength(2);
+    expect(screen.getByText('Food')).toBeTruthy();
   });
 
   it('stops counting a city as soon as another one is chosen, and counts that one once it has settled', async () => {

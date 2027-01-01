@@ -101,6 +101,8 @@ jest.mock('../../DiscoveryWall', () => ({
   TravelerPicksSection: ({ picks }: { picks: { place: string }[] }) => picks.map((pick) => mockLine(pick.place)),
   prefillSavedPlaceIds: jest.fn(),
 }));
+// NOTE: the full map, one line for each pin.
+jest.mock('../DiscoveryMapView', () => ({ DiscoveryMapView: ({ places }: { places: { id: string; name: string }[] }) => places.map((place) => mockLine(`pin ${place.name}`)) }));
 // NOTE: intentional stubs — sheets, menus and sections that load for themselves; not under test.
 jest.mock('../PlaceDetailSheet', () => ({ PlaceDetailSheet: Null }));
 // NOTE: intentional stub — not under test.
@@ -142,8 +144,8 @@ const app = (...states: string[]) => act(async () => { for (const state of state
 const focus = () => act(async () => { for (const tell of [...listeners.focus]) tell(); });
 let clock = 0;
 
-async function openTab() {
-  await render(<NavigationContext.Provider value={page as never}><ForYouTab destination="Da Nang" onAddToPlan={jest.fn()} /></NavigationContext.Provider>);
+async function openTab(more: object = {}) {
+  await render(<NavigationContext.Provider value={page as never}><ForYouTab destination="Da Nang" onAddToPlan={jest.fn()} {...more} /></NavigationContext.Provider>);
   await settle();
 }
 
@@ -257,6 +259,17 @@ it.each(['granted', 'denied'])('reads the places again with the position of the 
   expect(mockSentAt.flat().every((value) => value === null)).toBe(true);
 });
 
+it('asks for the numbers of the tabs again when they are old, also when it comes back from another screen', async () => {
+  const again = jest.fn();
+  await openTab({ cityPages: { radiusKm: 15, options: {}, again } });
+  clock += 30_000;
+  await focus();
+  expect(again).not.toHaveBeenCalled();
+  clock += 61_000;
+  await focus();
+  expect(again.mock.calls).toEqual([[true]]); // the screen knows how old they are
+});
+
 it('asks nothing after a short absence or a system dialog', async () => {
   await openTab();
   asked();
@@ -270,6 +283,19 @@ it('asks nothing after a short absence or a system dialog', async () => {
 describe('while Compass’s own list is on the screen (the switch is off)', () => {
   beforeEach(() => { mockOnePipeline = false; });
   const REST = ['Compass', ...LISTS.filter((list) => list !== 'places')];
+
+  it('reads the page behind it on the return while the map draws it', async () => {
+    await openTab({ viewMode: 'map' });
+    expect(asked()).toEqual(['Compass', 'community', 'places']);
+    expect(screen.getByText('pin Mai’s rooftop')).toBeTruthy();
+    clock += 61_000;
+    mockServer.gone.add('mai');
+    await app('background', 'active');
+    await settle();
+    expect(asked()).toEqual(['Compass', 'community', 'places']);
+    expect(linesOf(/mai/i)).toBe(0);
+    expect(screen.getByText('pin Tom’s pier')).toBeTruthy();
+  });
 
   it('does not read the page behind it, and reads it once it takes the list’s place', async () => {
     await openTab();
