@@ -477,13 +477,34 @@ All 1,746 packaged entries also matched the ordinary-build controls.
 Gradle reported dependency metadata enabled for ordinary APKs and for
 bundles in both modes. Debug resource values matched with and without the
 flag and retained Metro host discovery. All 14 standalone script tests
-passed. No device tests were run for this pair.
+passed.
 
 The artifacts are in `.local/dec30/release-same-variant/`. The final pair
 is `apks/release-a.apk` and `apks/release-b.apk`. The reports are
 `evidence/comparison.json`, `evidence/metadata-check.json` and
 `control/evidence/metadata-delta.json`. The census log prefix is
 `same-release-final-`.
+
+### Galaxy A16 verification of the byte-identical pair, 31 December
+
+The Galaxy A16 (SM-A166U, ARM64, API 37) cold-started a fresh install
+of `release-a.apk` in 3,265 ms and a fresh install of `release-b.apk` in
+2,951 ms. Both installed APKs matched the SHA-256 above. Each started
+JavaScript and kept the same process alive for 30 seconds without a crash.
+
+The separate upload and Maestro APKs from `.local/dec30/release-pair-b55c/apks/`
+matched all 37 native libraries in both full apps. All six upload cases
+passed against local Storage. Cancellation left no stored object. Storage
+received another 3,973,120 bytes after Home and verified the complete
+4 MiB object. Maestro 2.14.0 passed all 28 steps in 55.377 seconds. Removing
+the last restaurant reset the saved filter to All, which stayed selected
+when the map reopened.
+
+Cleanup removed the test packages, drivers and port mappings and stopped
+both local services. The two existing apps retained their APK checksums,
+versions and installation timestamps. The device reports are in
+`.local/dec30/release-same-variant/evidence/galaxy-20261231-2123/`.
+The census log prefix is `same-release-galaxy-final-`.
 
 ### Supplemental database tests
 
