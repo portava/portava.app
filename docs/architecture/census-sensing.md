@@ -6717,3 +6717,7 @@ No verdict, no count and no sentence changes. Nothing was run on a device or on 
 
 - What changed is look and wording: the Compass tab, the consent and capture sections, the prompt settings, the app shell and the icon background colours in `travel-buddy-standalone/app.json`. The label of an unconfirmed source now reads "Traveler report, unverified" (`artifacts/api-server/src/lib/intelContracts.ts:59#firsthand_unverified: "Traveler report, unverified"`); no row quotes the old spelling.
 - What the rows rest on is in place. A Compass question carries an area only when it was chosen for that question (`travel-buddy-standalone/app/(tabs)/ai.tsx:250#const includeArea = !plan && !promptOverride && selectedArea`), the area location is asked for only from its own control (`travel-buddy-standalone/src/components/intel/SensingConsentSection.tsx:71#areaLocationAccess(true)`), and the acoustic control stays separate (`travel-buddy-standalone/src/components/intel/AcousticSensingSection.tsx:16#export function AcousticSensingSection`).
+
+## Postcard upload review, 31 December 2026
+
+The root layout changed only the comment on MediaUploadResumeSetup. Sensing still installs the same capture hooks and observes the same permissions and retention rules.

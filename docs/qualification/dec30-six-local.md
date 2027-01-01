@@ -433,6 +433,864 @@ python3 test_audit.py "$apks/full-a.apk" "$apks/full-b.apk"
 The saved results are `audit.json` and `tests.log`. The census log prefix
 is `dex-profile-final-`.
 
+### Byte comparison of two clean release APKs, 31 December
+
+Two independent issues affected the plain `release` variant even after
+the native paths were fixed.
+
+- React Native recorded a network address from the build host in
+  `react_native_dev_server_ip`. This was the only resource that changed
+  between the earlier plain release and a clean rebuild. The
+  [Expo plugin](../../travel-buddy-standalone/plugins/withAndroidNativePaths.js)
+  now sets that resource to `localhost` for release builds.
+- With that fix, two ordinary builds had identical ZIP contents and APK
+  v2 signatures. Only block `0x504b4453` differed. It matched Gradle's
+  `sdkDependencyData.pb` output. Android documents the
+  [optional Play dependency report](https://developer.android.com/build/dependencies).
+  For reproducibility checks, pass `-Prumazi.reproducibleApk=true`.
+  The flag omits this report from APKs only. Ordinary builds and app
+  bundles keep it.
+
+At `c217141d0b`, two fresh Expo prebuilds produced the same test-signed
+ARM64 QA app in separate directories. Both used Gradle 8.14.3, JDK 17,
+NDK 27.1.12297006 and the same key. The Gradle homes started with only
+downloaded dependencies. Each rebuilt the native code, JavaScript and
+Android resources from scratch. Both used this command in the prepared
+Android project.
+
+```sh
+gradle clean :app:assembleRelease -PreactNativeArchitectures=arm64-v8a \
+  --rerun-tasks --offline -Prumazi.reproducibleApk=true --no-daemon \
+  --max-workers=2 --no-parallel --no-build-cache --no-configuration-cache \
+  --console=plain --stacktrace
+```
+
+Run A completed in 9m 04s and run B in 8m 55s. Both executed 1,542 of
+1,576 actionable tasks. Gradle reported 34 up to date. Each APK passed
+signature verification and 16 KiB alignment checks. The two signed
+files matched byte for byte with `cmp`, including their signing blocks,
+ZIP metadata, all 37 ARM64 libraries, seven DEX files, both profile files
+and the Hermes bundle. Both were 108,986,680 bytes and had SHA-256
+`7036bbef1ddc97ad26fc8b9a55f9d69cb3d89addbbaa9b9a0c85d702a81763fc`.
+All 1,746 packaged entries also matched the ordinary-build controls.
+
+Gradle reported dependency metadata enabled for ordinary APKs and for
+bundles in both modes. Debug resource values matched with and without the
+flag and retained Metro host discovery. All 14 standalone script tests
+passed.
+
+The artifacts are in `.local/dec30/release-same-variant/`. The final pair
+is `apks/release-a.apk` and `apks/release-b.apk`. The reports are
+`evidence/comparison.json`, `evidence/metadata-check.json` and
+`control/evidence/metadata-delta.json`. The census log prefix is
+`same-release-final-`.
+
+### Galaxy A16 verification of the byte-identical pair, 31 December
+
+The Galaxy A16 (SM-A166U, ARM64, API 37) cold-started a fresh install
+of `release-a.apk` in 3,265 ms and a fresh install of `release-b.apk` in
+2,951 ms. Both installed APKs matched the SHA-256 above. Each started
+JavaScript and kept the same process alive for 30 seconds without a crash.
+
+The separate upload and Maestro APKs from `.local/dec30/release-pair-b55c/apks/`
+matched all 37 native libraries in both full apps. All six upload cases
+passed against local Storage. Cancellation left no stored object. Storage
+received another 3,973,120 bytes after Home and verified the complete
+4 MiB object. Maestro 2.14.0 passed all 28 steps in 55.377 seconds. Removing
+the last restaurant reset the saved filter to All, which stayed selected
+when the map reopened.
+
+Cleanup removed the test packages, drivers and port mappings and stopped
+both local services. The two existing apps retained their APK checksums,
+versions and installation timestamps. The device reports are in
+`.local/dec30/release-same-variant/evidence/galaxy-20261231-2123/`.
+The census log prefix is `same-release-galaxy-final-`.
+
+### Upload and Maestro inside both installed releases, 31 December
+
+The Galaxy A16 ran both suites on fresh installations of the signed
+`release-a.apk` and `release-b.apk` above. The same Android instrumentation
+runner checked the installed APK's SHA-256 before each suite and started
+the normal app in `com.passporttravelbuddy.qual.pairb55c.full`. The tests
+then imported the JavaScript modules from the running release. Both files
+still matched byte for byte after testing.
+
+| Full release | Upload cases | Bytes received after Home | Maestro steps | Flow time |
+| --- | ---: | ---: | ---: | ---: |
+| A | 6/6 | 3,973,120 | 28/28 | 53.831 s |
+| B | 6/6 | 3,989,504 | 28/28 | 53.873 s |
+
+The [upload cases](../../travel-buddy-standalone/modules/portava-background-upload/tests/device/DeviceHarness.tsx)
+used the release's transport and native upload service. The test clients
+trusted the local Storage certificate inside the instrumented process.
+Both cancellations from JavaScript left no stored object. Both background
+uploads delivered the complete 4 MiB file.
+
+The runner fixes separated the test assertion and module checks, imported
+the filesystem module directly and gave the synthetic Paris trip its own
+navigation stack. The [Maestro flow](../../travel-buddy-standalone/e2e/maestro/saved_places_filter_reset.yaml)
+kept each release process running at launch. All subsequent steps matched
+the original flow. The release's saved-places screen persisted Restaurants
+and reset to All after removal, including on reopening the map. This covers
+local trip data and local Storage. Hosted sign-in and live trips were outside
+the run.
+
+Cleanup removed the temporary packages, drivers and port mappings.
+The two existing apps retained their checksums, versions and installation
+timestamps. The runner, per-release logs and report are in
+`.local/dec30/release-same-variant/evidence/installed-20261231-2142/`.
+The census log prefix is `installed-pair-galaxy-final-`.
+
+### Normal app UI on both signed releases, 31 December
+
+On the Galaxy A16, each fresh installation opened the regular sign-in
+screen. A same-key Android test helper verified the installed APK hash
+and configured the app's HTTP clients to trust the local test certificate.
+It contained no JavaScript or screens. The Galaxy's trust settings stayed
+unchanged. A local test API supplied disposable accounts and trip data.
+
+Maestro completed **56 actions and assertions per APK**. It signed in,
+declined notifications and location, and opened Paris Trip through Trips
+and plans. Wishlist Map retained Restaurants on the second visit. After
+removing the bistro, All was selected immediately and on the third visit.
+The API returned only the park and museum on the last read.
+
+From New trip, Maestro opened Add cover photo and Choose from Library.
+The picker step matched all 48 visible tiles of the test image twice before
+selecting it. After the upload, Maestro verified the Change and Remove
+controls, removed the cover and checked that the picker control returned.
+Neither run published a trip.
+
+| Release | Sign-in through opening the picker | Cover checks | Upload response | Stored JPEG |
+| --- | ---: | ---: | ---: | ---: |
+| A | 198.275 s | 5.006 s | HTTP 201 | 16,478 bytes |
+| B | 192.242 s | 5.527 s | HTTP 201 | 16,478 bytes |
+
+Both [foreground uploads](../../travel-buddy-standalone/app/trip/new.tsx)
+sent the same 20,048 bytes. The checkout's `storeVerifiedMediaUpload`
+handler processed each JPEG. Both files read back from local Supabase
+Storage matched by SHA-256 and retained all 64 tiles at 1,024 × 768.
+The [transport switch](../../travel-buddy-standalone/src/services/media/uploadTransportFlag.ts)
+was off in this earlier pair. The six programmatic
+transport cases above are separate from this UI coverage.
+
+The final runs used the corrected Expo client lookup, local account-status
+response and first-run prompt handling. Cleanup removed the test album,
+temporary packages and port mappings. Both pre-existing apps retained
+their checksums, versions and installation timestamps. The flows, test
+client, fixture API and results are in
+`.local/dec30/release-same-variant/evidence/ui-20261231-2212/`.
+The census log prefix is `normal-ui-pair-final-`.
+
+### Background postcard uploads on both releases, 31 December
+
+The [postcard transport](../../travel-buddy-standalone/src/services/media/uploadTransportFlag.ts)
+now enables resumable transfers at launch. The foreground fallback remains
+available on devices without the native service. Trip covers and message
+attachments have their own transports.
+
+Each ARM64 QA APK used its corresponding clean Gradle build above as the
+native input. A control build of the old app reproduced the original Hermes
+bytecode exactly. Two independent Expo and Hermes builds of `5185532c70`
+produced the same new bytecode. After alignment and signing, A and B
+matched byte for byte. Only `assets/index.android.bundle` changed among
+1,746 entries. The other 1,745 entries include all 37 native libraries,
+the DEX files and the baseline profile.
+
+Both APKs have SHA-256
+`1e94429feff301d7a58980a0a1438cfb497b6e625e096c8255c279d764ded2af`.
+
+The Galaxy A16 ran the normal launcher activity and application bundle.
+A same-key instrumentation helper checked the installed file and provided
+test-only TLS trust for the local API, Expo FileSystem and native upload
+clients. Device trust settings stayed unchanged. Maestro signed in, opened
+Passport, chose the first-postcard action, opened Library and selected
+Only me before posting. The Android picker step selected the synthetic
+photo only after matching all 48 visible color tiles twice.
+
+Both runs used real signed PUTs to local Supabase Storage and the checkout's
+part listing, assembly and byte verification code. The account, slot,
+publication and Passport responses came from the local fixture. The API
+used the production 4 MiB part size. Android reported the upload service in
+the foreground while the launcher was visible.
+
+- **A** uploaded both parts. The server read 7,894,350 of 7,910,734 bytes
+  after Home appeared. Assembly finished while the launcher was visible.
+  The same app process completed publication on return.
+- **B** stored the first 4,194,304 bytes before the QA process stopped
+  during the second PUT. Remember me was off. Signing back into the same
+  account in a fresh process resumed the existing job. The next session
+  reported part 0 present and requested only the remaining 3,716,430 bytes.
+
+Each local account received one private postcard. Maestro verified both in
+Passport. Both stored images retained all 64 tiles and had SHA-256
+`6e924e02cc1831a71f9437284454305aa5ab5be6d93169a7903160664abb91b3`.
+These checks cover Android with a local backend. The iPhone run follows below.
+
+The first B recovery attempt waited at Android's second notification
+prompt until the signed URL expired. The fixture converted Storage's
+HTTP 400 to HTTP 500. The proxy now preserves the Storage response, and
+Maestro handles the second prompt. A fresh installation repeated the
+interruption and recovery with no extra foreground transition. All seven
+final Maestro flows passed, three on A and four on B.
+
+Cleanup removed the test packages, generated photo, album, Maestro
+drivers and port mappings. The two pre-existing apps retained their
+versions, installation times and APK checksums.
+
+Both TypeScript checks passed. The focused media runs passed 244 Node tests,
+141 media component tests, 56 composer tests and 70 API transport tests.
+The report and sanitized test inputs are in
+`.local/dec30/background-releases-20261231/evidence/galaxy-2246/`.
+The final census log prefix is `background-pair-final-`.
+
+### iPhone background upload and recovery, 31 December
+
+Both private postcards reached local Storage intact. The iPhone 13 Pro ran
+Rumazi Test with the isolated checkout's normal Expo Router entry and Hermes
+bundle from `d201f0c05e`. I used the test app's sign-in, Passport, postcard
+composer, Library and **Only me** controls with two synthetic accounts.
+
+**Draft restoration.** The first test exposed a stale absolute file URI. After
+an in-place update, the generated JPEG remained in the account's Documents
+folder but the composer could no longer open it. The fix resolves a generated
+filename under the same account in the current iOS container and retains that
+URI for publication. Both new tests failed before the fix. The updated build
+restored the original draft without reselecting the image.
+
+**Background transfer.** All three signed PUT requests started before Home.
+The app recorded entry into the background at 04:50:40.389 UTC on 1 January.
+Its half-second timer then paused for 33.518 seconds. Local Storage verified
+the three parts during that gap, the last at 04:51:13.793. The same process
+resumed at 04:51:13.908 and the server recorded publication at 04:51:14.172.
+The app returned to the foreground at 04:51:42.902. This is evidence of
+suspension from the app timer and storage receipts. The UI automation
+reported Home later than the lifecycle event, so the transfer log's
+`away` flag alone cannot establish timing for this run.
+
+**Interrupted transfer.** On a fresh pick of the same generated grid, the
+local proxy held back parts 1 and 2. Storage verified part 0 in the background.
+I terminated only the verified test app process, then updated the app in
+place with the same JavaScript and native code. After sign-in, the server
+reported 4,194,304 bytes received. The app automatically sent parts 1 and 2
+(4,194,304 and 8,517 bytes). It reused the original slot. Each account had
+one publication, one private postcard in Passport and an empty draft folder.
+Both 8,397,125-byte JPEGs matched all 64 samples and shared SHA-256
+`a055c39ea3133b0932364ea4c0fcad7cec0fd1c1c440296df6420c66f70e8d00`.
+
+**Scope.** The signed QA builds reused local iOS build objects. The installed
+Expo file system, picker and image manipulator sources matched the checkout.
+The temporary native code verified the local USB server certificate and
+recorded lifecycle events without requesting background time. A local HTTPS
+fixture handled synthetic sign-in and postcard state. It used local Supabase
+Storage and the API's part listing, assembly and verification code. Hosted
+services, the large video and locked-screen cases, Low Power Mode variants
+and the full OS matrix remain unverified. Process termination used Xcode.
+An app-switcher force-quit has different iOS restart behavior.
+
+**Cleanup and checks.** Photos confirmed removal of the generated grid.
+The test app was updated in place with the fixed bundle and the temporary
+native instrumentation removed. It opened to sign-in. Its local test endpoint
+was then shut down. The regular app's version, build and installation path
+were unchanged. The focused runs passed 131 service tests, 64 component tests
+and both TypeScript checks. The sanitized records and `verify.py` are in
+`.local/dec30/ios-background-20261231/evidence/`. The census log prefix is
+`ios-background-final-`.
+
+### Large iPhone videos, 1 January
+
+On the iPhone 13 Pro, Rumazi Test used the normal sign-in, Passport, Library
+and **Only me** controls. The build used the isolated checkout at `2be22fd46b`
+and the local HTTPS and Storage setup described above. Each pick was a silent,
+generated 1280 × 720 H.264 chart. The picker exported a different file for
+upload, so the size that matters for the device matrix is the exported size.
+
+| Duration | Source bytes | Exported bytes | Confirmed parts | Result |
+| --- | ---: | ---: | ---: | --- |
+| 42 s | 73,766,922 | 55,092,949 | 14 | Recovered from expired signed URLs |
+| 54 s | 94,782,287 | 70,780,375 | 17 | Completed in one session with Low Power Mode off |
+
+The first run held each batch long enough for eight signed links to expire.
+Storage returned HTTP 400. The app opened a fresh session and retained six
+confirmed parts (25,165,824 bytes). It resent only the eight missing parts.
+The second run applied the delay once across all batches. In each case the
+API transport assembled and verified the parts. Reading the stored object
+back produced the same SHA-256 as the assembled bytes. A container probe
+confirmed the duration and dimensions. Storage also returned the poster
+after a separate write. Passport showed one private publication per account.
+
+The remote lock gesture opened Siri setup. Both runs above used unlocked
+screens. The subsequent checks below used the same app bundle with a
+[foreground test helper](ios-uploads/README.md) linked only into Rumazi Test.
+
+The focused checks passed 131 service tests, 64 component tests, 67 API
+video tests and both TypeScript checks. The API tests used loopback networking.
+The local evidence and verifier are in
+`.local/dec30/ios-video-20270101/evidence/`.
+
+### Locked screen and Low Power Mode, 1 January
+
+The iPhone 13 Pro on iOS 27.2.1 finished a 54-second video upload while locked
+with Low Power Mode on. Storage accepted all 17 parts and the server recorded
+one new private publication. The client did not need a foreground transition.
+
+| Test | Low Power Mode | Lock evidence | Result |
+| --- | --- | --- | --- |
+| Build 21 | On | Unlocked throughout | 17 parts, one publication and a poster |
+| Build 22 | On | Locked through all 17 receipts and publication | 17 parts, one publication and a poster |
+
+Build 21 restored the draft after an in-place update. The USB sleep request
+returned successfully but the lock readings remained zero. Build 22 kept the
+screen awake during setup, then restored the normal idle timer for the upload.
+The test operator selected the generated clip in Library and verified **Only me**
+before publication. The test proxy delayed the first batch to allow time for
+Auto-Lock. The initial lock probe was unavailable, so the host sent the
+[one-shot signal](ios-uploads/README.md#run-a-locked-transfer) directly to
+the test container and sampled Xcode's passcode-required flag.
+
+On 1 January UTC, iOS signaled loss of protected data access at 06:02:35.807
+and background entry at 06:02:35.913. The lock samples stayed positive from
+06:02:36.032 through 06:02:58.580. The first and last storage receipts were at
+06:02:36.696 and 06:02:47.676. Six PUTs had started before lock. Eleven more
+began while locked, and the proxy read 47,678,935 of 70,780,375 bytes after
+lock confirmation. The app timer paused for 10.834 seconds. Low Power Mode
+remained on. The server verified the poster and recorded publication at
+06:02:49.886. After the owner unlocked the phone, Passport showed three
+private posts, up from two.
+
+The test app confirmed that Low Power Mode was back **off**. The cleanup
+helper verified removal of the generated 54-second clip from Photos using
+its recorded asset ID. Rumazi Test build 24 opened at sign-in with the same
+JavaScript bundle and the foreground keep-awake helper. This build omits the
+temporary USB certificate handler and lifecycle logger. The local services
+were stopped, so the test sign-in endpoint is offline. The regular Rumazi
+app retained its original version, build number and installation path.
+
+The three 54-second exports had different MP4 hashes. Each stored object
+matched the bytes assembled for its own run. Decoding all 1,620 frames of
+each file produced the same SHA-256 over the visible luma and chroma planes,
+`0bd39051ab0b4acc94d09ba5018a25be28353ba037f0a7bcecdceb8a5d608da6`.
+
+These runs use local services. The later tests below cover the app switcher
+and the locked screen with Low Power Mode off. The original lock samples,
+app events and verification report are in
+`.local/dec30/ios-video-20270101/evidence/`. The census log prefix
+is `ios-video-locked-`.
+
+### App-switcher recovery and lock with Low Power Mode off, 1 January
+
+Rumazi Test build 26 ran the isolated checkout at `07e625eefe` on the same
+iPhone 13 Pro. The normal Passport composer picked a generated 54-second
+video and used **Only me**. The local USB fixture and Storage setup matched
+the earlier tests. The temporary Photos helper initially exited at launch.
+Adding a scene delegate and scene configuration fixed the helper for iOS
+27.2.1. The full app already used scenes.
+
+**App-switcher force-quit.** Storage confirmed part 0 at 06:33:55.476 UTC.
+The proxy held six other requests open. Swiping the Rumazi Test card out
+of the app switcher produced a termination event at 06:34:35.361. Xcode
+confirmed the process was gone. The proxy closed the held requests after
+that confirmation. No further parts arrived and no publication occurred
+while the app was stopped.
+
+A new process launched 24.643 seconds after termination on the same
+installation. With Remember me off, the tester signed back in to the same
+synthetic account. The app requested a session for the original slot.
+Storage reported 4,194,304 bytes present. The app automatically uploaded
+parts 1 through 16, assembled the 70,780,375-byte video and published once
+at 06:36:54.702. Passport showed one private postcard. The tester did not
+reselect the video or resubmit the post.
+
+Two further attempts completed with the screen unlocked. The remote sleep
+gesture opened Siri setup and the system Auto-Lock interval was **Never**.
+Both attempts recovered when their signed URLs expired. Neither counts
+as a locked transfer.
+
+**Low Power Mode off.** With the owner's approval, the test used a
+30-second Auto-Lock interval. The proxy delayed the first batch of PUTs
+until the phone UI service reported a locked device. The first of 11
+`DEVICE_LOCKED` responses arrived at 06:54:32.801 UTC and the last at
+06:54:46.151. The maximum gap was under three seconds. All 17 Storage
+receipts fell between 06:54:34.937 and 06:54:39.277. Eleven PUTs began
+after lock confirmation. The proxy read 70,682,071 of 70,780,375 bytes
+after that confirmation. The server verified the poster, published at
+06:54:40.541 and returned four private postcards, up from three.
+
+The app entered the background at 06:54:12.781, about 28 seconds after
+the upload session opened. Its timer paused for 25.898 seconds. There was
+no foreground transition before publication and Low Power Mode remained
+off. Xcode reported `passcodeRequired=false` throughout, and protected
+data remained available. The phone UI service provided the screen lock
+evidence. This test does not establish behavior when protected data is
+unavailable with Low Power Mode off, or the two-second background timing
+in §37.3. The other OS versions remain open.
+
+**Integrity.** Both target uploads matched the SHA-256 of their respective
+assembled bytes on readback. Decoding each produced the same 1,620 frames
+as the reference clip. All 131 service, 64 component and 67 API tests passed.
+No production changes were required. The local evidence directory is
+`.local/dec30/ios-quit-20270101/evidence/`. Run `python3 check-report.py`
+in the extracted evidence archive to verify the results offline.
+
+**After unlock.** Passport showed all four private entries. Settings
+confirmed Auto-Lock was back to **Never**. The fixture helper confirmed
+Low Power Mode was off and verified removal of the generated clip by
+its recorded Photos identifier. Rumazi Test build 28 opened to sign-in
+with the foreground keep-awake helper and the same JavaScript bundle.
+The temporary USB certificate handler and logger were removed. The local
+services were stopped. The regular app retained its version, build number
+and installation path. The census log prefix is `ios-quit-checked-`.
+
+### Two-second backgrounding and passcode requirement, 1 January
+
+**Background entry took 1.462 seconds.** Rumazi Test build 30 used the
+isolated checkout at `f01a6fbb2a`, the same iPhone 13 Pro and the private
+USB fixture. The tester picked the generated 54-second video in Library
+and selected **Only me**. Low Power Mode was off. A one-shot observer
+in the test app timestamped touch-down on Publish, then declined the
+gesture so the normal composer handled it.
+
+| Event | Time on 1 January, UTC | Source |
+| --- | --- | --- |
+| Publish touch-down | 07:36:27.719 | Test app |
+| Entered background | 07:36:29.181 | Test app |
+| First locked screen observation | 07:37:07.682 | iPhone UI service |
+| First and last of 17 verified parts | 07:37:18.574 to 07:37:23.249 | Storage proxy |
+| Private publication | 07:37:27.363 | Local server |
+| Last locked screen observation | 07:37:32.082 | iPhone UI service |
+
+The host opened Settings when the server created the private post.
+Both timing endpoints use the device clock. The proxy delayed the first
+batch for up to 47.7 seconds. Rumazi Test's half-second timer paused for
+54.237 seconds. All 17 parts, the poster and publication completed before
+the app returned to the foreground. The UI service reported 15 locked
+observations. Xcode's passcode-required flag stayed false, so this run
+establishes timing and screen lock only.
+
+The first attempt was excluded from the timing result. The launch command
+put the device argument after the bundle identifier and exited with code 64.
+The fallback switch took 22 seconds from touch-down. The corrected command
+puts all options before the bundle identifier.
+
+**Passcode-required lock.** The owner confirmed the timed run required
+a passcode to unlock. Xcode had returned false during that transfer.
+A separate upload therefore tested the requirement directly. The test
+released the foreground idle timer after the first signed PUT. iOS
+locked from Rumazi Test with Auto-Lock set to 30 seconds. The app entered
+the background 27.852 seconds after the tap. Low Power Mode stayed off.
+
+| Event | Time on 1 January, UTC |
+| --- | --- |
+| Protected data will become unavailable | 07:48:49.872 |
+| First confirmed passcode requirement | 07:48:49.964 |
+| First and last of 17 verified parts | 07:48:52.302 to 07:48:56.664 |
+| Private publication | 07:48:59.030 |
+| First sample with protected data unavailable | 07:49:00.321 |
+| Final passcode-required sample started | 07:49:03.776 |
+
+All 17 consecutive Xcode samples in that interval reported
+`passcodeRequired=true`. Eleven PUTs began after lock confirmation. The
+proxy read 70,682,071 of 70,780,375 bytes after that point. The app
+remained in the background. The sampled loss of protected data access
+came after publication, so this run does not establish whether assembly
+would finish with that data already unavailable.
+
+**Verification.** Each of the two target runs used one upload session.
+Storage readback matched the assembled bytes. Both exports matched the
+reference across all 1,620 decoded frames. Each produced one poster and
+one new private postcard. The offline checks rejected copies with a late
+background transition, no passcode requirement or a missing part. The
+focused checks passed 131 service, 64 component and 67 API tests, plus
+both TypeScript checks. No production upload changes were required.
+
+The local evidence archive is
+`.local/dec30/ios-timing-20270101/upload-checks.zip`. After extracting
+it, run `python3 check-report.py` for the measured results and
+`python3 test-verifier.py` for the negative tests. The census log prefix
+is `ios-timing-checked-`.
+
+**Cleanup.** After unlock, Passport showed three private entries including
+the control. Settings confirmed Auto-Lock was back to **Never**. Low Power
+Mode remained off. The helper verified removal of the generated clip by
+Photos identifier. Rumazi Test build 32 opened at sign-in with the same
+JavaScript bundle and the foreground keep-awake helper. The temporary
+timing observer, USB certificate handler and logger were removed. The
+local services were stopped. The regular app retained its original
+version, build number and installation path.
+
+### Combined iPhone upload, 1 January
+
+**One upload passed both checks.** Rumazi Test build 34 from
+`ccc50d5178` ran on the iPhone 13 Pro with Low Power Mode off. The
+tester selected a generated 54-second video in Library, chose **Only me**
+and tapped **Publish postcard** once. The app entered the background
+**1.398 seconds** after touch-down. Xcode then reported
+`passcodeRequired=true` in 23 consecutive samples spanning all 17 part
+receipts, assembly, poster storage and the single private publication.
+
+| Event | Time on 1 January, UTC |
+| --- | --- |
+| Publish touch-down | 09:13:59.743 |
+| Background entry in the same app process | 09:14:01.141 |
+| First passcode-required sample returned | 09:14:27.544 |
+| First and last verified part receipts | 09:14:29.785 to 09:14:34.259 |
+| Assembled video read back | 09:14:36.537 |
+| Poster read back | 09:14:36.858 |
+| Private post published | 09:14:36.923 |
+| First sample with protected data unavailable | 09:14:37.468 |
+| Last passcode-required sample started | 09:14:42.145 |
+
+The host switched to Settings as soon as the local API created the post.
+Both timing endpoints came from the test app's clock. Auto-Lock was set
+to 30 seconds. The USB proxy paused the first six PUTs after their first
+chunks until Xcode confirmed the passcode requirement. Eleven PUTs began
+after confirmation. The proxy read 70,682,071 of 70,780,375 bytes after
+that point. The UI service also reported the screen locked. Rumazi Test
+stayed in the background through publication.
+
+The first observation of protected data being unavailable came 0.545
+seconds after publication. The
+[follow-up run](#iphone-assembly-with-protected-data-unavailable-1-january)
+checked the state before assembly began.
+
+**Integrity.** One post ID and one media ID linked the 17 receipts to a
+single upload session. Storage readback matched the assembled video and
+poster. The [picker settings](../../travel-buddy-standalone/src/lib/media/normalizeUpload.ts)
+request a compatible H.264 export. All 1,620 decoded frames matched the
+earlier iPhone export. Compared directly with the generated source,
+the export preserved every presentation timestamp and the 1280 × 720
+dimensions. Re-encoding changed pixel values, with an aggregate YUV
+peak signal-to-noise ratio of 36.388 dB. The server returned one new
+private postcard. No upload code changes were needed.
+
+The archive at `.local/dec30/ios-combined-20270101/upload-checks.zip`
+contains the measurements and offline checks. After extraction,
+`python3 check-report.py` reproduces the results. `python3 test-verifier.py`
+rejects a late background transition, a missing passcode requirement,
+a missing receipt and receipts from another post or media slot. The
+131 service, 64 component and 67 API tests passed, along with both
+TypeScript checks. The census log prefix is `ios-combined-checked-`.
+
+**Cleanup.** After unlock, Passport showed one private video. Settings
+confirmed Auto-Lock was back to **Never**. Low Power Mode remained off.
+The helper verified removal of the generated clip by its Photos ID.
+Rumazi Test build 36 opened at sign-in with the same JavaScript bundle
+and the foreground keep-awake helper. The timing observer and local
+certificate handler were removed. The regular app retained its version,
+build number and installation path. The local services were stopped.
+
+### iPhone assembly with protected data unavailable, 1 January
+
+**Passed in one upload.** Rumazi Test build 38 from `b2a9921cef` entered
+the background **1.337 seconds** after the Publish tap. The iPhone 13 Pro
+reported protected data unavailable **0.509 seconds before assembly**
+and **8.216 seconds before publication**. All 19 readings from the first
+unavailable sample through the first sample after publication reported
+`UIApplication.protectedDataAvailable == false`.
+
+The test used the normal Passport composer, a generated 54-second video
+from Library and **Only me**. Low Power Mode was off. The host switched
+to Settings when the private API created the post. Auto-Lock was set to
+30 seconds. The USB proxy paused the initial six PUTs until 10.942
+seconds after Xcode first confirmed the passcode requirement. Eleven more
+PUTs started after lock confirmation.
+
+| Event | Time on 1 January, UTC |
+| --- | --- |
+| Publish touch-down | 09:43:33.035 |
+| Same process entered the background | 09:43:34.372 |
+| First passcode-required sample returned | 09:44:00.800 |
+| First and last of 17 verified receipts | 09:44:14.597 to 09:44:19.877 |
+| Server received the assembly request | 09:44:20.042 |
+| First two readings with protected data unavailable | 09:44:20.057 and 09:44:20.131 |
+| Host received the app log containing both readings | 09:44:20.514 |
+| Server began assembling the parts | 09:44:20.566 |
+| Assembled video read back | 09:44:27.936 |
+| Poster read back | 09:44:28.209 |
+| Private post published | 09:44:28.273 |
+| First reading after publication, still unavailable | 09:44:28.695 |
+| Final passcode-required sample started | 09:44:39.823 |
+
+The local server received the assembly request 15 ms before the first
+unavailable reading. It held that request for 524 ms. The host copied the
+app log over USB, checked both readings and a fresh positive passcode
+sample, then released the server to call `assembleParts`. The saved log
+from before assembly matches the start of the full lifecycle trace.
+This establishes the order independently of clock synchronization.
+This run covered assembly and publication. The
+[next run](#iphone-protected-data-before-the-assembly-request-1-january)
+measured the state before the app sent the request.
+
+**Verification.** Xcode returned 52 consecutive positive passcode samples.
+One post ID, media ID and upload session covered all 70,780,375 bytes.
+Storage readback matched the assembled video and poster. All 1,620
+decoded frames matched the prior iPhone export. The source and export
+also matched in frame timing and resolution. The app stayed in the
+background through the single private publication.
+
+The 131 service tests, 64 component tests and both TypeScript checks
+passed. The sandbox blocked the API suites' local listeners. All 67 API tests
+passed on rerun with loopback access. No production changes were needed.
+
+The archive at `.local/dec30/ios-protected-20270101/upload-checks.zip`
+includes the log captured before assembly, the full trace and the server
+events. After extraction, run `python3 check-report.py` to verify the
+measurements and `python3 test-verifier.py` to check ten altered copies.
+The census log prefix is `ios-protected-checked-`.
+
+**Cleanup.** After unlock, Passport showed exactly one private video.
+Settings confirmed Auto-Lock was back to **Never**. Low Power Mode
+remained off. The helper verified removal of the generated video by its
+Photos ID. Rumazi Test build 40 opened at sign-in with the foreground
+keep-awake helper and the same JavaScript bundle. The timing observer
+and USB certificate handler were removed. The regular app retained its
+version, build number and installation path. The local services stopped.
+
+### iPhone protected data before the assembly request, 1 January
+
+**Passed in one upload.** The iPhone 13 Pro first reported protected data
+unavailable **65.429 ms before** the app handed the assembly request to
+its HTTP handler. All 17 part callbacks reported the same state. The last
+callback preceded the handoff by **19.379 ms**. The app recorded 27
+consecutive unavailable readings through the first timer sample after
+publication.
+
+Rumazi Test build 42 used `a38bc622b6` and the normal Passport composer.
+The tester chose a generated 54-second video in Library, set **Only me**
+and tapped Publish once. The host switched to Settings, and the app
+entered the background in **1.211 seconds**. Low Power Mode was off.
+Auto-Lock was set to 30 seconds. The USB proxy held the initial PUTs
+until 13.010 seconds after Xcode confirmed a passcode requirement. The
+server began assembly immediately on receiving the request.
+
+| iPhone event | Device clock on 1 January, UTC | Protected data available |
+| --- | --- | --- |
+| Publish touch-down | 09:59:21.796779 | Yes |
+| App entered the background | 09:59:23.008203 | Yes |
+| First unavailable timer reading | 10:00:09.509815 | No |
+| First part callback | 10:00:09.545550 | No |
+| Final part callback | 10:00:09.555865 | No |
+| Immediately before the assembly HTTP handler | 10:00:09.575244 | No |
+| Handler returned with the assembly task resumed | 10:00:09.575515 | No |
+| Immediately before the publication HTTP handler | 10:00:11.313962 | No |
+| Handler returned with the publication task resumed | 10:00:11.315266 | No |
+| Next timer reading | 10:00:11.597029 | No |
+
+**How the order was verified.** A test-only observer sampled
+`UIApplication.protectedDataAvailable` on the main thread before Expo
+delivered each part completion and on either side of the React Native
+HTTP handler. The handler creates and resumes the URL session task.
+The observer forwarded each call once regardless of the reading. All
+intervals above use one process and one device clock. The server clock
+had an offset, so request order comes from the phone trace. Digests of
+the post and media IDs link the native calls to one upload session.
+
+**Checks.** All 17 receipts, assembly, poster storage and one private
+publication fell within 47 consecutive positive Xcode passcode samples.
+The app remained in the background. Storage readback verified 70,780,375
+bytes and the poster. All 1,620 decoded frames matched the earlier iPhone
+export. The generated source and export had the same dimensions and
+presentation timestamps. All 131 service, 64 component and 67 API tests
+and both TypeScript checks passed. No production code changes were needed.
+
+The archive at `.local/dec30/ios-presend-20270101/upload-checks.zip`
+contains the observer excerpt, lifecycle trace and receipts. After
+extraction, run `python3 check-report.py` and `python3 test-verifier.py`.
+The negative tests use the phone's own timestamps to change its event
+sequence. All 16 altered cases were rejected. The census log prefix is
+`ios-presend-checked-`.
+
+**Cleanup.** After unlock, Passport showed one private video. Settings
+confirmed Auto-Lock was back to **Never**. Low Power Mode remained off.
+The helper verified removal of the generated clip by its Photos ID.
+Rumazi Test build 44 opened at sign-in with the same JavaScript bundle
+and the foreground keep-awake helper. The temporary observer and USB
+certificate handler were removed. The regular app retained its version,
+build number and installation path. The local services were stopped.
+
+### iPhone assembly request in Low Power Mode, 1 January
+
+**One upload passed all three checks.** Rumazi Test build 46 from
+`b26080b0f1` entered the background **1.240 seconds** after touch-down.
+Low Power Mode was on at all 34 observations from the tap through the
+first sample after publication. The first observation of protected data
+being unavailable came **81.894 ms before** the app handed the assembly
+request to its HTTP handler. All 17 part callbacks reported unavailable,
+including the final callback **14.345 ms before** that handoff.
+
+The tester chose the generated 54-second video through Passport and
+Library on the iPhone 13 Pro. The composer showed **Only me** before
+and after turning on Low Power Mode in Settings. The app confirmed
+Low Power Mode before the single Publish tap. The host switched to
+Settings when the local API created the private post. The USB proxy
+held the first PUTs until 13.447 seconds after Xcode confirmed the
+passcode requirement. Assembly began as soon as the request arrived.
+
+| Event | iPhone clock on 1 January, UTC | Protected data available |
+| --- | --- | --- |
+| Publish touch-down | 10:16:02.273734 | Yes |
+| App entered the background | 10:16:03.513471 | Yes |
+| First unavailable timer reading | 10:16:49.826402 | No |
+| First part callback | 10:16:49.882831 | No |
+| Final part callback | 10:16:49.893951 | No |
+| Immediately before the assembly HTTP handler | 10:16:49.908296 | No |
+| Handler returned with the assembly task resumed | 10:16:49.908603 | No |
+| Immediately before the publication HTTP handler | 10:16:51.292028 | No |
+| Handler returned with the publication task resumed | 10:16:51.293298 | No |
+| First timer sample after publication | 10:16:51.420762 | No |
+
+The [native observer](ios-uploads/README.md#check-protected-data-before-the-app-sends-an-assembly-request)
+recorded 26 consecutive unavailable readings. The timing comparison uses
+one process and one iPhone clock. The server clock had a separate offset.
+Digests of the post and media IDs matched the native requests to the
+server receipts. The app stayed in the background through publication.
+
+**Checks.** Xcode reported 48 consecutive positive passcode samples
+spanning the 17 verified parts, assembly, poster and single private
+publication. Storage verified all 70,780,375 bytes and the poster. All
+1,620 decoded frames matched the earlier iPhone export. Resolution and
+frame timestamps matched the generated source. The 131 service tests,
+64 component tests, 67 API tests and both TypeScript checks passed.
+No production changes were needed.
+
+The archive at `.local/dec30/ios-lowpower-presend-20270101/upload-checks.zip`
+contains the observer excerpt, traces, verification scripts and census
+logs. After extraction, run `python3 check-report.py` to reproduce the
+measurements and `python3 test-verifier.py` to check 25 altered cases.
+The verifier also rejected the previous run with Low Power Mode off.
+The census log prefix is `ios-lowpower-presend-checked-`.
+
+**Cleanup.** Passport showed one private video after unlock. Settings
+and the app confirmed Low Power Mode was off again. Auto-Lock returned
+to **Never**. The helper verified removal of the generated clip by
+its Photos ID. Rumazi Test build 48 opened at sign-in with the same
+JavaScript bundle and the foreground keep-awake helper. The temporary
+observers and USB certificate handler were removed. The regular app
+retained its version, build number and installation path. The private
+services were stopped.
+
+### iPhone protected data before the first video part, 1 January
+
+**Passed on the iPhone 13 Pro.** Rumazi Test build 50 from `b29bc3cd2d`
+entered the background **1.165 seconds** after the Publish tap. Protected
+data was unavailable **1.009 seconds before** the app registered its first
+video upload task. All 17 tasks were still suspended with zero bytes sent
+and received at their individual checks. Each first progress callback and
+each completion also reported unavailable. Low Power Mode was on at all
+254 device observations from touch-down through the first sample after
+publication.
+
+**Test setup.** The tester chose the generated 54-second video in Library
+from Passport and selected **Only me**. The host switched to Settings when
+the private API created the post. A temporary copy of the Metro bundle
+requested a one-byte background download after the session opened and
+before staging any part. The host released that byte 13 seconds after
+Xcode first confirmed that a passcode was required. This controlled the
+timing of the test. The shipping app does not wait for a lock. The
+control carried no video. The server accepted signed PUTs and assembly
+without waiting for any further lock signal.
+
+| Event | iPhone clock, UTC | Protected data available |
+| --- | --- | --- |
+| Publish touch-down | 11:12:13.601388 | Yes |
+| Background entry | 11:12:14.766494 | Yes |
+| First unavailable reading | 11:12:54.423025 | No |
+| Control download completed | 11:12:54.443261 | No |
+| First upload delegate registered before resume | 11:12:55.432162 | No |
+| Last upload delegate registered before resume | 11:12:55.676012 | No |
+| Last part callback | 11:15:41.370882 | No |
+| Before assembly handoff | 11:15:41.431585 | No |
+| Before publication handoff | 11:15:42.912529 | No |
+
+Xcode recorded 346 positive passcode samples from 11:12:41.263 through
+11:15:53.937 UTC. The app timer paused for 51.722 and 24.816 seconds
+between transfers. There were no app readings inside those gaps. Xcode
+continued sampling the lock, and the same process reported unavailable
+on both sides. The phone UI reported a locked screen before the first
+transfer and after publication. No foreground return occurred.
+
+On the server clock, the earliest PUT began at 11:14:22.219 UTC and
+the first body bytes arrived at 11:14:22.221. The verifier matched each
+native path digest to its request, first body read and Storage receipt.
+One session delivered all **70,780,375 bytes**. Assembly began at
+11:15:41.397 and the private post published once at 11:15:42.853 with
+its poster. Event order on the phone uses its own clock. The stored
+object matched the assembly digest. All 1,620 decoded frames matched the
+earlier iPhone picker export. The picker recompressed the source, retaining
+1280 × 720 and every presentation timestamp at 30 fps.
+
+**Expired links.** On the first attempt, the local Storage default was
+60 seconds. The first PUT arrived 161.140 seconds after the session
+opened. Storage rejected all 17 expired links. The app refreshed the
+session and recovered after unlock. That separate post is excluded from
+the locked result. The rerun used a verified 7,200-second lifetime on the
+local Storage process and fresh post and media IDs.
+
+The [procedure](ios-uploads/README.md#require-protected-data-to-be-unavailable-before-the-first-video-part)
+covers setup and verification. The offline verifier rejected 39 altered
+copies of the evidence. The focused checks passed 131 service tests, 64
+component tests, 67 API tests and both TypeScript checks.
+
+### iPhone expired upload link recovery, 1 January
+
+**URL renewal passed while locked on all three attempts. Delivery under
+continuous lock remains unverified.** On the iPhone 13 Pro, Rumazi Test
+build 54 requested fresh URLs for the original post and media slot and
+queued all 20 replacements without another Publish tap. Xcode stopped
+reporting a passcode requirement before the first successful receipt
+on each attempt. The app returned to the foreground before the replacement
+uploads completed. Each post published once in the private local account.
+
+| Attempt | Tap to background | Last HTTP 400 to fresh session | Passcode still required after refresh | Verified parts before lock ended |
+| --- | ---: | ---: | ---: | ---: |
+| First | 1.199 s | 162 ms | 115.8 s | 0/20 |
+| Second | 1.190 s | 170 ms | 661.0 s | 0/20 |
+| Third | 1.205 s | 162 ms | 31.4 s | 0/20 |
+
+The passcode interval runs from the refresh to the first check that
+reported no passcode requirement. The app timer can pause while iOS
+suspends it. Xcode sampled the lock independently. The phone reported
+Low Power Mode on and protected data unavailable before the first video
+task, at each initial rejection, on both sides of the refresh request
+and when it registered every replacement task. All 60 expired links
+produced real HTTP 400 responses from local Storage. The fresh sessions each reported
+zero bytes stored and supplied 20 new URLs for the same paths.
+
+On the third attempt, Storage rejected the last expired part at
+12:29:18.928 UTC. The server returned the second session at 12:29:19.090.
+The first negative passcode sample began at 12:29:50.509. The phone
+reported foreground entry at 12:32:10.904 and protected data available
+at all 20 successful callbacks, assembly and publication. Low Power Mode
+remained on during that attempt. On the first two attempts the phone
+reported it off when the app returned to the foreground.
+
+The tester chose the generated 54-second clip through Passport and
+Library and selected **Only me**. The
+[recovery procedure](ios-uploads/README.md#recover-expired-upload-links-without-unlocking)
+uses a 15-second signer for the first session and a 7,200-second signer
+for replacements. An earlier test helper also tried the one-byte
+download on a refreshed session. This run limited that delay to the
+first batch per slot in the temporary export. Production upload code
+and server settings were unchanged.
+
+All 80,897,560 bytes matched across the two rounds on each attempt.
+The final stored MP4 differed from the generated source in 12 bytes
+inside the movie metadata box. The media payload, all 1,620 decoded
+frames and their timestamps matched. The verifier rejected 31 altered
+copies of the refresh evidence. All three runs failed the continuous
+lock check.
+
+The new [batch regression test](../../travel-buddy-standalone/src/services/media/__tests__/mediaVendorDevice.test.ts)
+checks replacement URLs, staged bytes, one assembly and cleanup after
+a full batch of HTTP 400 responses. The focused checks passed 132
+service tests, 64 component tests, 67 API tests and both TypeScript checks.
+
+The tester verified three private entries in Passport, restored Low
+Power Mode to off and Auto-Lock to Never, and removed the generated
+clip. Rumazi Test build 56 restored the original app bundle and
+foreground keep-awake helper. The regular app retained its version,
+build and installation path. The private services were stopped.
+
 ### Supplemental database tests
 
 The separate [kernel database job](../../artifacts/api-server/scripts/local-db/run-tests.sh)

@@ -9211,3 +9211,7 @@ Headline unchanged: 319 BUILT-AND-CORRECT, 48 BUILT-BUT-WRONG, 2 NOT-BUILT, 4 CA
 
 - Saving the profile can be refused for one more reason: an administrator has restricted what the person wants to change (`artifacts/api-server/src/routes/profile.ts:641#if (await refusedByRestriction(res, client, user.id, row, req.log)) return; // same line`). That is decided when the person saves. No suggestion, check or field policy changed, and the 30 days between two usernames (line 3253) are as they were.
 - The passages that this census cites in the file did not change.
+
+## Postcard upload review, 31 December 2026
+
+The layout edit only explains photo upload recovery. It leaves the input telemetry sink, its installation order and the G263 evidence unchanged.

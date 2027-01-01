@@ -134,7 +134,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
   const [error, setError] = useState<string | null>(null);
   const uploadAttempt = useRef(0);
   const screenActive = useRef(visible);
-  // §37 background upload (uploadTransportFlag; ships OFF): the job id this
+  // §37 background upload (uploadTransportFlag): the job id this
   // composer is watching, and its queue subscription. Closing the composer
   // unsubscribes — it does NOT cancel: the queue owns the upload.
   const queuedJobRef = useRef<string | null>(null);
@@ -174,7 +174,10 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
     if (saved && userId) void restoreDraftAsset(saved.recoveryUri ?? saved.uri, userId).then(uri => {
       if (!assetRecoveryActive.current || !owner?.isCurrent()) { releaseDraftPreview(uri); return; }
       restoredPreview.current = uri;
-      draft.setValue(previous => previous.asset === saved ? { ...previous, asset: { ...saved, uri } } : previous);
+      // A native draft may have moved after an iOS update. Browser previews
+      // are temporary object URLs and keep the original durable reference.
+      const asset = uri.startsWith('file://') ? { ...saved, uri, recoveryUri: uri } : { ...saved, uri };
+      draft.setValue(previous => previous.asset === saved ? { ...previous, asset } : previous);
     }).catch(() => setError('Saved media could not be restored. Your caption is kept; select the media again.'));
   }, [draft.ready, draft.value.asset, draft.setValue, userId, owner, visible, recoveringUpload, phase]);
 

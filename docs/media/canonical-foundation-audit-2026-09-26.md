@@ -133,7 +133,7 @@ position, cover and a per-attachment visibility override.
   - `artifacts/api-server/src/routes/postcardMediaTransport.ts:259#/postcards/:id/media/:mediaId/upload-session/assemble`;
   - `artifacts/api-server/src/lib/postcardMediaTransport.ts:231#export async function assembleParts(`;
   - `artifacts/api-server/src/lib/postcardMediaTransport.ts:114#export function summarizeParts(`.
-  - The client ships it off: `travel-buddy-standalone/src/services/media/uploadTransportFlag.ts:19#const DEFAULT_ENABLED = false;`.
+  - The 31 December local build enables postcard transfers at launch (`travel-buddy-standalone/src/services/media/uploadTransportFlag.ts:19#const DEFAULT_ENABLED = true;`).
 - **Poster uploads** cap their body while it is still being read:
   - `artifacts/api-server/src/routes/postcardMediaTransport.ts:142#export function collectBody(limitBytes: number) {`;
   - `artifacts/api-server/src/lib/postcardMediaTransport.ts:63#export const POSTER_MAX_BYTES = 5 * 1024 * 1024;`.
@@ -143,8 +143,37 @@ upload. §40 covers the client upload service.
 
 **Gaps, by census row**
 - **MD281.** C (§22.3).
-- **MD284.** W (§22.5): only the in-flight part continues while the app is
-  suspended.
+- **MD284.** W (§22.5). The client queues all missing parts. The
+  [iPhone run](../qualification/dec30-six-local.md#iphone-background-upload-and-recovery-31-december)
+  verified background transfer and restart recovery for a JPEG. The
+  [video runs](../qualification/dec30-six-local.md#large-iphone-videos-1-january)
+  verified a 70.8 MB upload and expired-link recovery. The
+  [locked iPhone run](../qualification/dec30-six-local.md#locked-screen-and-low-power-mode-1-january)
+  verified 17 part receipts and publication with Low Power Mode on. The
+  [force-quit and screen-lock checks](../qualification/dec30-six-local.md#app-switcher-recovery-and-lock-with-low-power-mode-off-1-january)
+  verified the same outcome with Low Power Mode off and recovery of a
+  separate video after an app-switcher quit. The
+  [timing and passcode runs](../qualification/dec30-six-local.md#two-second-backgrounding-and-passcode-requirement-1-january)
+  measured background entry at 1.462 seconds and separately verified
+  publication during a passcode-required lock. A
+  [single upload](../qualification/dec30-six-local.md#combined-iphone-upload-1-january)
+  then met both conditions, with background entry in 1.398 seconds and
+  all 17 parts and publication verified under lock. The
+  [follow-up upload](../qualification/dec30-six-local.md#iphone-assembly-with-protected-data-unavailable-1-january)
+  verified assembly and publication while protected data was unavailable.
+  A [device trace](../qualification/dec30-six-local.md#iphone-protected-data-before-the-assembly-request-1-january)
+  confirmed the same state before the app sent the assembly request.
+  The [Low Power Mode run](../qualification/dec30-six-local.md#iphone-assembly-request-in-low-power-mode-1-january)
+  verified that state at all 17 part callbacks and before assembly and
+  publication, with Low Power Mode on throughout the upload.
+  The [first-part test](../qualification/dec30-six-local.md#iphone-protected-data-before-the-first-video-part-1-january)
+  delayed staging in the test build and confirmed the same state before
+  the first part left the phone. All 17 parts reached Storage while locked.
+  The [expired-link run](../qualification/dec30-six-local.md#iphone-expired-upload-link-recovery-1-january)
+  verified a fresh session and 20 new tasks while locked. Each of three
+  private posts published after the app returned to the foreground.
+  Delivery under continuous lock remains unverified.
+  The other device and OS combinations in the media census (§37.3) stay open.
 - **MD282.** N (§22.5): no video transcoding.
 
 **Risks**

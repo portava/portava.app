@@ -45,3 +45,50 @@ test('host filesystem contract preserves a 50 MB source without a second copy wh
   t.diagnostic(`Host adapter only: 50000000 bytes; copy ${elapsed.toFixed(1)} ms; RSS delta ${delta} bytes; Expo/native-device performance not measured.`);
  }finally{await io.rm(folder,{recursive:true,force:true});}
 });
+
+const firstContainer = 'file:///var/mobile/Containers/Data/Application/77777777-1111-4222-8333-123456789abc/Documents/';
+const nextContainer = 'file:///private/var/mobile/Containers/Data/Application/88888888-1111-4222-8333-123456789abc/Documents/';
+
+test('an iOS app update keeps the account draft readable, reusable and removable under its new container', async () => {
+  const { fs, files, owner } = fixture();
+  fs.documentDirectory = firstContainer;
+  const saved = await preserveNativeDraftAsset(fs, 'file:///picker/private-name.jpg', owner);
+  const moved = saved.replace(firstContainer, nextContainer);
+  fs.documentDirectory = nextContainer;
+  files.set(moved, files.get(saved)!);
+  files.delete(saved);
+  files.delete('file:///picker/private-name.jpg');
+  fs.copyAsync = async () => { throw new Error('should not copy the stale path'); };
+  assert.equal(await restoreNativeDraftAsset(fs, saved, owner.ownerId), moved);
+  assert.equal(await preserveNativeDraftAsset(fs, saved, owner), moved);
+  assert.equal(files.get(moved), 'synthetic bytes');
+  await discardNativeDraftAsset(fs, saved, owner.ownerId);
+  assert.equal(files.has(moved), false);
+  await assert.rejects(restoreNativeDraftAsset(fs, saved, owner.ownerId), /missing/);
+});
+
+test('only this account’s generated filenames may follow an iOS container move', async () => {
+  const { fs, owner } = fixture();
+  fs.documentDirectory = nextContainer;
+  const leaf = '12345678-1234-4abc-89ab-123456789abc.jpg';
+  const old = firstContainer + 'composer-drafts/account-a/';
+  let touched = false;
+  fs.getInfoAsync = async () => { touched = true; return { exists: true }; };
+  fs.deleteAsync = async () => { touched = true; };
+  fs.copyAsync = async () => { touched = true; };
+  for (const uri of [
+    old.replace('account-a', 'account-b') + leaf, old + 'private-name.jpg',
+    old + '../account-b/' + leaf, old + '%2e%2e%2f' + leaf, old + leaf + '?suffix',
+    old + 'nested/' + leaf, old.replace('file:', 'https:') + leaf,
+    old.replace('Documents/', 'Library/') + leaf, old.replace('77777777', 'not-a-uuid') + leaf,
+    old.replace(firstContainer, nextContainer) + '%2e%2e%2f' + leaf,
+  ]) {
+    await assert.rejects(restoreNativeDraftAsset(fs, uri, owner.ownerId));
+    await discardNativeDraftAsset(fs, uri, owner.ownerId);
+  }
+  await assert.rejects(preserveNativeDraftAsset(fs, old.replace('account-a', 'account-b') + leaf, owner));
+  assert.equal(touched, false);
+  fs.documentDirectory = 'file:///data/user/0/qa/files/';
+  await assert.rejects(restoreNativeDraftAsset(fs, old + leaf, owner.ownerId));
+  assert.equal(touched, false);
+});

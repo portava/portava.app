@@ -2675,3 +2675,7 @@ W165 was added by a second check on the same day.
 - Lines 453 and 734. Beside the two accents the Wall now uses the shared brand colours: light grey grounds, strong orange for one word when the feed is caught up, and a light orange ground behind the notice of an offline or incomplete feed (`travel-buddy-standalone/src/features/wall/components/WallFeed.tsx:238#backgroundColor: brand.tint`). No card of the feed has an accent or orange ground, so W166 stays C. The test named there looks for `color.signal`, `color.signalDim` and `color.deep` only; it would not notice an orange ground taken from the brand colours.
 - Line 2053. The notice now reads "Couldn't load the Wall", and below it "This isn't the same as nothing new. Check your connection and try again." (`travel-buddy-standalone/src/features/wall/components/CaughtUpState.tsx:43#This isn't the same as nothing new.`).
 - W159, W167 and W168 wait for a person to look at the Wall. They should look at it as it is since this redesign; the pictures of November 5 show the old one.
+
+## Postcard upload review, 31 December 2026
+
+The layout edit only explains postcard recovery. It leaves Wall loading, ranking, audience checks and place signals unchanged.

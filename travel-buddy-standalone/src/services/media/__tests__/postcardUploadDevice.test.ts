@@ -1,16 +1,10 @@
-/**
- * uploadTransportFlag ships off, and OS background transfer is part of what it
- * holds back: the single upload of the shipped default runs in the foreground
- * on both platforms. Only with the flag on may a file be handed to the OS.
- *
- * Run: node --import tsx/esm --test src/services/media/__tests__/postcardUploadDevice.test.ts
- */
+/** Verify the default OS upload and the explicit foreground fallback on both platforms. */
 import { createRequire, registerHooks } from 'node:module';
 import { afterEach, before, beforeEach, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { _setTestResumableUploadFlag } from '../uploadTransportFlag.ts';
 
-const phone = { os: 'ios', tasks: [] as Array<{ url: string; uri: string; sessionType: number }>, services: [] as string[] };
+const phone = { os: 'ios', native: null as Record<string, unknown> | null, tasks: [] as Array<{ url: string; uri: string; sessionType: number }>, services: [] as string[] };
 const world = globalThis as Record<string, unknown>;
 world.__uploadPhone = phone;
 /** By name, or as the file the TypeScript loader has already resolved it to. */
@@ -53,7 +47,7 @@ class FakeXhr {
 }
 
 beforeEach(() => {
-  sent = []; phone.tasks = []; phone.services = []; phone.os = 'ios';
+  phone.native = null; sent = []; phone.tasks = []; phone.services = []; phone.os = 'ios';
   viewer.setDiscoveryViewerFromSession(ownerId); session.seedObservedOwnerSession(ownerId, 'upload-session');
   world.XMLHttpRequest = FakeXhr;
   globalThis.fetch = (async () => ({ blob: async () => ({ size: 5, slice: () => 'whole file' }) })) as never;
@@ -75,8 +69,9 @@ async function putOnce() {
 }
 
 for (const os of ['ios', 'android']) {
-  it(`${os}: the shipped default sends the file in the foreground, never through the OS`, async () => {
+  it(`${os}: disabling background uploads uses one foreground PUT`, async () => {
     phone.os = os;
+    _setTestResumableUploadFlag(false);
     assert.deepEqual(await putOnce(), { enabled: false, ok: true, status: 200 });
     assert.deepEqual(phone.tasks, [], 'no OS transfer');
     assert.deepEqual(phone.services, [], 'the Android upload service is not looked up');
@@ -84,9 +79,45 @@ for (const os of ['ios', 'android']) {
   });
 }
 
-it('with the flag on, the single upload is an OS background transfer', async () => {
-  _setTestResumableUploadFlag(true);
+it('iOS uses the OS background session by default', async () => {
   assert.deepEqual(await putOnce(), { enabled: true, ok: true, status: 200 });
   assert.deepEqual(phone.tasks, [{ url: signedUrl, uri: 'file:///photo.jpg', sessionType: 0 }]);
   assert.deepEqual(sent, []);
+});
+
+it('Android uses the native background service by default', async () => {
+  phone.os = 'android';
+  const calls: string[][] = [];
+  const origin = 'https://storage.test';
+  const previous = process.env.EXPO_PUBLIC_SUPABASE_URL;
+  process.env.EXPO_PUBLIC_SUPABASE_URL = origin;
+  phone.native = {
+    addListener: () => ({ remove() {} }),
+    wasCancelledAsync: async () => false,
+    bindAsync: async (key: string, url: string) => { calls.push([key, url]); },
+    uploadAsync: async (_id: string, key: string, url: string, uri: string, mime: string) => {
+      calls.push([key, url, uri, mime]);
+      return { status: 200 };
+    },
+    clearAsync: async () => {},
+  };
+  try {
+    assert.deepEqual(await putOnce(), { enabled: true, ok: true, status: 200 });
+    assert.deepEqual(phone.services, ['PortavaBackgroundUpload']);
+    const key = calls[0]![0]!;
+    assert.ok(key);
+    assert.deepEqual(calls, [[key, origin], [key, signedUrl, 'file:///photo.jpg', 'image/jpeg']]);
+    assert.deepEqual(sent, []);
+    assert.deepEqual(phone.tasks, []);
+  } finally {
+    if (previous === undefined) delete process.env.EXPO_PUBLIC_SUPABASE_URL;
+    else process.env.EXPO_PUBLIC_SUPABASE_URL = previous;
+  }
+});
+
+it('Android without the native service falls back to the foreground', async () => {
+  phone.os = 'android';
+  assert.deepEqual(await putOnce(), { enabled: true, ok: true, status: 200 });
+  assert.deepEqual(phone.services, ['PortavaBackgroundUpload']);
+  assert.deepEqual(sent, [{ method: 'PUT', url: signedUrl, body: 'whole file', type: 'image/jpeg' }]);
 });
