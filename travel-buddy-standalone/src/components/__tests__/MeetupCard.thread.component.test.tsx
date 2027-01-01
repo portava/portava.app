@@ -103,6 +103,12 @@ afterEach(async () => {
   jest.useRealTimers();
 });
 
+it.each(['meetup', 'meetup_confirmed', 'meetup_cancelled'] as const)('a deleted one (%s) says that it was deleted', async (subtype) => {
+  await thread(subtype, {}, { deleted: true, body: null });
+  expect(screen.getByText('This message was deleted.')).toBeTruthy();
+  expect(screen.queryByText(/can’t be shown in this version/)).toBeNull(); expect(mockGet).not.toHaveBeenCalled();
+});
+
 describe('a confirmed card', () => {
   const confirmed = { startsAt: '2031-05-10T19:00:00' };
 

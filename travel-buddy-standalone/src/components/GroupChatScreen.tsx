@@ -776,7 +776,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
           const menu = isOnItsWay(m) ? null : <ReceivedActions createdAt={m.createdAt} onPress={(opener) => { actionTrigger.current = opener; setActionMsg(m); setActionMsgMine(mine); }} />;
           // Telegraph §6.2 PORTAVA_OBJECT — a typed REFERENCE, resolved for
           // this viewer at render (§5.2) and degraded when revoked (§5.3).
-          if (m.msgType === 'portava_object') {
+          if (m.msgType === 'portava_object' && !m.deleted) {
             return (
               <MessageEntrance
                 animate={shouldAnimateMessage(m.clientId ?? m.id, m.createdAt)}
@@ -814,7 +814,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
             );
           }
           // System-event messages render as centred pill labels
-          if (m.msgType === 'system') {
+          if (m.msgType === 'system' && !m.deleted) {
             return (
               <MessageEntrance animate={shouldAnimateMessage(m.clientId ?? m.id, m.createdAt)}>
                 <TelegraphSystemNotice text={m.body ?? ''} />
@@ -1209,7 +1209,7 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
 });
 
 /** What stands on its own in the conversation: an event of the group, in the middle of the page, belongs to nobody's group of messages. */
-const isApart = (m: Message) => m.msgType === 'system' && !sharedCard(m, false, null);
+const isApart = (m: Message) => m.msgType === 'system' && !m.deleted && !sharedCard(m, false, null);
 
 /** The cards of the direct chat (app/messages/[id].tsx). Without them this screen printed that the message cannot be shown, and nothing opened. */
 function sharedCard(m: Message, mine: boolean, threadId: string | null): React.ReactElement | null {

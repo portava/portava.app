@@ -1884,7 +1884,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
             );
           }
           // System event messages (non-meetup, non-rich-card) render as centred pill labels
-          if (m.msgType === 'system' && m.subtype !== 'discovery_card' && m.subtype !== 'compass_card' && m.subtype !== 'post_card' && !parseMeetupCard(m.body ?? '', m)) {
+          if (m.msgType === 'system' && !m.deleted && m.subtype !== 'discovery_card' && m.subtype !== 'compass_card' && m.subtype !== 'post_card' && !parseMeetupCard(m.body ?? '', m)) {
             return (
               <MessageEntrance animate={shouldAnimateMessage(m.clientId ?? m.id, m.createdAt)}>
                 <TelegraphSystemNotice text={sharedCardNoticeText(m.card) ?? m.body ?? ''} />

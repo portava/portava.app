@@ -36,7 +36,7 @@ const stored = (status: string) => ({ ok: true, data: {
   id: 'm1', title: 'Dinner', status, locationName: null, startsAt: '2031-05-10T19:00:00+00:00', approximateDate: null, timeOptions: [], goingAttendees: [],
   totalGoing: 0, counts: { going: 0, maybe: 0, declined: 0, pending: 0 }, myRsvp: null, creator: null,
 } });
-const UNSUPPORTED = /can't be shown in this version/;
+const UNSUPPORTED = /can’t be shown in this version/;
 
 async function chat(message: Record<string, unknown>) {
   mockMessages.push({ id: 'msg', senderId: 'other', createdAt: '2026-01-05T15:00:00Z', msgType: 'system', deleted: false,
@@ -93,5 +93,5 @@ it('somebody the server names in no way (across a block) stays "Someone"', async
 it('a deleted message is not a card', async () => {
   await chat({ subtype: 'meetup', deleted: true, body: '', card });
   expect(mockGet).not.toHaveBeenCalled();
-  expect(screen.queryByText('Dinner')).toBeNull();
+  expect(screen.queryByText('Dinner')).toBeNull(); expect(screen.getByText('This message was deleted.')).toBeTruthy();
 });

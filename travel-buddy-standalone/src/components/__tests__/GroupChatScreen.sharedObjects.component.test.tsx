@@ -37,7 +37,7 @@ jest.mock('../../features/telegraph/sharing/shareApi.ts', () => ({
 }));
 
 const ID = '11111111-1111-4111-8111-111111111111';
-const UNSUPPORTED = /can't be shown in this version/;
+const UNSUPPORTED = /can’t be shown in this version/;
 const push = jest.spyOn(router, 'push').mockImplementation(() => {});
 /** The paths are those of `deepLinkFor` in the server's services/telegraph/shareables.ts. */
 const PATHS = { PLACE: '/place', EVENT: '/event', TRIP: '/trip', POST: '/post', HIDDEN_GEM: '/gems' } as const;
@@ -99,9 +99,9 @@ it('an item that is gone says so and offers nothing to open', async () => {
   expect(screen.queryByTestId('discovery-card-view')).toBeNull();
 });
 
-it('a deleted message is not a card', async () => {
-  await chat('trip', { msgType: 'system', subtype: 'post_card', deleted: true, body: '', card: live('post_card', 'POST') });
-  expect(screen.queryByTestId('post-card-view')).toBeNull();
+it.each([['system', 'post_card'], ['system', 'discovery_card'], ['portava_object', null]])('a deleted message (%s, %s) is not a card, and says that it was deleted', async (msgType, subtype) => {
+  await chat('trip', { msgType, subtype, deleted: true, body: '', card: subtype === 'post_card' ? live('post_card', 'POST') : subtype ? live(subtype, 'PLACE') : null });
+  expect(screen.queryByTestId('post-card-view')).toBeNull(); expect(screen.queryByTestId('discovery-card-view')).toBeNull(); expect(screen.getByText('This message was deleted.')).toBeTruthy();
 });
 
 it('every one of these paths has a screen', () => {
