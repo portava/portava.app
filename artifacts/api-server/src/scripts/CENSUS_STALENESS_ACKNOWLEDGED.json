@@ -7196,7 +7196,7 @@
         "artifacts/api-server/src/test/db/fixtures/trailCreditReturnRollbackProposal.sql": "efb711747ad6db8b2bfd0402eef5067b44b65297",
         "artifacts/api-server/src/test/db/trailCreditReturn.db.test.ts": "e3d951ebe425a0ae831534181d2f5c88089a7c2d",
         "artifacts/api-server/src/test/db/paymentDrafts.ts": "13ab334880f0e124777c2495685e1d02da951966",
-        "artifacts/api-server/src/test/db/proposals/voice_upload_notes.sql": "7aa109ef63db7088cde616f4c7f86213afd0be27",
+        "artifacts/api-server/src/test/db/proposals/voice_upload_notes.sql": "a1645dfa0d5d3f0ed190eef0cb6557437c823cab",
         "artifacts/api-server/src/test/db/proposals/voice_upload_notes.rollback.sql": "d0f313173967ba6a08ac865da6ffd170b7396b2e",
         "artifacts/api-server/src/test/db/voiceUploadNotes.db.test.ts": "a55480011a18c393017a53c1d1fa60cdcc08403a",
         "artifacts/api-server/src/test/db/eventListsLookup.db.test.ts": "df07c7ef9bb551734827bd392a8ef003859362d6",
@@ -7400,7 +7400,7 @@
         "artifacts/api-server/src/test/db/auditSchemaDecisionOne.db.test.ts": "f348066de82713a99215a61d1edcfdaa22478c5c",
         "artifacts/api-server/src/test/db/fixtures/trailPaymentCancellationDraft.sql": "4ae3e151d1098ff0eace4079fd34217d597d887e",
         "artifacts/api-server/src/test/db/fixtures/trailPaymentCancellationDraftRollback.sql": "b29e51a33ef7b6faea5b82bf8b461ce0cff2c28e",
-        "artifacts/api-server/src/test/db/hostedStructureChecks.db.test.ts": "0fdd2bd6eb401714d170f801cd3daf1392efb399",
+        "artifacts/api-server/src/test/db/hostedStructureChecks.db.test.ts": "1628a8956a0ebe5e2c332ad3475ff7f95c5f5939",
         "artifacts/api-server/src/test/db/trailDraftCancellationRemoval.db.test.ts": "ffa6ea7e1ceb9e2113b931ce549b0a8152c4c8fe",
         "travel-buddy-standalone/src/features/trips/planning/tripBallots.ts": "0bd80950757215ff51ac567f18ebe1d8b7fd49e4",
         "artifacts/api-server/src/routes/tripDecisions.ts": "ad1dd1c2431d63f89468539593380e976f42a1fc",
@@ -7785,7 +7785,8 @@
       "review20261229IntegrationSources": "Migration 4473 locks the trip and checks membership before changing the role alone. The legacy path and its version limitation stay in the report. The Circle interruption test derives its fixture type from the harness signature. Only the type import and cast change in that test.",
       "review20261229SourceChanges": "The new read helper checks access to an existing item. The other new files are six database suites, including the 4476 migration tests. The wider decision, rollback, payment, client and recovery tests exercise the current behavior. They add no production command issuers. The updated inventory still identifies direct writes around the kernel.",
       "review20261229AppLinks": "Terminal trip states close requests and meetups on the client. A generic 404 is distinguished from a confirmed missing trip. Stamp rendering and traveler list reads do not change the eligibility or authorization of a trip mutation.",
-      "reviewDec29FunctionHistory": "The Trips certification tests now change the body alone inside a rollback to check the current kernel and five payment function guards. The original privileges, call paths and migration bytes are unchanged."
+      "reviewDec29FunctionHistory": "The Trips certification tests now change the body alone inside a rollback to check the current kernel and five payment function guards. The original privileges, call paths and migration bytes are unchanged.",
+      "review20261231Pr867": "2026-12-31, pull request 867: hostedStructureChecks.db.test.ts and the proposal voice_upload_notes.sql were read again. check:write-path-columns lets two proposed tables be absent (hidden_gem_admin_levels, voice_upload_notes), and the test expects that. In the proposal only a comment changed. NO TRIPS ROW rests on either file, and none moves."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
