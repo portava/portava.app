@@ -150,7 +150,10 @@ upload. §40 covers the client upload service.
   verified a 70.8 MB upload and expired-link recovery. The
   [locked iPhone run](../qualification/dec30-six-local.md#locked-screen-and-low-power-mode-1-january)
   verified 17 part receipts and publication with Low Power Mode on. The
-  remaining device cases in the media census (§37.3) stay open.
+  [force-quit and screen-lock checks](../qualification/dec30-six-local.md#app-switcher-recovery-and-lock-with-low-power-mode-off-1-january)
+  verified the same outcome with Low Power Mode off and recovery of a
+  separate video after an app-switcher quit. The two-second background
+  timing and other device cases in the media census (§37.3) stay open.
 - **MD282.** N (§22.5): no video transcoding.
 
 **Risks**

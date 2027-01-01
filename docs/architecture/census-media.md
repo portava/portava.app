@@ -18504,5 +18504,8 @@ verified a 70.8 MB export in 17 parts and recovery from expired links on a
 second clip. The [Low Power Mode runs](../qualification/dec30-six-local.md#locked-screen-and-low-power-mode-1-january)
 then verified the same clip on the iPhone 13 Pro with the screen unlocked
 and locked. Storage confirmed all 17 parts during the lock interval and the
-server published once before unlock. MD284 stays W pending the remaining
-device and lifecycle cases in §37.3.
+server published once before unlock. The
+[force-quit and screen-lock checks](../qualification/dec30-six-local.md#app-switcher-recovery-and-lock-with-low-power-mode-off-1-january)
+also verified a locked upload with Low Power Mode off and a restart that
+reused the first 4 MiB after an app-switcher quit. MD284 stays W pending
+the two-second background timing and remaining device cases in §37.3.

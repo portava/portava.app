@@ -771,11 +771,66 @@ matched the bytes assembled for its own run. Decoding all 1,620 frames of
 each file produced the same SHA-256 over the visible luma and chroma planes,
 `0bd39051ab0b4acc94d09ba5018a25be28353ba037f0a7bcecdceb8a5d608da6`.
 
-These runs use local services. The locked run with Low Power Mode off,
-the other OS versions and the app-switcher force-quit case in §37.3 remain
-outside this result. The lock samples, app events and verification report
-are in `.local/dec30/ios-video-20270101/evidence/`. The census log prefix
+These runs use local services. The later tests below cover the app switcher
+and the locked screen with Low Power Mode off. The original lock samples,
+app events and verification report are in
+`.local/dec30/ios-video-20270101/evidence/`. The census log prefix
 is `ios-video-locked-`.
+
+### App-switcher recovery and lock with Low Power Mode off, 1 January
+
+Rumazi Test build 26 ran the isolated checkout at `07e625eefe` on the same
+iPhone 13 Pro. The normal Passport composer picked a generated 54-second
+video and used **Only me**. The local USB fixture and Storage setup matched
+the earlier tests. The temporary Photos helper initially exited at launch.
+Adding a scene delegate and scene configuration fixed the helper for iOS
+27.2.1. The full app already used scenes.
+
+**App-switcher force-quit.** Storage confirmed part 0 at 06:33:55.476 UTC.
+The proxy held six other requests open. Swiping the Rumazi Test card out
+of the app switcher produced a termination event at 06:34:35.361. Xcode
+confirmed the process was gone. The proxy closed the held requests after
+that confirmation. No further parts arrived and no publication occurred
+while the app was stopped.
+
+A new process launched 24.643 seconds after termination on the same
+installation. With Remember me off, the tester signed back in to the same
+synthetic account. The app requested a session for the original slot.
+Storage reported 4,194,304 bytes present. The app automatically uploaded
+parts 1 through 16, assembled the 70,780,375-byte video and published once
+at 06:36:54.702. Passport showed one private postcard. The tester did not
+reselect the video or resubmit the post.
+
+Two further attempts completed with the screen unlocked. The remote sleep
+gesture opened Siri setup and the system Auto-Lock interval was **Never**.
+Both attempts recovered when their signed URLs expired. Neither counts
+as a locked transfer.
+
+**Low Power Mode off.** With the owner's approval, the test used a
+30-second Auto-Lock interval. The proxy delayed the first batch of PUTs
+until the phone UI service reported a locked device. The first of 11
+`DEVICE_LOCKED` responses arrived at 06:54:32.801 UTC and the last at
+06:54:46.151. The maximum gap was under three seconds. All 17 Storage
+receipts fell between 06:54:34.937 and 06:54:39.277. Eleven PUTs began
+after lock confirmation. The proxy read 70,682,071 of 70,780,375 bytes
+after that confirmation. The server verified the poster, published at
+06:54:40.541 and returned four private postcards, up from three.
+
+The app entered the background at 06:54:12.781, about 28 seconds after
+the upload session opened. Its timer paused for 25.898 seconds. There was
+no foreground transition before publication and Low Power Mode remained
+off. Xcode reported `passcodeRequired=false` throughout, and protected
+data remained available. The phone UI service provided the screen lock
+evidence. This test does not establish behavior when protected data is
+unavailable with Low Power Mode off, or the two-second background timing
+in §37.3. The other OS versions remain open.
+
+**Integrity.** Both target uploads matched the SHA-256 of their respective
+assembled bytes on readback. Decoding each produced the same 1,620 frames
+as the reference clip. All 131 service, 64 component and 67 API tests passed.
+No production changes were required. The local evidence directory is
+`.local/dec30/ios-quit-20270101/evidence/`. Run `python3 check-report.py`
+in the extracted evidence archive to verify the results offline.
 
 ### Supplemental database tests
 
