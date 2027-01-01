@@ -293,7 +293,16 @@ export async function requestGeneration(req: GenerationRequest): Promise<Generat
       });
       return { ok: true, status: existing.status === "ready" ? "ready" : "queued", visualId: existing.id };
     }
-  } else {
+  }
+
+  const useProvider = providerEnabled && purposeEnabled;
+  // A cached result can be served offline. Never retire it or enqueue paid
+  // work if the worker would have to send a placeholder credential.
+  if (useProvider && (await new OpenAIImageProvider().healthCheck()).status !== "present") {
+    return { ok: false, status: "disabled", error: "Image generation is temporarily unavailable" };
+  }
+
+  if (req.force) {
     // Force regenerate: retire all active rows for this entity+purpose so the
     // partial-unique index doesn't conflict when we insert the new job. This
     // correctly handles re-generating the same snapshot (same hash) because the
@@ -315,7 +324,6 @@ export async function requestGeneration(req: GenerationRequest): Promise<Generat
     });
   }
 
-  const useProvider = providerEnabled && purposeEnabled;
   const { data: job, error } = await sc
     .from("generated_visuals")
     .insert({

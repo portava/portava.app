@@ -258,7 +258,7 @@ export async function runVisualGenerationCycle(): Promise<{
   // ── Failed — decide whether to retry ─────────────────────────────────────
   // Only `failed` rows are retryable. `blocked` is handled above; `replaced`
   // and other terminal states exit before reaching this branch.
-  if (finalAttemptCount < MAX_RETRIES) {
+  if (failureCode !== "provider_auth" && finalAttemptCount < MAX_RETRIES) {
     const backoffMs   = backoffForAttempt(finalAttemptCount);
     const retryNowMs  = Date.now();
     const retryAfter  = new Date(retryNowMs + backoffMs).toISOString();
@@ -286,7 +286,7 @@ export async function runVisualGenerationCycle(): Promise<{
       backoff_ms:    backoffMs,
     });
   } else {
-    // Retries exhausted — keep the row in 'failed' (processJob already did
+    // Authorization failed or retries exhausted. Keep the row in 'failed' (processJob already did
     // this), just emit the terminal analytics event.
     emitVisualEvent("visual_generation_failed", {
       entity_type,
