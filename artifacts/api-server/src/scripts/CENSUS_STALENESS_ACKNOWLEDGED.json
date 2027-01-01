@@ -2677,7 +2677,7 @@
         "artifacts/api-server/src/domain/telegraph/policies/conversationMemoryBoundary.ts": "d4d121a1d0dc7edcbaabe11f3ca5ccd7a22c9eb6",
         "artifacts/api-server/src/domain/telegraph/services/telegraphObservability.ts": "62124095ed9921207a9766c991346af533296ba7",
         "artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts": "c6839d1483d80222445c14e23d3cd198ea487ae5",
-        "artifacts/api-server/src/lib/accountStateGate.ts": "814ffc08225a9fbcaf8be13454ca655404d5e584",
+        "artifacts/api-server/src/lib/accountStateGate.ts": "6e7eb66240b62881a2871d89852e8c335d6013de",
         "artifacts/api-server/src/lib/calls/callGatewayAdapter.ts": "c6ae80da6ea5d15fb3c456e65dad73d768113865",
         "artifacts/api-server/src/lib/calls/callPermissionEngine.ts": "beb40bf063a1ed559b9926d5b123637549a10474",
         "artifacts/api-server/src/lib/chatSync.ts": "35e3354f291ba70a0cfb7734e471c143e80b3ac5",
@@ -3122,7 +3122,8 @@
       "review20261231MediaScope": "91ca5b7f3f. The shared freshness script adds the native postcard draft helper and its regression tests to the media scope. The Telegraph scope, freshness rules and verdicts are unchanged.",
       "review20270101UploadJoin": "Join of f0949bc778 and 450c6aedca. Both sides were reviewed before; the joined files were read against both: the scope list takes the two native draft files into Media only. No verdict or count changes.",
       "review20270101JoinRepairs": "A deleted meetup, place, post or shared object in a chat says that it was deleted. The notification stream ends without a refusal when only its token ran out, so the app reconnects; an ended session is still refused. The Buddy search tests cover its suggestion mode.",
-      "review20270101StreamChecks": "telegraphStream.ts and telegraphEvents.ts were read again. Before each batch of frames the stream now asks whether the person is still signed in and allowed, and frames wait in a bounded queue for that answer. An event counts as delivered, and the sender hears so, only once it was written to a connection that passed. Event types, audiences, the resume rules and the 30 minutes are unchanged, and the lines cited stand where they stood. T178, T233 and T401 keep their letters."
+      "review20270101StreamChecks": "telegraphStream.ts and telegraphEvents.ts were read again. Before each batch of frames the stream now asks whether the person is still signed in and allowed, and frames wait in a bounded queue for that answer. An event counts as delivered, and the sender hears so, only once it was written to a connection that passed. Event types, audiences, the resume rules and the 30 minutes are unchanged, and the lines cited stand where they stood. T178, T233 and T401 keep their letters.",
+      "review20270101RefusalWins": "accountStateGate.ts was read again. When a token is refused while an older check of the same token is still on its way, that older answer admits nobody any more. Everybody else is answered as before. No row moves."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",

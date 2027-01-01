@@ -313,7 +313,7 @@ import { SIGN_IN_CHECK_LIMIT_MS } from "./signInCheckLimit.js";
 
 /** Longer than any check can take, so one that began before a refusal has ended. */
 const REFUSED_FOR_MS = SIGN_IN_CHECK_LIMIT_MS + 1_000;
-const refusedUntil = new Map<string, number>(); // token key, or "session:" + id → until
+const refusedUntil = new Map<string, { until: number }>(); // token key, or "session:" + id → one refusal
 
 function refusalKeys(token: string): string[] {
   const session = sessionIdFromAccessToken(token);
@@ -321,7 +321,7 @@ function refusalKeys(token: string): string[] {
 }
 
 function refusedLately(token: string, nowMs: number): boolean {
-  return refusedUntil.size > 0 && refusalKeys(token).some((key) => nowMs < (refusedUntil.get(key) ?? 0));
+  return refusedUntil.size > 0 && refusalKeys(token).some((key) => nowMs < (refusedUntil.get(key)?.until ?? 0));
 }
 
 /**
@@ -334,5 +334,16 @@ function refusedLately(token: string, nowMs: number): boolean {
  */
 export function forgetRefusedToken(token: string, nowMs: number = Date.now()): void {
   invalidateUserAuthCache(rememberedVerifiedUser(token, nowMs)?.id);
-  for (const key of refusalKeys(token)) setBounded(refusedUntil, key, nowMs + REFUSED_FOR_MS, MAX_VERIFIED_TOKENS);
+  for (const key of refusalKeys(token)) setBounded(refusedUntil, key, { until: nowMs + REFUSED_FOR_MS }, MAX_VERIFIED_TOKENS);
+}
+
+/**
+ * Call when a check of this token begins. What it returns says whether the
+ * token was refused since then: an older check that is answered last may carry
+ * what was true before the sign-out, and the refusal wins. Matched by this exact
+ * token. A claim nobody has verified never gets another token refused.
+ */
+export function watchTokenRefusal(token: string): () => boolean {
+  const key = tokenCacheKey(token), before = refusedUntil.get(key);
+  return () => { const now = refusedUntil.get(key); return now !== undefined && now !== before; };
 }

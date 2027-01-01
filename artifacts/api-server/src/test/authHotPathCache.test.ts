@@ -1138,3 +1138,62 @@ describe("D32-1 — a sensitive route checks now; an ordinary one keeps its 30 s
       assert.equal(authServiceDidNotAnswer(error), false, JSON.stringify(error));
   });
 });
+
+describe("a refusal overtakes an older check that is still on its way", () => {
+  /** The sign-in service decides at once, and the first answer reaches the server only after `release()`. */
+  function firstAnswerLate() {
+    const world = setup();
+    let release!: () => void;
+    const late = new Promise<void>((resolve) => { release = resolve; });
+    const ask = world.client.auth.getUser;
+    let asked = 0;
+    world.client.auth.getUser = async (token: string) => {
+      const first = asked++ === 0;
+      const answer = await ask(token);
+      if (first) await late;
+      return answer;
+    };
+    return { ...world, release };
+  }
+
+  for (const route of ["requireUser", "requireUserFromToken", "optionalUserFromToken", "getGatedUser"] as const) {
+    it(`${route}: the check from before the sign-out admits nobody once the token was refused, and is not remembered`, async () => {
+      const { w, client, release } = firstAnswerLate();
+      const token = jwt({ exp: inSeconds(3600), session_id: SESSION });
+      const admitted = async () => {
+        if (route === "requireUser") return (await callRequireUser(token)).user;
+        if (route === "requireUserFromToken") return requireUserFromToken(reqWith(token), sink().res, client, token);
+        if (route === "optionalUserFromToken") return optionalUserFromToken(client, token);
+        return (await getGatedUser(client, token)).data.user;
+      };
+      const older = admitted();
+      await new Promise((r) => setImmediate(r));
+      w.auth = "invalid";
+      assert.equal((await callRequireUser(token)).status, 401, "signed out: the newer check is refused");
+      release();
+      assert.equal(await older, null);
+      assert.deepEqual(_hotPathCacheContentsForTest().tokenKeys, []);
+    });
+  }
+
+  it("another token is not refused with it, not even one that names the same session", async () => {
+    const { w, release } = firstAnswerLate();
+    const own = callRequireUser(jwt({ exp: inSeconds(3600), session_id: SESSION }));
+    await new Promise((r) => setImmediate(r));
+    w.auth = "invalid";
+    assert.equal((await callRequireUser(jwt({ exp: inSeconds(3600), session_id: SESSION, nonce: "invented" }))).status, 401);
+    release();
+    assert.equal((await own).user?.id, USER);
+  });
+
+  it("an unanswered check refuses nobody else", async () => {
+    const { w, release } = firstAnswerLate();
+    const token = jwt({ exp: inSeconds(3600), session_id: SESSION });
+    const older = callRequireUser(token);
+    await new Promise((r) => setImmediate(r));
+    w.auth = { name: "AuthRetryableFetchError", status: 503, message: "Service Unavailable" };
+    assert.equal((await callRequireUser(token)).status, 503);
+    release();
+    assert.equal((await older).user?.id, USER);
+  });
+});
