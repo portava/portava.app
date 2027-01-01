@@ -556,7 +556,10 @@ describe("DC-33 — continuing from the mobile service through the actual places
       const first = ok(await read(1, "start"), "page 1");
       assert.equal(first.places.length, 20);
       assert.ok(first.pageWalk);
-      assert.equal(getCachedDiscoveryPlaces("Miami", "for_you", 10, 1, null, miami), null);
+      // The phone keeps page 1 of a walk for this account, without the token. Later pages belong to the walk alone.
+      const kept = (n: number) => getCachedDiscoveryPlaces("Miami", "for_you", 10, n, null, miami);
+      assert.deepEqual(idsOf(kept(1)!), idsOf(first));
+      assert.equal(kept(1)!.pageWalk, undefined);
       _injectTestCacheEntry(KEY, [...rows].reverse());
       const second = ok(await read(2, first.pageWalk), "page 2");
       assert.equal(second.places.length, 20);
@@ -564,6 +567,8 @@ describe("DC-33 — continuing from the mobile service through the actual places
       _injectTestCacheEntry(KEY, rows);
       const third = ok(await read(3, second.pageWalk), "page 3");
       assert.equal(third.pageWalk, null);
+      assert.ok(kept(2) === null);
+      assert.ok(kept(3) === null);
       const pages = [first, second, third];
       assert.deepEqual(pages.flatMap(idsOf).sort(), rows.map(p => p.id).sort());
       const receipts = await until(() => db.impressions(), x => x.length === 47);
@@ -583,6 +588,7 @@ describe("DC-33 — continuing from the mobile service through the actual places
       assert.ok(!idsOf(newer).includes(picked.id));
       signedIn = BOB;
       setDiscoveryViewerFromSession(BOB);
+      assert.ok(kept(1) === null);
       const wrongViewer = await read(2, first.pageWalk);
       assert.ok(!wrongViewer.ok && wrongViewer.restart);
       const bob = ok(await read(1, "start"), "Bob");
