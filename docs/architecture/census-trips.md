@@ -4659,7 +4659,7 @@ production baseline through the chain: 39 database tests, 0 skipped.
   (duration, compressibility, energy, reservation, queue, accessibility);
   the other four are carried on every experience for the consumer that
   needs them.
-- **§13.1 the compiler** — `domain/trips/services/TripExperienceCompiler.ts:324#export function compileExperiences`:
+- **§13.1 the compiler** — `domain/trips/services/TripExperienceCompiler.ts:329#export function compileExperiences`:
   the eight inputs as one typed record (`domain/trips/services/TripExperienceCompiler.ts:198#export interface CompileInputs`)
   — candidates from content, the freedom window, participants, live signals
   (the pulse's), a travel estimator, goals and preferences, the next
@@ -4782,7 +4782,7 @@ database tests, 0 skipped).
 | TR227 …+ participants | N | **C** | The window's participants ride on every experience; a participant's accessibility need against a candidate's constraint is `EXPERIENCE_ACCESSIBILITY_UNMET`. |
 | TR228 …+ live conditions | N | **C** | The pulse's kept signals invalidate or favour candidates; intel closure / queue / crowd claims per saved place. |
 | TR229 …+ transport | W | **W** | **Holds.** Travel to and back, by mode, from a `TravelEstimator` (straight-line, the provider's constants); 2782's segments exist (§41) and are not yet consulted for the leg. |
-| TR230 …+ opening/queue constraints | W | **C** | A venue that closes before arrival or during the minimum visit fails the opening hours check. Incomplete hours can leave the result UNCERTAIN. For a live queue range, Trips uses the upper bound when available and otherwise the lower bound (`domain/trips/projections/TripOpportunityProjection.ts:306#l.queueWaitMinutes`). Without a live estimate, the compiler uses the distribution’s 90th percentile when available (`domain/trips/services/TripExperienceCompiler.ts:400#const queueP90`). If the wait leaves less than the minimum stay, `EXPERIENCE_QUEUE_EXCEEDS_WINDOW` rules out the visit. |
+| TR230 …+ opening/queue constraints | W | **C** | A venue that closes before arrival or during the minimum visit fails the opening hours check. Incomplete hours can leave the result UNCERTAIN. For a live queue range, Trips uses the upper bound when available and otherwise the lower bound (`domain/trips/projections/TripOpportunityProjection.ts:306#l.queueWaitMinutes`). Without a live estimate, the compiler uses the distribution’s 90th percentile when available (`domain/trips/services/TripExperienceCompiler.ts:405#const queueP90`). If the wait leaves less than the minimum stay, `EXPERIENCE_QUEUE_EXCEEDS_WINDOW` rules out the visit. |
 | TR231 …+ goals/preferences | W | **C** | `GOAL_PRIMITIVES` maps the spec's and 2762's goal types to primitives; an open goal served is named and scored; preferences (styles, energy) adjust the score. |
 | TR232 …+ next commitment | N | **C** | `leaveBy` is the commitment's arrival less travel back and prep. |
 | TR233 Activity primitives EAT … TRANSIT | W | **C** | The thirteen, verbatim, and a place-type → primitive mapping. |

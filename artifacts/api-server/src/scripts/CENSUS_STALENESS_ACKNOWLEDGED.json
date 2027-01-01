@@ -7232,11 +7232,11 @@
         "artifacts/api-server/src/test/db/discoveryAudience.postgrest.local.ts": "bd6eaf8cf3e76e299f9b1386033b144fa607a365",
         "artifacts/api-server/src/test/db/discoveryVisibleServe.db.test.ts": "6182b90ac176530b56a6770a6b736a4e58ac1707",
         "artifacts/api-server/src/domain/trips/commands/tripInviteResponse.ts": "b55929bb254910cc761bbe093848f31bc8564d1c",
-        "artifacts/api-server/src/domain/trips/services/ReviewedVenueHours.ts": "ecf21eabcd932f5c566db0aa3569ef54a976cb80",
+        "artifacts/api-server/src/domain/trips/services/ReviewedVenueHours.ts": "cd940ee1dc18d5046179daddfd7a6850355375d8",
         "artifacts/api-server/src/test/db/rabOfferDevices.db.test.ts": "acd9a0b5552414e5001a47de38c30c76d3e64dd8",
         "artifacts/api-server/src/test/db/safeReturnAccess.db.test.ts": "13dc96c849b33033c7eb257f24fe6ac35d272d8c",
         "artifacts/api-server/src/test/tripPresenceNewestObservation.test.ts": "62db616af060eb8d9e04c6c2ea66c78677880501",
-        "artifacts/api-server/src/test/db/venueSchedules.db.test.ts": "556eebdbad20a142604223b3524fa25382117b7c",
+        "artifacts/api-server/src/test/db/venueSchedules.db.test.ts": "756b7db3cc14fecc04d943aef8e4000defb0849a",
         "artifacts/api-server/src/services/safeReturn/SafeReturnLiveShareService.ts": "29239f8d91efe142a0fee3eedbedd0dd8f04dcc7",
         "artifacts/api-server/src/test/db/proposals/trail_review_withdrawal.preflight.sql": "7b56302ce07d8ffd13901d95cd121a2ab5cbd7a7",
         "artifacts/api-server/src/test/db/proposals/trail_review_withdrawal.rollback.sql": "bebe56b40e8db32206535399327964dd6322b2b7",
@@ -7829,7 +7829,7 @@
         "travel-buddy-standalone/src/features/trips/shared/tripApi.ts": "d4701a21bc2df9b37a91e002f9937dc7ed9141b2",
         "artifacts/api-server/src/test/db/reverseDecisionFollowup.ts": "7636dd40648a7db6c3425e8da4607ee0ef22b3cf",
         "artifacts/api-server/src/lib/liveClaimRead.ts": "1e9d65ca8d1feef29b40e8deed0a819e40dd89d4",
-        "artifacts/api-server/src/domain/trips/services/TripExperienceCompiler.ts": "115b937da8b39836d9a48e717208b1b3e8baac98",
+        "artifacts/api-server/src/domain/trips/services/TripExperienceCompiler.ts": "dfaea5ceb278fe3efeaab0276f3b3bf3f6bf5e5a",
         "artifacts/api-server/src/test/db/creatorLedgerLifecycle.db.test.ts": "b556306bd9a6cb25ae7f05ba450cda8ea3061d08",
         "artifacts/api-server/src/test/db/discoveryOutcomeEnrichment.db.test.ts": "76d561f36b3ba9cf22eafe480d1e3a3c4e69b60e",
         "artifacts/api-server/src/test/db/discoveryOutcomeMeasurement.db.test.ts": "98b1ffbcca8d485b79207e0ddb4aadf276a1df23",
@@ -8262,7 +8262,8 @@
       "review20270101d8df80e3c1reason": "2027-01-01, the question from the map: GET /compass/recommendations reads the question when it comes from the map, and every other request there takes the path it took; only its text no longer calls an ordinary place a hidden gem. The lines that this census cites in the file are unchanged and stand where they stood. No verdict moves.",
       "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test.",
       "review20270101JoinRepairs": "The script for chat starts has its warning about an earlier server back, without a change of a statement. Deleted cards in a chat say that they were deleted. Two database suites now also cover notification streams across two servers and eight check-ins at once.",
-      "review20270101SafeReturnEnd": "rollbackOrderGuards.db.test.ts was read again. It has one more case: the script that takes 4505 back (no cancel after the end of a Safe Return timer) asks for its own receipt first. The trip scripts and their cases are unchanged. safeReturnCancelDeadline.db.test.ts is new and tests only that file, on safe_return_sessions. No row moves."
+      "review20270101SafeReturnEnd": "rollbackOrderGuards.db.test.ts was read again. It has one more case: the script that takes 4505 back (no cancel after the end of a Safe Return timer) asks for its own receipt first. The trip scripts and their cases are unchanged. safeReturnCancelDeadline.db.test.ts is new and tests only that file, on safe_return_sessions. No row moves.",
+      "review20270101VisitorCenters": "ReviewedVenueHours.ts, TripExperienceCompiler.ts and venueSchedules.db.test.ts were read again. A visitor center is a building, so without reviewed hours it is no longer offered or accepted as if it were always open. Parks and the other open-air types are decided as before. The census cites three lines of the compiler that moved by five; the citations follow. \u00a713.1 and \u00a722.4 stand."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -11774,7 +11775,7 @@
         "travel-buddy-standalone/src/features/trips/layover/__tests__/TripFlightGateControl.component.test.tsx": "fb29000c982d3fbd247be824682a976f76c019d9",
         "travel-buddy-standalone/src/features/trips/layover/tripLayoverConnections.ts": "42ba216812aa7629a111482f625d9327e7e86539",
         "artifacts/api-server/src/lib/liveClaimRead.ts": "1e9d65ca8d1feef29b40e8deed0a819e40dd89d4",
-        "artifacts/api-server/src/domain/trips/services/TripExperienceCompiler.ts": "115b937da8b39836d9a48e717208b1b3e8baac98",
+        "artifacts/api-server/src/domain/trips/services/TripExperienceCompiler.ts": "dfaea5ceb278fe3efeaab0276f3b3bf3f6bf5e5a",
         "artifacts/api-server/src/test/db/layoverCertifiedVerdict.db.test.ts": "5bfb924415846ffc0ebc8a094face0899532dd25",
         "artifacts/api-server/src/security/authorizationContract.ts": "78b072fe1f5d2b899d73297a37772b41df7b725b",
         "artifacts/api-server/src/test/authorizationContractGuard.test.ts": "0b62b53c630d23c5e4b9aae3a9f495e16e52c883",
@@ -11963,7 +11964,8 @@
       "review20270101c1b0070906joined": "The viewer\u2019s dismissed place can have linked entries in picks, the registry and map data. The combined route and Compass checks now exercise those links.",
       "review20270101d8df80e3c1reason": "2027-01-01, what was sent away in Compass stays away in Discovery. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The lists and the counts now also leave out what the reader sent away for good in Compass, and say so when that list could not be read. The sentence on the gate of the serve paths rests on layoverGatedPlaces. It was not changed, it has the same calls, and it still comes after the dismissals and before the page is cut, so a layover judges the places that are left. The counts still do not apply a layover, as before. NO ROW MOVES.\n\n2027-01-01, the repairs after the review of the Compass dismissals. routes/discovery.ts was read again from the version reviewed above to the version pinned here. What was sent away is now found by the links between the rows of one place (lib/discoverySentAway.ts), and GET /discovery and the list of travelers' picks say so when a sign-in could not be checked. The sentence on the gate of the serve paths rests on layoverGatedPlaces. It was not changed, it has the same calls, and it still comes after the dismissals and before the page is cut. NO ROW MOVES. 2027-01-01, the question from the map: GET /compass/recommendations reads the question when it comes from the map, and every other request there takes the path it took; only its text no longer calls an ordinary place a hidden gem. The lines that this census cites in the file are unchanged and stand where they stood. No verdict moves.\n\n2027-01-01, what was sent away is gone from the lists of trends and from the map too. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The function that reads what the reader sent away moved to lib/lastingDismissals.ts, with the same lists and the same names for what could not be read, and a list that hangs now ends after four seconds. The sentence on the gate of the serve paths rests on layoverGatedPlaces. It was not changed, it has the same calls, and it still comes after the dismissals and before the page is cut. NO ROW MOVES.",
       "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test.",
-      "review20270101JoinRepairs": "The notification stream ends without a refusal when only its token ran out. The Buddy search has a suggestion mode for the city page. Two Layover tests look for the words that the page shows today. No Layover rule changes."
+      "review20270101JoinRepairs": "The notification stream ends without a refusal when only its token ran out. The Buddy search has a suggestion mode for the city page. Two Layover tests look for the words that the page shows today. No Layover rule changes.",
+      "review20270101VisitorCenters": "TripExperienceCompiler.ts was read again. A visitor center without reviewed hours is no longer treated as always open. The type table, the defaults and the rain rule that this census cites are unchanged; the rain rule stands five lines lower."
     }
   ],
   "retired": [
