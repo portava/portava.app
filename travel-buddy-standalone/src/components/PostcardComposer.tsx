@@ -174,7 +174,10 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
     if (saved && userId) void restoreDraftAsset(saved.recoveryUri ?? saved.uri, userId).then(uri => {
       if (!assetRecoveryActive.current || !owner?.isCurrent()) { releaseDraftPreview(uri); return; }
       restoredPreview.current = uri;
-      draft.setValue(previous => previous.asset === saved ? { ...previous, asset: { ...saved, uri } } : previous);
+      // A native draft may have moved after an iOS update. Browser previews
+      // are temporary object URLs and keep the original durable reference.
+      const asset = uri.startsWith('file://') ? { ...saved, uri, recoveryUri: uri } : { ...saved, uri };
+      draft.setValue(previous => previous.asset === saved ? { ...previous, asset } : previous);
     }).catch(() => setError('Saved media could not be restored. Your caption is kept; select the media again.'));
   }, [draft.ready, draft.value.asset, draft.setValue, userId, owner, visible, recoveringUpload, phase]);
 

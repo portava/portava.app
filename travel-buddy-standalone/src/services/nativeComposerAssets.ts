@@ -11,11 +11,31 @@ function prefix(fs: DraftFileSystem, accountId: string): string {
   if (!fs.documentDirectory) throw new Error('Draft media storage is unavailable.');
   return `${fs.documentDirectory}composer-drafts/${encodeURIComponent(accountId)}/`;
 }
-const owned = (uri: string, folder: string) => uri.startsWith(folder) && !uri.includes('..') && !uri.includes('\\');
+// iOS can move Documents into a new application container during an update.
+// Never read or delete from the former container. Resolve a generated name
+// only under this account's current draft directory.
+const iosDocuments = /^file:\/\/\/(?:private\/)?var\/mobile\/Containers\/Data\/Application\/[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\/Documents\//i;
+const draftName = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}(?:\.(?:jpe?g|png|webp|heic|heif|mp4|mov|m4v))?$/i;
+
+function resolveOwnedAsset(fs: DraftFileSystem, uri: string, accountId: string): string | null {
+  const folder = prefix(fs, accountId);
+  if (uri.startsWith(folder)) {
+    return draftName.test(uri.slice(folder.length)) ? uri : null;
+  }
+  const previous = iosDocuments.exec(uri)?.[0];
+  if (!previous || !fs.documentDirectory || !iosDocuments.test(fs.documentDirectory)) return null;
+  const oldFolder = previous + folder.slice(fs.documentDirectory.length);
+  if (!uri.startsWith(oldFolder)) return null;
+  const name = uri.slice(oldFolder.length);
+  return draftName.test(name) ? folder + name : null;
+}
+
 export async function preserveNativeDraftAsset(fs: DraftFileSystem, uri: string, owner: MessagingOwnerRequest): Promise<string> {
   if (!owner.isCurrent()) throw new Error('The draft account changed.');
   const folder = prefix(fs, owner.ownerId);
-  if (owned(uri, folder)) return uri;
+  const owned = resolveOwnedAsset(fs, uri, owner.ownerId);
+  if (owned) return owned;
+  if (uri.includes('/composer-drafts/')) throw new Error('Invalid draft media path.');
   await fs.makeDirectoryAsync(folder, { intermediates: true });
   // Keep only a codec extension, never the user-selected filename.
   const extension = /\.(jpg|jpeg|png|webp|heic|heif|mp4|mov|m4v)$/i.exec(uri.split(/[?#]/)[0]!)?.[0]?.toLowerCase() ?? '';
@@ -26,9 +46,11 @@ export async function preserveNativeDraftAsset(fs: DraftFileSystem, uri: string,
   return path;
 }
 export async function discardNativeDraftAsset(fs: DraftFileSystem, uri: string, accountId: string): Promise<void> {
-  if (owned(uri, prefix(fs, accountId))) await fs.deleteAsync(uri, { idempotent: true });
+  const target = resolveOwnedAsset(fs, uri, accountId);
+  if (target) await fs.deleteAsync(target, { idempotent: true });
 }
 export async function restoreNativeDraftAsset(fs: DraftFileSystem, uri: string, accountId: string): Promise<string> {
-  if (!owned(uri, prefix(fs, accountId)) || !(await fs.getInfoAsync(uri)).exists) throw new Error('Saved media is missing on this device.');
-  return uri;
+  const target = resolveOwnedAsset(fs, uri, accountId);
+  if (!target || !(await fs.getInfoAsync(target)).exists) throw new Error('Saved media is missing on this device.');
+  return target;
 }
