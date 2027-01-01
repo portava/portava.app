@@ -3,8 +3,9 @@
  * races themselves are in eventAdmission.db.test.ts; here each one is what a request is answered, and what the answer
  * leaves behind. A held lock makes the requests that are meant to meet do so.
  */
-import { after, afterEach, before, describe, it } from "node:test";
+import { after, afterEach, before, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import type { Server } from "node:http";
@@ -135,5 +136,89 @@ describe("event admission through the routes", { skip: !HAVE_DB }, () => {
     assert.deepEqual(await kept.checkIn(guest), arrived, "asked again, the first arrival is the answer");
     assert.equal((await kept.leave(guest)).status, 200);
     assert.deepEqual([(await kept.marks(guest))[2], await kept.seats()], [1, []]);
+  });
+
+  describe("one guest checks in from eight sessions at the same moment", () => {
+    // One gateway has six database sessions, so that eight requests need two. Each request stays with its own.
+    const PHONES = 8, client = new AsyncLocalStorage<ReturnType<typeof gatewayClient>>();
+    let second: Gateway, api: Server, origin = "";
+    const usual = () => gatewayClient(gateway.origin, gateway.service, (token) => people.has(token) ? token : null);
+    before(async () => {
+      second = await localGateway(w.url);
+      const clients = [usual(), gatewayClient(second.origin, second.service, (token) => people.has(token) ? token : null)];
+      _setTestClient(new Proxy(clients[0]!, { get(_first, key) {
+        const own = client.getStore() ?? clients[0]!, value = Reflect.get(own, key, own);
+        return typeof value === "function" ? value.bind(own) : value;
+      } }), true);
+      const app = express();
+      app.use((req, _res, next) => { Object.assign(req, { log: { warn() {}, error() {}, debug() {}, info() {} } }); client.run(clients[Number(req.headers["x-phone"]) % 2]!, next); });
+      app.use("/api", events);
+      api = app.listen(0, "127.0.0.1");
+      await once(api, "listening");
+      origin = `http://127.0.0.1:${(api.address() as AddressInfo).port}/api`;
+    });
+    after(async () => {
+      api?.closeAllConnections();
+      if (api) await new Promise((r) => api.close(r));
+      _setTestClient(usual(), true);
+      await second?.stop();
+    });
+
+    const checkIn = async (id: string, guest: string, phone: number) => {
+      const res = await fetch(`${origin}/events/${id}/checkin`, { method: "POST", headers: { Authorization: `Bearer ${guest}`, "x-phone": String(phone) } });
+      return { status: res.status, data: await res.json() as Json };
+    };
+    /**
+     * The eight check in while another session holds `lock`, each a second after the one before by the clock of the API,
+     * so that no two bring the same time. The lock goes only when one reading has shown all eight in the database, each
+     * in a session of its own and waiting in `statement`. Says what they were answered and the time each one brought.
+     */
+    async function together(id: string, guest: string, lock: string, statement: RegExp) {
+      const holder = await w.session();
+      await holder.all("BEGIN");
+      await holder.all(lock, [id]);
+      const brought: number[] = [], answers: ReturnType<typeof checkIn>[] = [];
+      mock.timers.enable({ apis: ["Date"], now: Date.now() });
+      try {
+        for (let phone = 0; phone < PHONES; phone++) {
+          brought.push(Date.now());
+          const answer = checkIn(id, guest, phone);
+          answer.catch(() => {});
+          answers.push(answer);
+          for (let n = 0; ; n++) {
+            const waiting = await w.root.all<{ pid: number; query: string }>("SELECT pid,query FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'");
+            if (waiting.length === phone + 1) { for (const { query } of waiting) assert.match(query, statement); break; }
+            assert.ok(n < 1500, `${waiting.length} of ${phone + 1} check-ins waited in the database`);
+            await new Promise((r) => setTimeout(r, 10));
+          }
+          mock.timers.tick(1000);
+        }
+      } finally { mock.timers.reset(); }
+      await holder.all("COMMIT");
+      return { brought, answers: await Promise.all(answers) };
+    }
+    /** The attendance rows of an event, as PostgREST writes them. */
+    const rows = async (id: string) => (await w.root.all<{ row: Json }>("SELECT to_jsonb(s) AS row FROM public.event_attendee_states s WHERE event_id=$1", [id])).map(({ row }) => row);
+
+    for (const [what, marked, lock, statement] of [
+      ["nobody has a row yet", false, "SELECT 1 FROM public.events WHERE id=$1 FOR UPDATE", /INSERT INTO "public"\."event_attendee_states"/],
+      ["the host confirmed the guest before", true, "SELECT 1 FROM public.event_attendee_states WHERE event_id=$1 FOR UPDATE", /UPDATE "public"\."event_attendee_states"/],
+    ] as const) it(`${what}: one row with the first time, and all eight are told that time, also when they ask again`, async () => {
+      const s = await scene(), guest = await person("guest");
+      assert.equal((await s.going(guest)).status, 200);
+      if (marked) {
+        await w.root.all("UPDATE public.events SET state='started',starts_at=now()-interval '5 minutes' WHERE id=$1", [s.id]);
+        await w.root.all("INSERT INTO public.event_attendee_states(event_id,user_id,confirmed_by,confirmed_at) SELECT id,$2,host_id,now() FROM public.events WHERE id=$1", [s.id, guest]);
+      }
+      const confirmed = (await rows(s.id))[0]?.confirmed_at ?? null;
+      assert.equal(confirmed !== null, marked);
+      const { brought, answers } = await together(s.id, guest, lock, statement);
+      assert.equal(new Set(brought).size, PHONES);
+      const stored = await rows(s.id);
+      assert.deepEqual(stored.map((r) => [r.user_id, Date.parse(r.checked_in_at), r.confirmed_at]), [[guest, brought[0], confirmed]]);
+      assert.deepEqual(answers, Array(PHONES).fill({ status: 200, data: { ok: true, checkedInAt: stored[0]!.checked_in_at } }));
+      assert.deepEqual(await Promise.all(answers.map((_, phone) => checkIn(s.id, guest, phone))), answers);
+      assert.deepEqual(await rows(s.id), stored, "asking again changes nothing");
+    });
   });
 });
