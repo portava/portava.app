@@ -1,4 +1,4 @@
-import { readStampStyles } from './stampStyles.js';
+import { readableFronts } from './stampStyles.js';
 import { readStampPresenceView } from './stampPresenceView.js';
 import { resolveProfileVisibility } from '../../lib/profileVisibility.js';
 
@@ -26,7 +26,7 @@ export async function publicPrints(sc: any, userId: string, award?: string) {
       r.visibility === 'public' && r.is_revoked === false && (!award || award===r.id));
     const presence = await readStampPresenceView(sc, eligible, undefined, { shownTo: null });
     const visible = eligible.filter(r=>presence.presenceClaimHolds(r) && presence.mayShowPlace(r));
-    const styles = await readStampStyles(sc,visible);
+    const styles = await readableFronts(sc,visible,null); // no print of a design that names a closed passport's neighborhood
     return visible.flatMap(r=>{
       const front = styles.get(r.id);
       if (!front) return [];
