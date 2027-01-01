@@ -34,3 +34,20 @@ The candidate fingerprint covers the baseline and all 1,233 SQL sources. Its Pos
 The full catalog digest was `ee2386f51fe291f89d6bd352970267b40cf445d9f9236c249ba36408c1a0e0f1`. A second export with the search path set to public and extensions produced `9de71f0e60a336c42dd060e08c6a01e33fe77a4f772fdade69d381d0849577ef`.
 The 94 pinned definition hashes and all 91 policies matched, including predicate text and role sets. Both snapshots used the identical catalog state. The prior reference is available on the approved branch.
 These local checks confer no permission to install the additional files on a hosted target.
+
+## January 1 local source check for 4466 and 4505
+
+The [approved list of 160](../../../docs/qualification/migration-crosswalk-dec18/dec31-through-4501.md) is unchanged.
+The catalog source fingerprint includes the baseline and all 1,235 SQL files, including the two additional inputs.
+The isolated PostgreSQL 17.11 shared-history replay reached all three stages with 118, 53 and 162 files applied.
+The local harness lacked vector for 3982. The existing independent check of that extension still applies.
+
+The full catalog SHA-256 was `36917c2e691a88580a3c3774799806fa816c25c2ba08ffa453185fe847de6015`.
+The public and extensions export was `62e39b4e0c91eef12b7f4b8956a20062884d86b85f6c148b8fa45704b4551ec5`.
+The full export matched the replay snapshot before and after the second export.
+All 94 pinned definitions and 91 policies matched, including the policy predicates and sorted roles.
+Only the input fingerprint changed in the reference.
+
+The receipt verifier returned STOP for 4466 and 4505 because they fall outside the approved list.
+Keep both stops. This comparison only establishes the source of the catalog reference.
+It does not qualify a new release list or authorize either migration on a hosted database.
