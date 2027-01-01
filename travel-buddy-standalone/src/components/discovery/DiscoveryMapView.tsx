@@ -396,7 +396,7 @@ export function DiscoveryMapView({
     if (filter === 'osm')      return mappable.filter((p) => !isDbPlace(p.id));
     return mappable;
   }, [mappable, filter]);
-  const placesLine = (short: boolean) => mapPlacesLine({ count: visiblePlaces.length + projectedPlaces, failed: !!placesError, loading: placesLoading, partial: placesPartial, narrow: short });
+  const drawnPlaces = visiblePlaces.length + projectedPlaces; const placesLine = (short: boolean) => mapPlacesLine({ count: drawnPlaces, failed: !!placesError && drawnPlaces === 0, loading: placesLoading, partial: placesPartial || !!placesError, narrow: short }); // what is drawn is counted, whichever read failed
   const viewport = useMemo(() => computeViewport(mappable), [mappable]);
 
   const fallback = (fallbackLat != null && fallbackLng != null)

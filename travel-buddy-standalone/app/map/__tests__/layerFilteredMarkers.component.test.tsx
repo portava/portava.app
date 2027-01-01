@@ -34,7 +34,7 @@ jest.mock('@react-navigation/native', () => ({ ...jest.requireActual('@react-nav
  *     untouched, so a mode the pipeline knows nothing about cannot be emptied.
  */
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native'; import { projectCompassResult } from '../../../src/features/map/projection/clientProjection.ts';
 import FullScreenMapScreen from '../index.tsx';
 import { point, type MapObject } from '../../../src/types/mapObjects.ts';
 import { mapObjectsToEntities, type MapEntity } from '../../../src/types/mapTypes.ts'; import { buddyObject, meetingPointObject, memoryObject, placeObject, safetyNoticeObject, savedPlaceObject } from '../../../src/__fixtures__/mapEntities.ts';
@@ -629,7 +629,9 @@ describe('FullScreenMapScreen — of two pins that overlap one is drawn, whateve
       await waitFor(() => expect(markerIds()).toEqual([HOST.id]));
       expect(knobs.map!.zoneObjects).toEqual([]); // and its area waits for that zoom
       await tap(HOST.id);
-      expect(screen.getByTestId('map-bottom-actions')).toBeTruthy();
+      const off = (action: string) => screen.getByTestId(`map-rail-${action}`).props.accessibilityState.disabled;
+      expect(off('add_to_trip')).toBe(!HOST.interaction!.actions.includes('add_to_trip')); // what it offers itself, not what a result of Compass does
+      expect(HOST.interaction!.actions).not.toContain('add_to_trip');
     });
   });
 
@@ -708,6 +710,38 @@ describe('FullScreenMapScreen — of two pins that overlap one is drawn, whateve
       await waitFor(() => expect(markerIds()).toHaveLength(3));
       await tap('place:a');
       expect(screen.getByTestId('map-bottom-actions')).toBeTruthy();
+    });
+
+    it('counts every opened result as one of Compass, also after the picks', async () => {
+      const told = jest.spyOn(jest.requireActual('../../../src/features/map/telemetry/mapTelemetry.ts') as { emitMapEvent: (name: string, of: { source?: string }) => void }, 'emitMapEvent');
+      await open([FAR]);
+      await ask(['a', 'b', 'c', 'd', 'e', 'f'].map((id, i) => answer(id, { title: id, kind: 'event', geometry: point(16.0605 + i, 108.2215) })));
+      await waitFor(() => expect(markerIds()).toHaveLength(6));
+      for (const id of ['a', 'f']) await tap(id);
+      expect(told.mock.calls.filter(([name]) => name === 'place_opened').map(([, of]) => of.source)).toEqual(['compass_pick', 'compass_pick']);
+      told.mockRestore();
+    });
+
+    it('opens every result whose pin is drawn: an event, a gem, and one that is no pick any more', async () => {
+      const found = ['event:', 'hidden_gem:gem:', 'place:place:', 'place:place:', 'place:place:', 'place:place:', 'event:'].map((name, i) => {
+        const [type, prefix] = name.split(':'), id = `${i}1111111-1111-4111-8111-111111111111`;
+        return projectCompassResult({ id: prefix ? `${prefix}:${id}` : id, type, title: `result ${i}`, data: { id, lat: 16.0605 + i, lng: 108.2215 } })!;
+      });
+      for (const zoom of [11, 16]) for (const chip of ['For You', 'People']) {
+        await open([FAR]);
+        await ask(found);
+        await press(chip);
+        await standAt(zoom);
+        await waitFor(() => expect(markerIds()).toHaveLength(7));
+        for (const { id, title } of found) {
+          await tap(id);
+          expect(screen.getByTestId('map-bottom-actions')).toBeTruthy();
+          expect(within(screen.getByTestId('live-place-sheet')).getAllByText(title).length).toBeGreaterThan(0);
+          const off = ['ask_compass', 'meet_here', 'add_to_trip', 'navigate'].filter((action) => screen.getByTestId(`map-rail-${action}`).props.accessibilityState.disabled);
+          expect([title, off]).toEqual([title, id.startsWith('gem:') ? ['meet_here', 'navigate'] : []]); // where a gem is, is only told roughly
+        }
+        await screen.unmount();
+      }
     });
 
     it('is over when the traveler comes back to the map: what is pressed then opens', async () => {

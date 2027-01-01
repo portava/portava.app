@@ -182,7 +182,7 @@ import {
 import { filterByLayers } from '../../src/features/map/layers/layerModel.ts';
 import { isZoneKind } from '../../src/features/map/render/zoneStyle.ts';
 import {
-  selectCompassPicks,
+  selectCompassPicks, offeredLikeAPick,
   toMapObjects as compassPicksToMapObjects,
   type CompassMapCandidate,
 } from '../../src/features/map/compass/compassMapModel.ts';
@@ -1941,9 +1941,9 @@ function FullScreenMapScreenInner() {
   // a question this stage cannot answer, since the answer depends on what
   // survives collision. `objects` keeps the same rule for the rest.
   const permittedObjects: MapObject[] = useMemo(() => {
-    // §14 — while a Compass query is active the map shows the picks and nothing
-    // else. That IS the mode: "reduces visual noise and highlights approximately
-    // three to five best next moves".
+    // §14 — while a Compass query is active this holds the picks and nothing else:
+    // "reduces visual noise and highlights approximately three to five best next
+    // moves". Every result of the answer still has its pin, and opens (`asPicked`).
     // 1. §16 layers, then §3's chip. homeVisibleObjects composes them in that
     //    order so a chip can only ever narrow what the layers already permit —
     //    a chip must never switch a layer back on.
@@ -2151,12 +2151,12 @@ function FullScreenMapScreenInner() {
   const hiddenByCollision = renderResult.collisionDroppedCount;
 
   // ── §8 the selected MapObject, and its §30 overlays ─────────────────────────
-  // What the chip, the trip or the picks leave opens while its pin is drawn, also
-  // where `objects` leaves the kind to a closer zoom: a place Compass picked, a Buddy.
+  // What the chip or the trip leaves opens while its pin is drawn, also where `objects` leaves
+  // the kind to a closer zoom: a Buddy. Of an answer of Compass every pin that is drawn opens.
   const selectedObject = useMemo(() => {
-    const isIt = (o: MapObject) => o.id === machine.selection?.objectId;
-    return objects.find(isIt) ?? (renderResult.kept.some(isIt) ? permittedObjects.find(isIt) : null) ?? null;
-  }, [objects, permittedObjects, renderResult.kept, machine.selection?.objectId]);
+    const isIt = (o: MapObject) => o.id === machine.selection?.objectId; const pin = renderResult.kept.find(isIt);
+    return objects.find(isIt) ?? (pin && (answerOnMap ? asPicked(pin, compassPickObjects) : permittedObjects.find(isIt))) ?? null;
+  }, [objects, permittedObjects, renderResult.kept, answerOnMap, compassPickObjects, machine.selection?.objectId]);
   useEffect(() => { if (machine.selection && !selectedObject) dispatchMapEvent({ type: 'CLEAR_SELECTION' }); }, [hiddenCards.category, hiddenCards.topic]); /* the card that was hidden does not open again by itself */ const [whyObject, setWhyObject] = useState<MapObject | null>(null);
   // §25 long-press. A press always has a point under it, so the target is a
   // union: an object when one is under the finger, a bare coordinate otherwise.
@@ -2485,7 +2485,7 @@ function FullScreenMapScreenInner() {
   const handleMapLongPress = useCallback(
     (press: { lat: number; lng: number; screenX?: number; screenY?: number }) => {
       const inBubble = buddyBubbles(renderResult.kept, activeZoom); const target = longPressTargetAt( // in a bubble they have no pin where they are
-        { markers: renderResult.kept.filter((pin) => !inBubble.has(pin.id)).map((pin) => (answerOnMap ? compassPickObjects?.find((o) => rawObjectId(o.id) === rawObjectId(pin.id)) : undefined) ?? pin), areas: zoneObjects },
+        { markers: renderResult.kept.filter((pin) => !inBubble.has(pin.id)).map((pin) => answerOnMap ? asPicked(pin, compassPickObjects) : pin), areas: zoneObjects },
         { lat: press.lat, lng: press.lng, zoom: activeZoom },
       );
       setLongPress({ target, anchor: press.screenX === undefined || press.screenY === undefined ? null : { x: press.screenX, y: press.screenY } });
@@ -3025,7 +3025,7 @@ function FullScreenMapScreenInner() {
       {selectedObject?.interaction?.opensSheet && !choosing ? (
         <LivePlaceSheet
           object={selectedObject}
-          openSource={compassPickObjects !== null ? 'compass_pick' : 'marker'}
+          openSource={answerOnMap ? 'compass_pick' : 'marker'}
           onAction={handleMapAction}
           onClose={() => dispatchMapEvent({ type: 'CLEAR_SELECTION' })}
           onWhyPress={(obj) => {
@@ -3589,4 +3589,9 @@ function pinsOfPicks(pins: readonly MapObject[], objects: readonly MapObject[], 
   const named = (id: string) => (answerOnMap ? rawObjectId(id) : id);
   const picks = new Set(compassRecommendationIdsOf([...objects, ...pins]).map(named));
   return pins.filter((o) => picks.has(named(o.id))).map((o) => o.id);
+}
+
+/** The pick behind a pin of an answer, which knows more than the result it was made from. After the fifth a result is no pick. */
+function asPicked(pin: MapObject, picks: readonly MapObject[] | null): MapObject {
+  return picks?.find((o) => rawObjectId(o.id) === rawObjectId(pin.id)) ?? offeredLikeAPick(pin);
 }

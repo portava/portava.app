@@ -3819,7 +3819,7 @@ The server rounds where a Buddy meets, so several can share one point that no zo
 
 The zoom bands of section 17 belong to the same step. They hold under every chip and on the map of a trip now: an ordinary place waits for the district zoom there too. The results of a Compass answer are drawn at every zoom. Where the viewer has switched Places on by hand, a saved place comes with them and stays gold.
 
-A tap opens the sheet of a pin that the chip, the trip or the picks of Compass leave. A tap on any other pin only brings its card forward, as before.
+A tap opens the sheet of a pin that the chip or the trip leaves. Of an answer of Compass every pin that is drawn opens, under every chip, also a result after the fifth. A tap on any other pin only brings its card forward.
 
 Some markers are not asked: the viewer's own layover and position, the travelers, the stamps of the Passport, and the pins of the older Discovery request. A count bubble is asked through its pins, and it stands in the middle of them. The shield is drawn in front of all of them (`travel-buddy-standalone/src/components/map/SpokenMarker.tsx:49#const FRONT = { zIndex: 1000 }`). So it may lie on the words of a layover or on the viewer's own dot, and a tap there can still open the one behind it.
 
@@ -3832,3 +3832,25 @@ Some markers are not asked: the viewer's own layover and position, the travelers
 | M242 | C | **C** | True for every pin of the list above, whatever the chip (`travel-buddy-standalone/app/map/__tests__/layerFilteredMarkers.component.test.tsx:531#of two pins that overlap one is drawn, whatever the chip`), and what the chip asks for is the one that stays (`travel-buddy-standalone/src/features/map/render/__tests__/collision.test.ts:844#what the chip asks for stands, and not`). Nothing is lost or doubled. |
 
 The counts stay as they were: 248 + 36 + 4 + 5 = 293. Judged from the code and its tests, and from the source of the map library for the order in which markers are stacked. Not looked at on a device.
+
+## An answer of Compass arrives on the map, and every pin of it opens (2027-01-01): NO ROW MOVES
+
+The question bar of the map asked for 30 results. The server gives at most 20 and refuses a question that asks for more, so every question from the map was refused, and the traveler read "Couldn't reach Compass. Check your connection". M80 and M103 stood at `C` in that time, from the code of both sides read apart. The bar asks for 20 now (`travel-buddy-standalone/src/components/map/AskCompassBar.tsx:176#limit: 20,`), and its field takes no longer question than the server does. A test reads both limits from the rule of the server (`travel-buddy-standalone/src/components/map/__tests__/AskCompassBar.keyboard.component.test.tsx:70#it('asks for no more than the server gives or takes`).
+
+A tap on an event of the answer, or on a result after the fifth, opened nothing. Every pin of the answer that is drawn opens now (`travel-buddy-standalone/app/map/__tests__/layerFilteredMarkers.component.test.tsx:725#it('opens every result whose pin is drawn`), and a result after the picks offers what a pick offers, without the star and the reasons (`travel-buddy-standalone/src/features/map/compass/compassMapModel.ts:487#export function offeredLikeAPick(`). An event is joined and not saved, because a saved event would be filed as a place that nobody can open. Under a long press the same holds (`travel-buddy-standalone/app/map/__tests__/longPressDispatch.component.test.tsx:721#it('offers on a result after the picks`).
+
+What is still missing, and was missing before:
+
+- The server does not use the words of the question. `q` is checked and then not read (`artifacts/api-server/src/routes/compass.ts:3931#router.get("/compass/recommendations"`), so every question from the map gets the general list of the city.
+- The gems of that list come without a position, so none gets a pin. Posts and Buddies have none either, and all of them take up places among the 20.
+- "Show me something else" counts a round and moves the camera. It does not bring other results.
+- A layer that is switched off hides the picks of its kind and not the results after them.
+- "Save location" in the long-press menu is still offered on an event.
+
+| id | was | now | why |
+|---|---|---|---|
+| M34 | W | **W** | Still no star on the pin of a pick. |
+| M80 | C | **C** | The answer arrives. Other results on request do not, see the list above. |
+| M103 | C | **C** | The three to five picks are made from an answer that arrives. |
+
+The counts stay as they were: 248 + 36 + 4 + 5 = 293. Judged from the code and its tests, and from the route of the server run with 30 and with 20. Not looked at on a device.

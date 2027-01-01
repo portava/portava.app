@@ -421,10 +421,10 @@ export function toMapObjects(picks: readonly CompassPick[]): MapObject<CompassMa
       privacyClass: c.privacyClass ?? 'place_level',
       renderingPriority: RENDERING_PRIORITY.compass_recommendation,
       interaction: {
-        actions: COMPASS_ACTIONS,
+        actions: actionsOf(kind),
         detailRoute: c.detailRoute,
         opensSheet: true,
-        contributable: kind === 'place' || kind === 'hidden_gem',
+        contributable: isVenue(kind),
       },
       payload: {
         compassPick: true,
@@ -475,4 +475,15 @@ export function suppressNoise(objects: readonly MapObject[]): MapObject[] {
   return (objects ?? []).filter(
     (o) => o.renderingPriority >= (KIND_DEFAULT_PRIORITY.place ?? RENDERING_PRIORITY.relevant_place),
   );
+}
+
+/** What an observation can be made about. */
+const isVenue = (kind: MapObjectKind): boolean => kind === 'place' || kind === 'hidden_gem';
+
+/** An event is joined, and not saved: a saved event would be filed as a place, and no place has its id. */
+const actionsOf = (kind: MapObjectKind): MapAction[] => (kind === 'event' ? [...COMPASS_ACTIONS.filter((action) => action !== 'save'), 'view', 'join'] : COMPASS_ACTIONS);
+
+/** A result after the picks is the same kind of answer, only further down. It offers what a pick offers, without the star and the reasons. */
+export function offeredLikeAPick(result: MapObject): MapObject {
+  return { ...result, interaction: { ...result.interaction, actions: actionsOf(result.kind), opensSheet: true, contributable: isVenue(result.kind) } };
 }
