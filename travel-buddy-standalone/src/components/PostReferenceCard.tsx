@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ImagePressable } from './ui/ImagePressable.tsx';
+import { ImageGroup, ImagePressable } from './ui/ImagePressable.tsx';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image as ImageIcon, Play } from 'lucide-react-native';
 import { useSession } from '../context/SessionContext.tsx';
@@ -95,7 +95,7 @@ function CheckedPreview({ target, userId, active = true, cover = false, postcard
   if (postcard) {
     if (state.error || (state.data && !source)) return null;
     const first = media[0];
-    return <View style={s.postcard} accessible accessibilityLabel={source ? `Post by ${source.author}${source.text ? `: ${source.text}` : ''}` : 'Loading the post'} accessibilityState={{ busy: !source }}>
+    return <ImageGroup style={s.postcard} accessibilityLabel={source ? `Post by ${source.author}${source.text ? `: ${source.text}` : ''}` : 'Loading the post'} accessibilityState={{ busy: !source }}>
       {first || !source ? <>
         <View style={s.stamp}>{first ? <MediaPoster item={first} /> : <ShimmerBox width={92} height={107} borderRadius={14} />}</View>
         <TicketTear vertical ground={brand.paper} line="rgba(20,20,22,0.32)" size={18} />
@@ -109,7 +109,7 @@ function CheckedPreview({ target, userId, active = true, cover = false, postcard
           <ShimmerBox width="92%" height={13} borderRadius={6} />
         </>}
       </View>
-    </View>;
+    </ImageGroup>;
   }
   return <View style={s.card} testID="post-reference-card">
     <Text style={s.eyebrow}>Shared post</Text>

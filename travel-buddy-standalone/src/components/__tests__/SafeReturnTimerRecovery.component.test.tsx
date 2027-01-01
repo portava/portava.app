@@ -207,7 +207,8 @@ test('a pending timer past its end can be cancelled but not started', async () =
   const timer = newTimer('traveler', 0, -1000);
   const onStarted = jest.fn();
   await render(sheet(onStarted));
-  await screen.findByText(/end time passed before monitoring started/);
+  const notice = await screen.findByText(/end time passed before monitoring started/);
+  expect(notice.props).toMatchObject({ accessibilityRole: 'alert', accessibilityLiveRegion: 'polite' });
   expect(screen.queryByLabelText('Start monitoring')).toBeNull();
   await fireEvent.press(screen.getByLabelText('Cancel this timer'));
   await pressAlert('Cancel this timer?', 'Cancel timer');
@@ -368,7 +369,8 @@ describe('an API that does not name the whole saved setup', () => {
     drop = [of, field];
     await render(sheet(onStarted));
     if (field !== 'timerEndAt') {
-      await screen.findByText(of === 'contact' ? /^Couldn.t load who this timer would alert/ : /^We couldn.t check this timer/);
+      const said = await screen.findByText(of === 'contact' ? /^Couldn.t load who this timer would alert/ : /^We couldn.t check this timer/);
+      expect(said.props.accessibilityLiveRegion).toBe('polite');
       expect(screen.getByLabelText('Start monitoring').props.accessibilityState.disabled).toBe(true);
       await fireEvent.press(screen.getByLabelText('Start monitoring'));
     } else {

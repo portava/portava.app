@@ -10,7 +10,7 @@
  *   AlbumPart     a part of a memory's own page under its heading
  */
 import React from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions, type ScrollViewProps, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, FlatList, StyleSheet, Text, View, useWindowDimensions, type ScrollViewProps, type StyleProp, type ViewStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BookImage, ChevronRight, type LucideIcon } from 'lucide-react-native';
 import { brand, corner, fitDisplay, voice } from '../../theme/brand.ts';
@@ -170,7 +170,7 @@ export function AlbumRow({ title, sub, meta, date, cover, onPress, testID }: {
   cover?: { mediaUrl: string; mediaType: string } | null; onPress: () => void; testID?: string;
 }) {
   return (
-    <Pressable style={({ pressed }) => [s.row, pressed && s.pressed]} onPress={onPress} accessibilityRole="button" testID={testID}>
+    <ImagePressable style={({ pressed }) => [s.row, pressed && s.pressed]} onPress={onPress} accessibilityRole="button" testID={testID}>
       {date ? (
         // The line below says the whole date, so this is for the eye alone.
         <View style={s.day} aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
@@ -184,7 +184,7 @@ export function AlbumRow({ title, sub, meta, date, cover, onPress, testID }: {
         {meta ? <Text style={s.rowMeta}>{meta}</Text> : null}
       </View>
       <ChevronRight size={22} color={brand.secondary} strokeWidth={2.2} />
-    </Pressable>
+    </ImagePressable>
   );
 }
 

@@ -1269,7 +1269,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
         onRequestClose={dismissRsvpMenu} onDismiss={rsvpFocus.onDismiss}>
         <View style={styles.menuOver} accessibilityViewIsModal onAccessibilityEscape={dismissRsvpMenu}>
           <Pressable style={styles.menuScrim} accessibilityRole="button"
-            accessibilityLabel="Close RSVP menu" onPress={dismissRsvpMenu} />
+            accessibilityLabel="Close RSVP menu" onPress={dismissRsvpMenu} onAccessibilityTap={dismissRsvpMenu} />
           {event && <View style={[styles.menu, { marginBottom: insets.bottom + 12 }]}>
             <Text accessibilityRole="header" style={styles.menuTitle}>Your answer</Text>
             {RSVP_OPTIONS.filter((o) => !postponed && (event.state !== 'started' || o.key === event.myRsvp || o.key === 'cant_go') && (event.rsvpOptions ?? []).includes(o.key)).map((o) => {

@@ -1,10 +1,10 @@
 import React from 'react';
-import { PixelRatio, Pressable, StyleSheet, Text, View } from 'react-native';
+import { PixelRatio, StyleSheet, Text, View } from 'react-native';
 import type { DiscoveryPlace } from '../../../services/discovery.ts';
 import { isFoursquarePhotoUrl } from '../../../services/fsqPhotoLookup.ts';
 import { getPlaceCategoryFallback } from '../../../utils/placeCategoryFallback.ts';
 import { brand } from '../../../theme/brand.ts';
-import { DisplayMediaImage } from '../../ui/DisplayMediaImage.tsx';
+import { DisplayMediaImage } from '../../ui/DisplayMediaImage.tsx'; import { ImagePressable } from '../../ui/ImagePressable.tsx';
 import { kindIcon } from '../PlaceCard.tsx';
 import { VisibleRecommendation } from '../VisibleRecommendation.tsx';
 
@@ -30,7 +30,7 @@ export function PlaceLine({ place, onOpen, onInk = false, where, counted = true 
   const facts = [kindWord, where].filter(Boolean).join(' · ');
   return (
     <VisibleRecommendation item={place.id} token={counted ? place.recommendationId : undefined}>
-      <Pressable accessibilityRole="button" accessibilityLabel={[place.name, kindWord, where].filter(Boolean).join(', ')}
+      <ImagePressable accessibilityRole="button" accessibilityLabel={[place.name, kindWord, where].filter(Boolean).join(', ')}
         onPress={() => onOpen(place)} style={({ pressed }) => [s.line, pressed && s.pressed]}>
         <DisplayMediaImage uri={photo ?? null} width={PICTURE} height={PICTURE} style={s.picture} resizeMode="cover" alt=""
           thumbnailWidth={PixelRatio.getPixelSizeForLayoutSize(PICTURE)}
@@ -39,7 +39,7 @@ export function PlaceLine({ place, onOpen, onInk = false, where, counted = true 
           <Text style={[s.name, onInk && s.light]} numberOfLines={2}>{place.name}</Text>
           <Text style={[s.facts, onInk && s.quietOnInk]} numberOfLines={2}>{facts}</Text>
         </View>
-      </Pressable>
+      </ImagePressable>
     </VisibleRecommendation>
   );
 }

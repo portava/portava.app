@@ -254,7 +254,7 @@
         "travel-buddy-standalone/src/components/passport/PassportQuickLinks.tsx": "fd8dbfdf7874e93fcf95fecb27f620a5374000f1",
         "travel-buddy-standalone/src/features/passport/AvailabilityScreen.tsx": "be5b0793cfa66ccaf1db284686304f3e77164035",
         "travel-buddy-standalone/src/features/passport/EventPassportScreen.tsx": "f53d82c7266d67af3af05db703283f1b1d923b34",
-        "travel-buddy-standalone/src/features/passport/PassportQrSheet.tsx": "f443a0f0bb1b3b38a0f30d46c6b1962684453f26",
+        "travel-buddy-standalone/src/features/passport/PassportQrSheet.tsx": "398f048ebed06faa1e1a9302c4525b2da4424efb",
         "travel-buddy-standalone/src/features/passport/TravelIdentityScreen.tsx": "73326891cb5c31f266031df68e6eb22f60dfc4ce",
         "travel-buddy-standalone/src/features/passport/TripInvitePickerSheet.tsx": "dfcb91e2084c089e376d4f6cd63f3891e70d01c8",
         "travel-buddy-standalone/src/features/passport/TrustScreen.tsx": "7e11dab3e4c6a34f4eecad0d35a277878b38b0c4",
@@ -269,7 +269,7 @@
         "artifacts/api-server/src/services/passport/PassportConsumerProjections.ts": "e9ca0b7398c3458c9787984eabe2f60a450ea2f9",
         "travel-buddy-standalone/src/components/passport/AvailabilityChip.tsx": "0e663e916e156f3c41a3450fe61eba57ab9fb2e0",
         "travel-buddy-standalone/src/components/passport/PassportOwnerMenuSheet.tsx": "44fb07b88773d1130740422c2af2aa79ec58a2fd",
-        "travel-buddy-standalone/src/components/passport/PassportPortrait.tsx": "a3373e24bac27d580f2eefb15a06e2ef664ed6e5",
+        "travel-buddy-standalone/src/components/passport/PassportPortrait.tsx": "64b50c83d620f69bbd0b4def0861b1aa44f0ee92",
         "travel-buddy-standalone/src/components/passport/StampPlate.tsx": "f7a45c2dbb6873fb0cf054f3e09befe5f092c405",
         "travel-buddy-standalone/src/components/passport/TravelerStateChip.tsx": "1d1e777dba1f727e66b6c1f03219e8c7b97ece0a",
         "travel-buddy-standalone/src/components/passport/TrustScoreInfoSheet.tsx": "1a0959769a034607a185c6cc0b9ae13452f0aeb9",
@@ -370,7 +370,8 @@
       "review20270101c1b0070906joined": "The viewer\u2019s dismissed place can have linked entries in picks, the registry and map data. The combined route and Compass checks now exercise those links.",
       "review20270101d8df80e3c1reason": "2027-01-01, what was sent away in Compass stays away in Discovery. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The lists and the counts now also leave out what the reader sent away for good in Compass, and say so when that list could not be read. P169 and the Headline rest on how Discovery builds an identity from a profile. No read of a profile and no identity field was added, removed or changed. NO ROW MOVES.\n\n2027-01-01, the repairs after the review of the Compass dismissals. routes/discovery.ts was read again from the version reviewed above to the version pinned here. What was sent away is now found by the links between the rows of one place (lib/discoverySentAway.ts), and GET /discovery and the list of travelers' picks say so when a sign-in could not be checked. P169 and the Headline rest on how Discovery builds an identity from a profile. No read of a profile and no identity field was added, removed or changed. NO ROW MOVES. 2027-01-01, the question from the map: GET /compass/recommendations reads the question when it comes from the map, and every other request there takes the path it took; only its text no longer calls an ordinary place a hidden gem. The lines that this census cites in the file are unchanged and stand where they stood. No verdict moves.\n\n2027-01-01, what was sent away is gone from the lists of trends and from the map too. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The function that reads what the reader sent away moved to lib/lastingDismissals.ts, with the same lists and the same names for what could not be read, and a list that hangs now ends after four seconds. routes/mapProjection.ts was read again from the version reviewed above to the version pinned here. One line changed: the place layer leaves out what the reader sent away for good, and it is not named as read when that could not be read. P169 and the Headline rest on how Discovery builds an identity from a profile, and P120 on the set of blocks that the map applies. No read of a profile and no identity field was added, removed or changed, and the blocks are read and applied as before. NO ROW MOVES.",
       "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test.",
-      "review20270101JoinRepairs": "The Buddy search has a suggestion mode for the city page; the Passport does not use it. The Availability test looks for the label that the page has today."
+      "review20270101JoinRepairs": "The Buddy search has a suggestion mode for the city page; the Passport does not use it. The Availability test looks for the label that the page has today.",
+      "review20270101AccessibilityTap": "The ring around the portrait and the stop behind the QR sheet answer the double tap of VoiceOver themselves, with the same function as their press. What the Passport shows did not change."
     },
     {
       "review20261222BookingFinance": "Registers accounting, refund and administrator decision tests. Discovery behavior is unchanged.",
@@ -2774,7 +2775,7 @@
         "travel-buddy-standalone/src/features/telegraph/components/TelegraphSearchScreen.tsx": "31d4f3e51b01c77354fb3b1cdad492dd4e8f3468",
         "travel-buddy-standalone/src/features/telegraph/components/__tests__/TelegraphInboxArchived.component.test.tsx": "416be18d175d445f7f1fc0bb044d26ea85dc5224",
         "travel-buddy-standalone/src/features/telegraph/components/__tests__/TelegraphInboxBlockHonesty.component.test.tsx": "12f283e04347d53fadd9198404a9206a542f3252",
-        "travel-buddy-standalone/src/features/telegraph/composer/ComposerPlusMenu.tsx": "23df1c9f5c1e3a19314560ae6aa67269da10be7f",
+        "travel-buddy-standalone/src/features/telegraph/composer/ComposerPlusMenu.tsx": "e98fcacd5570376573233ec1bfaa6f82164a8641",
         "travel-buddy-standalone/src/features/telegraph/composer/PortavaTripShareSheet.tsx": "576c71211fbb2f4b85e57bd2cf8221e652548c88",
         "travel-buddy-standalone/src/features/telegraph/composer/TypedComposePrompt.tsx": "7f5bd4197f9ee0040ed9697b0fe51b193eb9b920",
         "travel-buddy-standalone/src/features/telegraph/coordination/CoordinationPanel.tsx": "5fcad3464bf5cad5613f323ecea359c9b43abdc0",
@@ -2800,7 +2801,7 @@
         "travel-buddy-standalone/src/features/telegraph/outbox/runtime.ts": "b64d6c57d7719c1d3cc288ec4b245415f0f4ce16",
         "travel-buddy-standalone/src/features/telegraph/presence/invisibleMode.ts": "4516c17cb7530b27d479c6c3988548f1c8278406",
         "travel-buddy-standalone/src/features/telegraph/savedMessages/SavedMessagesScreen.tsx": "223468bbb815be14d56503e88af136d0cc1f35cc",
-        "travel-buddy-standalone/src/features/telegraph/settings/ThreadNotificationSheet.tsx": "2be5b134bf8af9fbf11ab9dabfe971743c62ba6b",
+        "travel-buddy-standalone/src/features/telegraph/settings/ThreadNotificationSheet.tsx": "9397994951ee805459fe40a8315e25178c55b1a1",
         "travel-buddy-standalone/src/features/telegraph/sharedContext/SharedContextRail.tsx": "b57898baa7dccd2286e64664ce1d03a03ee3188d",
         "travel-buddy-standalone/src/features/telegraph/sharedContext/types.ts": "b8dcb030630e8dc2c5fa0abf2472fefb5d3d6367",
         "travel-buddy-standalone/src/features/telegraph/sharing/PlaceLiveInformation.tsx": "ae63eeb9fbc094f6eb10fa3fbaaa6e2794b86e3f",
@@ -3120,7 +3121,8 @@
       "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test.",
       "review20261231MediaScope": "91ca5b7f3f. The shared freshness script adds the native postcard draft helper and its regression tests to the media scope. The Telegraph scope, freshness rules and verdicts are unchanged.",
       "review20270101UploadJoin": "Join of f0949bc778 and 450c6aedca. Both sides were reviewed before; the joined files were read against both: the scope list takes the two native draft files into Media only. No verdict or count changes.",
-      "review20270101JoinRepairs": "A deleted meetup, place, post or shared object in a chat says that it was deleted. The notification stream ends without a refusal when only its token ran out, so the app reconnects; an ended session is still refused. The Buddy search tests cover its suggestion mode."
+      "review20270101JoinRepairs": "A deleted meetup, place, post or shared object in a chat says that it was deleted. The notification stream ends without a refusal when only its token ran out, so the app reconnects; an ended session is still refused. The Buddy search tests cover its suggestion mode.",
+      "review20270101AccessibilityTap": "The stops behind the plus menu and the notification sheet of a chat answer the double tap of VoiceOver themselves. Entries, choices and requests did not change."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -4586,7 +4588,7 @@
         "travel-buddy-standalone/src/features/media/types/viewRequest.ts": "4c5d9698c9ce2417cc5ab6af6646aa1897ec3e8b",
         "travel-buddy-standalone/src/components/media/__tests__/MediaMoreMenu.refusal.component.test.tsx": "da08c9c624ea3f6018ef3f66d520b5522cbd3077",
         "artifacts/api-server/src/test/postcards.test.ts": "eed1e90349e1fc39651846fefe5bbb077376830f",
-        "travel-buddy-standalone/src/components/media/__tests__/WatchRadialMenu.focus.component.test.tsx": "c06b9e0eb48b6dd3b37a0748b61886d20199fbd3",
+        "travel-buddy-standalone/src/components/media/__tests__/WatchRadialMenu.focus.component.test.tsx": "36e0bb8b034b953fa40daa167bd66fb2f3ad1ba2",
         "travel-buddy-standalone/app/destinations/[city].tsx": "ef1c991462287bf79857293f43cfed5738f898eb",
         "travel-buddy-standalone/src/services/media/__tests__/storyForeground.component.test.ts": "d2d3e8ec7b291ddd0d6d3db20e8475691f3dbb3e",
         "travel-buddy-standalone/src/services/media/publicationCheckpoint.ts": "5d3e7ce2677f58852c3b0a0ba9ac6a064d99eea6",
@@ -4594,7 +4596,7 @@
         "travel-buddy-standalone/src/services/media/__tests__/storyStorageFixture.ts": "143700e6238344907cf6da0ffb56a2f5fda60ef6",
         "travel-buddy-standalone/src/services/media/storyCheckStore.ts": "ec55a5d7abc9be4cdc715795e296b997ec04a9ec",
         "travel-buddy-standalone/src/services/media/storyForeground.ts": "eb2529d5b9cb5f3f65237bad55b21f0bdb72c930",
-        "travel-buddy-standalone/src/components/media/WatchFeedList.tsx": "a8530285a42545663877bb8f4b56d368ba778f7b",
+        "travel-buddy-standalone/src/components/media/WatchFeedList.tsx": "8b755cf5f11f6282cebcbff54f40eba87250fadb",
         "travel-buddy-standalone/src/components/media/__tests__/WatchFeedList.component.test.tsx": "30afc7a736b2217f2509cb4c4277fd7fd321efe6",
         "travel-buddy-standalone/app/gems/submit.tsx": "5052f42921f0c4e0da779aa796121f9cba7eee7c",
         "artifacts/api-server/src/routes/compass.ts": "16a7b9c0ff12931f2982158e5195482c54812918",
@@ -4819,7 +4821,7 @@
         "travel-buddy-standalone/src/features/media/services/mediaProjection.ts": "2ed68b54ff4f205bb6093437f83040dc720f48af",
         "travel-buddy-standalone/src/features/memories/SaveOwnPostToMemorySheet.tsx": "06cacc2c32db64a356757ad7f70440b600790512",
         "travel-buddy-standalone/src/platform/input-assistance/components/CorrectionBanner.tsx": "6d94ff3abd9bdbd2b059ecb289b0657a83c2f086",
-        "travel-buddy-standalone/src/platform/input-assistance/components/DisambiguationSheet.tsx": "e975397a7821246569708210c8eda8389d31ec82",
+        "travel-buddy-standalone/src/platform/input-assistance/components/DisambiguationSheet.tsx": "e71296c26cc08bafe603d76fd9f32544c16eeb51",
         "travel-buddy-standalone/src/platform/input-assistance/components/EntitySuggestionRow.tsx": "00f7921f834abbf24d2831c0cd44561114763669",
         "travel-buddy-standalone/src/platform/input-assistance/creation/__tests__/CreationAssist.quietColor.component.test.tsx": "2e999374cc4d77d3a91c3e96bccf6b8013da8a38",
         "travel-buddy-standalone/src/services/__tests__/languageSettings.component.test.ts": "985282f3ecf9ce3d6f34883cc03f9cee10925bcf",
@@ -4827,7 +4829,7 @@
         "travel-buddy-standalone/src/services/media/captions.ts": "01ec98dc81adc56269c833ff732e218c2878b9b4",
         "travel-buddy-standalone/src/services/media/uploadTransportFlag.ts": "9deed5a3ae97322dce1d34a468a680fdce948f54",
         "travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.consumers.test.ts": "630059f95ae27b567af0d2805986de19233b7cee",
-        "travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.pairs.ts": "c07950cfe0b90d96e3649080c8ae332e7c6d47b9",
+        "travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.pairs.ts": "4f20395228395bde2ff3bcc5871c3b89a6f21272",
         "travel-buddy-standalone/src/theme/tokens.ts": "1a708eb0e9e958fe3e336f8439437983c932f171",
         "travel-buddy-standalone/src/types/models.ts": "92644467d30b3d486594a9ba23420664cde5b98a",
         "artifacts/api-server/src/test/smallListsAcrossABlock.test.ts": "15c0b647d6e9e71500b19c0e1b6d322cf2780460",
@@ -4879,14 +4881,14 @@
         "travel-buddy-standalone/src/components/media/MediaModeSelector.tsx": "4ae190957d8677981765e9da6cf50a4dde0a2fbc",
         "travel-buddy-standalone/src/components/media/PlaceTitle.tsx": "2f4e90cbf528611253758fc19ba420b98df9a102",
         "travel-buddy-standalone/src/components/media/PostcardFan.tsx": "9fe0ec5845ba8d3780ab2eb243264e5400b607b7",
-        "travel-buddy-standalone/src/components/media/RoamExtraTile.tsx": "fcbddc9127100075269828b9097305bbf4113d68",
+        "travel-buddy-standalone/src/components/media/RoamExtraTile.tsx": "860f707a817cd8f64d83bba27f33791931bec398",
         "travel-buddy-standalone/src/components/media/RoamMessage.tsx": "63ab62ffbc04228d8705218f2b09559565f9ea75",
         "travel-buddy-standalone/src/components/media/RoamNowLine.tsx": "f7ae412d8dddd7dd5c6610506b15b7326d13a775",
         "travel-buddy-standalone/src/components/media/RoamPage.tsx": "1232c623f8e71fad1a5564247c1eb1c22a87afad",
         "travel-buddy-standalone/src/components/media/TimedCaptionOverlay.tsx": "12fba26754509dda0c48f3b1460aae483731e755",
         "travel-buddy-standalone/src/components/media/VerifiedLocationStamp.tsx": "ac9653a32d51fef45734869eeb1716902e76eefb",
         "travel-buddy-standalone/src/components/media/WatchPostText.tsx": "7af09190857dad5cd5660873255d0fa68f96ec46",
-        "travel-buddy-standalone/src/components/media/WatchRadialMenu.tsx": "cf12ab69a00ed50064300a5541640a55748e0134",
+        "travel-buddy-standalone/src/components/media/WatchRadialMenu.tsx": "ea94092e1db6eb01f9a02fa5b2776d45683247c2",
         "travel-buddy-standalone/src/components/media/WatchVideoControls.tsx": "ccbc61ace9918adcfc89ea1b279af5620d1a553a",
         "travel-buddy-standalone/src/components/media/WordsShade.tsx": "f40b5cac2953e5cc208adaa8d7a237946a43ad3a",
         "travel-buddy-standalone/src/components/media/__tests__/CaptionAsrSheet.component.test.tsx": "bddbc669bbbe0bcf28a7de4b353c768a9c04b738",
@@ -5236,7 +5238,8 @@
       "review20270101IosExpiredBatch": "ecb5da5ea7. MD284 stays W. The new test forces HTTP 400 on every background PUT, checks a second session on the same slot, compares the staged bytes and checks cleanup and a single assembly. Production upload behavior is unchanged.",
       "review20261231IosPostcardRecovery": "d201f0c05e. Native drafts resolve generated filenames under the current account after an iOS container move. The composer retains the resolved file for publication. The iPhone 13 Pro resumed a private JPEG after an interruption and in-place update, sending only the two missing parts. MD281 stays C and MD284 stays W pending the wider video and device matrix.",
       "review20270101UploadJoin": "Join of f0949bc778 and 450c6aedca. Both sides were reviewed before; the joined files were read against both: the stand-in phone offers the sign-in helper of one side and the native upload bridge of the other; the upload side changes only the comment on MediaUploadResumeSetup, in the layout of the redesign; the upload side changes one comment and keeps a moved native draft as the durable reference, in the redesigned composer; the previews of a browser keep the original one. No verdict or count changes.",
-      "review20270101JoinRepairs": "Resumable parts and OS background transfer ship off again, by the owner\u2019s answer of 27 December; the tests switch them on for their own cases. \u00a737, the activation notes and the review of 31 December say so. MD282 and MD284 stay W. The Media preferences test looks for today\u2019s empty heading."
+      "review20270101JoinRepairs": "Resumable parts and OS background transfer ship off again, by the owner\u2019s answer of 27 December; the tests switch them on for their own cases. \u00a737, the activation notes and the review of 31 December say so. MD282 and MD284 stay W. The Media preferences test looks for today\u2019s empty heading.",
+      "review20270101AccessibilityTap": "The Watch video and the Close stop of its quick menu answer the double tap of VoiceOver themselves. The gem tile offers the retry of a failed picture on the tile. The sheet of \"See all\" is no longer marked as modal beside its own Close, and the colour test finds it by its new line. No picture, colour, request or signal changed."
     },
     {
       "census": "census-sensing.md",
@@ -7721,7 +7724,7 @@
         "travel-buddy-standalone/src/components/trip/TripReadinessCard.tsx": "6b458297b9d4294f8805f4af358242506b5bffc9",
         "travel-buddy-standalone/src/components/trip/TripReservationsSection.tsx": "1b808ee543a4bd07bca4738f68e75b59f3c84bf4",
         "travel-buddy-standalone/src/components/trip/__tests__/TripEntrySection.serverContract.component.test.tsx": "a7159a7a29415ef20abc2251095a73d293177eef",
-        "travel-buddy-standalone/src/features/telegraph/composer/ComposerPlusMenu.tsx": "23df1c9f5c1e3a19314560ae6aa67269da10be7f",
+        "travel-buddy-standalone/src/features/telegraph/composer/ComposerPlusMenu.tsx": "e98fcacd5570376573233ec1bfaa6f82164a8641",
         "travel-buddy-standalone/src/features/telegraph/composer/PortavaTripShareSheet.tsx": "576c71211fbb2f4b85e57bd2cf8221e652548c88",
         "travel-buddy-standalone/src/features/trips/TripRoamPanel.tsx": "0173930c230dd47a113ebeb6389bcf072d428d20",
         "travel-buddy-standalone/src/features/trips/anchors/PrivatePlacesCard.tsx": "2f021b40a45347e3c014b6e9a87039de68653b0e",
@@ -8255,7 +8258,8 @@
       "review20270101RefundClock": "The duplicate payment fixture checks that the simulated provider reached the next second before reporting a later outcome. The transfer, refund and balance assertions are unchanged.",
       "review20270101d8df80e3c1reason": "2027-01-01, the question from the map: GET /compass/recommendations reads the question when it comes from the map, and every other request there takes the path it took; only its text no longer calls an ordinary place a hidden gem. The lines that this census cites in the file are unchanged and stand where they stood. No verdict moves.",
       "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test.",
-      "review20270101JoinRepairs": "The script for chat starts has its warning about an earlier server back, without a change of a statement. Deleted cards in a chat say that they were deleted. Two database suites now also cover notification streams across two servers and eight check-ins at once."
+      "review20270101JoinRepairs": "The script for chat starts has its warning about an earlier server back, without a change of a statement. Deleted cards in a chat say that they were deleted. Two database suites now also cover notification streams across two servers and eight check-ins at once.",
+      "review20270101AccessibilityTap": "The stop behind the plus menu of a chat answers the double tap of VoiceOver itself. The entry for shared trips did not change."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -8559,10 +8563,10 @@
         "travel-buddy-standalone/src/components/map/__tests__/MeetHereSheet.audience.component.test.tsx": "c940080240b15aa811283faf3a45013e1aadaafe",
         "travel-buddy-standalone/src/features/map/meet/meetHereModel.ts": "03f8c5fecf412d50b64868589465976a37b3387f",
         "travel-buddy-standalone/src/components/map/FreshnessBadge.tsx": "56820494bb64f89191fd7e15733cbc4067be81db",
-        "travel-buddy-standalone/src/components/map/WhyShownSheet.tsx": "39468a5b2802f7b9609b1a83e68ed595689164ba",
+        "travel-buddy-standalone/src/components/map/WhyShownSheet.tsx": "ccd74c1f0c6847969ea4a285b3261456f354c137",
         "artifacts/api-server/src/lib/mapProducers/savedPlaceProducer.ts": "b5fca604b4cf88113daa7e32829f65d283f782f9",
         "travel-buddy-standalone/src/components/map/AskCompassBar.tsx": "ce44a4dc1219f8bb04762676adfcfa9a07942ebe",
-        "travel-buddy-standalone/src/components/map/LivePlaceSheet.tsx": "9e2a33fbc88a6600949c073dd08a9281df7cf38c",
+        "travel-buddy-standalone/src/components/map/LivePlaceSheet.tsx": "b35bb4695aa4397e7d022920385074570f26e9dd",
         "travel-buddy-standalone/src/components/map/__tests__/mapPinShare.component.test.tsx": "b7461b0a27e448d074b0a446bbd00f12125be9c5",
         "travel-buddy-standalone/src/features/map/projection/__tests__/serverMirror.test.ts": "5f06db39bd7a16cd5d4945ea8d6d3002a47ee91c",
         "travel-buddy-standalone/src/features/map/truth/__tests__/contributionFlow.test.ts": "153d5b92db8dfc7be03957ad48e561ecdbf26443",
@@ -8576,7 +8580,7 @@
         "travel-buddy-standalone/app/map/__tests__/tripLayoverMarker.component.test.tsx": "b772e251abfa0cce7a841ce449c1c20ab97c526e",
         "travel-buddy-standalone/src/components/map/__tests__/EntityMarkers.layover.component.test.tsx": "71c1fa09bf186ca5f45b771fe95d6b47a630199e",
         "travel-buddy-standalone/src/components/map/__tests__/MapCarousel.shorterList.component.test.tsx": "f12fe6760939817668a9b6f77da9828f4d2977c3",
-        "travel-buddy-standalone/src/components/discovery/DiscoveryMapView.tsx": "f32b0407978d5e83791a9d844397b4534146e65f",
+        "travel-buddy-standalone/src/components/discovery/DiscoveryMapView.tsx": "24579dce5dcc733870f4ffaec87143e4995a9942",
         "travel-buddy-standalone/src/components/map/UserPositionMarker.tsx": "bb0d383483df34e16c91f3a364cdeeabeb1da306",
         "travel-buddy-standalone/src/components/map/__tests__/UserPositionMarker.component.test.tsx": "2052f0efa3707d214726c7750266195e490adc2c",
         "travel-buddy-standalone/src/components/map/MapTopControls.tsx": "98e9694b8da6db2a59ffb5c8839124ddc28ceaf0",
@@ -8610,11 +8614,11 @@
         "travel-buddy-standalone/src/components/map/IntentSheet.tsx": "6e5d527f69dc6974f46d9be8f2488f08840a6a6f",
         "travel-buddy-standalone/src/components/map/MapBottomActions.tsx": "d4c3f3ead372311d1b055219d1b31a8805c0a8e7",
         "travel-buddy-standalone/src/components/map/MapCityPicker.tsx": "ec6891154cb5f36a59009cc2a13a40ab65239f0c",
-        "travel-buddy-standalone/src/components/map/MapContributionSheet.tsx": "e97e91aa8aed6b71a0e975421db9c2b664f7c3f2",
+        "travel-buddy-standalone/src/components/map/MapContributionSheet.tsx": "a8c0191c1b6b99d761d755a44a37f4c57d89c5b5",
         "travel-buddy-standalone/src/components/map/MapFilterChips.tsx": "67a3759c0305221aeb510c6c52eb93cbb3b540f3",
         "travel-buddy-standalone/src/components/map/MapFloatingControls.tsx": "b57c28427576078bf50cd24e8c6b6b8e7502a066",
         "travel-buddy-standalone/src/components/map/MapHeader.tsx": "76957d9d483576f5132140c5e074553434fe393e",
-        "travel-buddy-standalone/src/components/map/MapLongPressMenu.tsx": "c89876995c8a4f5028002d222882d6266bbaaf75",
+        "travel-buddy-standalone/src/components/map/MapLongPressMenu.tsx": "b0f75482b053b57721cb4afc857c402eacefc857",
         "travel-buddy-standalone/src/components/map/ProtectAreaPanel.tsx": "e16b04d7f885f2d2f5ea3bdf6811ee4afce36c57",
         "travel-buddy-standalone/src/components/map/SheetHandle.tsx": "933b892d44f93a7c37ee2bf6d81d64ee10de3e89",
         "travel-buddy-standalone/src/components/map/SpokenMarker.tsx": "f8df6f932049dbb6da0eaaebe788676880210dde",
@@ -8753,7 +8757,8 @@
       "review20270101MapTest": "The long-press fixture is checked against the interaction object, whose actions are required when the object is present. No menu, event, map behavior or expectation changed.",
       "review20270101d8df80e3c1reason": "longPressDispatch.component.test.tsx: one type in the new test was corrected (the interaction of a map object may be absent). It runs the same code and proves the same, no verdict moves.\n\n2027-01-01, what was sent away in Compass stays away in Discovery. services/discovery.ts was read again: one comment was corrected and no code changed. M142 and the sentence on the category counts hold. NO ROW MOVES. 2027-01-01, the question from the map: the last section states what the map asks and what comes back. Ten files are watched here from now on. The tests of the map screen grew with the rules that they hold; compassAnswer.ts is new and turns what the server understood into the line above the bar and the card for an empty answer; it and the bar have a test each. M34 stays W, M80 and M103 stay C. No verdict moves.\n\n2027-01-01, what was sent away is gone from the lists of trends and from the map too. routes/mapProjection.ts was read again from the version reviewed above to the version pinned here. One line changed: the place layer leaves out what the reader sent away for good, and it is not named as read when that could not be read. M1 and M137 rest on the readers that the route calls and on the one set of blocks for every source with people in it: both are the same, and the dismissals are one more reader that it calls. M140 rests on what the place layer says of a place, and that is the same. M133, M151 and M179 rest on parts of the route that were not touched. app/map/index.tsx: the notice that places are missing is shown for the new path as well, and it says \"map\" and no longer \"list\". useMapEntities.ts: places that the server did not name as read are drawn and not stored on the phone, and neither is an answer that was asked for before something was sent away. M208 rests on the class of the store that keeps places, and that is the same. routes/mapProjectionTemporal.ts: the past leaves out what the reader sent away, on the lines that were there. M10 rests on the switch and on stored states, and those are read as before. timeMachineRenderBase.component.test.tsx got one more test and lost none. NO ROW MOVES.\n\n2027-01-01, the two changes above joined: app/map/index.tsx and timeMachineRenderBase.component.test.tsx carry both, and were read in their joined form. No test was lost. NO ROW MOVES.",
       "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test.",
-      "review20270101JoinRepairs": "The test of the map gate looks for the heading that the gate has today. The screen is unchanged."
+      "review20270101JoinRepairs": "The test of the map gate looks for the heading that the gate has today. The screen is unchanged.",
+      "review20270101AccessibilityTap": "The stops behind the long-press menu, the place sheet, the report sheet, the Why panel and the pin legend answer the double tap of VoiceOver themselves, with the same function as their press. Nothing that is drawn, read or sent changed."
     },
     {
       "census": "census-input-intelligence.md",
@@ -9267,7 +9272,7 @@
         "travel-buddy-standalone/src/features/wall/components/__tests__/WallHeader.smartInput.component.test.tsx": "5487e459927d970eeae96bd29936b5e56a96c741",
         "travel-buddy-standalone/src/hooks/usePlaceSearch.ts": "2f0c2c35e32e4577a53b2a865601dc0cb48eec9e",
         "travel-buddy-standalone/src/platform/input-assistance/components/CorrectionBanner.tsx": "6d94ff3abd9bdbd2b059ecb289b0657a83c2f086",
-        "travel-buddy-standalone/src/platform/input-assistance/components/DisambiguationSheet.tsx": "e975397a7821246569708210c8eda8389d31ec82",
+        "travel-buddy-standalone/src/platform/input-assistance/components/DisambiguationSheet.tsx": "e71296c26cc08bafe603d76fd9f32544c16eeb51",
         "travel-buddy-standalone/src/platform/input-assistance/components/EntitySuggestionRow.tsx": "00f7921f834abbf24d2831c0cd44561114763669",
         "travel-buddy-standalone/src/platform/input-assistance/components/SmartInput.tsx": "220fa1411c24290b6598acb7274b6d2969c174f5",
         "travel-buddy-standalone/src/platform/input-assistance/components/SuggestionGroup.tsx": "4271a81ef3b4dcb57c2331ef854885b9ed5ad6de",
@@ -9423,7 +9428,8 @@
       "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test.",
       "reviewDec31BackgroundUpload": "5185532c70. The layout edit only explains photo upload recovery. It leaves the input telemetry sink, its installation order and the G263 evidence unchanged.",
       "review20270101UploadJoin": "Join of f0949bc778 and 450c6aedca. Both sides were reviewed before; the joined files were read against both: the upload side changes only the comment on MediaUploadResumeSetup, in the layout of the redesign. No verdict or count changes.",
-      "review20270101JoinRepairs": "The shared rule for suggestions offers the same Buddies and now reports what it could not read. A deleted card in the chat says that it was deleted. The upload comment in the root layout follows the switch, which ships off again. No rule of the gateway changes."
+      "review20270101JoinRepairs": "The shared rule for suggestions offers the same Buddies and now reports what it could not read. A deleted card in the chat says that it was deleted. The upload comment in the root layout follows the switch, which ships off again. No rule of the gateway changes.",
+      "review20270101AccessibilityTap": "Close of the sheet with several matches can be reached with VoiceOver: the sheet beside it is no longer marked as modal, and the window around both keeps the focus in. Row G167 names the new line. Matches, order and search did not change."
     },
     {
       "review20261222RehearsalTests": "The event harness models a missing refund RPC and the waitlist fixture keeps the event in the future. These synthetic conditions do not verify the hosted routes or change the historical grade.",
@@ -9762,7 +9768,7 @@
         "artifacts/api-server/src/test/eventsWaitlistSeatLockRace.test.ts": "042bfc0c77c9d9831cbd0c1a1eb1a2bc65d9ce4c",
         "artifacts/api-server/src/routes/safeReturn.ts": "76b56c46f3086a7ac8ff7b22d0b182d0dc50795b",
         "travel-buddy-standalone/app/explore-portava.tsx": "d40e868f6981cb121afedf0dcab174d3f25dfc19",
-        "travel-buddy-standalone/app/u/[username].tsx": "1788a5e28f77125eaf99b4f4be9ec2ab464da640",
+        "travel-buddy-standalone/app/u/[username].tsx": "df73c1b7fc8b810fca88ef1ca81b80cb9d4b7d5e",
         "artifacts/api-server/src/routes/compass.ts": "16a7b9c0ff12931f2982158e5195482c54812918",
         "artifacts/api-server/src/routes/discovery.ts": "710935cbe6c428eef5cc1a14d9cbe02edda998ab",
         "travel-buddy-standalone/src/components/AccountStatusGate.tsx": "7a51dd06f66646475c7d849dd51b572291fab5cd",
@@ -9843,7 +9849,7 @@
         "travel-buddy-standalone/app/admin/moderation-reports.tsx": "702cdcf3510f6d4282f72fed9df4a4d573c93268",
         "travel-buddy-standalone/app/admin/user-moderation.tsx": "dc671bc6eb2f1de3ec79fdba7068ffd09c4fd022",
         "travel-buddy-standalone/app/appeals.tsx": "122026e14126eb76ff6c8847e570d89ec6c97854",
-        "travel-buddy-standalone/app/event/[id].tsx": "f828ad52ef7841526a60a465bbedfbbad4db3d90",
+        "travel-buddy-standalone/app/event/[id].tsx": "277657852c62c446298937d8f8482827f8771ec5",
         "travel-buddy-standalone/app/post/[id].tsx": "7d408349ca0eee111f8dea69f951282122b4f295",
         "travel-buddy-standalone/app/profile/__tests__/verification.failureUx.component.test.tsx": "a3a2bdc4301e4603ddf765991dd3d4c301657e68",
         "travel-buddy-standalone/app/profile/edit/safety.tsx": "60e4bcf747a96aa31f0f33233c850a08cbc8325f",
@@ -10028,7 +10034,8 @@
       "review20270101c1b0070906joined": "The viewer\u2019s dismissed place can have linked entries in picks, the registry and map data. The combined route and Compass checks now exercise those links.",
       "review20270101d8df80e3c1reason": "2027-01-01, what was sent away in Compass stays away in Discovery. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The lists and the counts now also leave out what the reader sent away for good in Compass, and say so when that list could not be read. What this census says of the file was checked in both versions: no date_of_birth and no loadTravelerIdentity in either, the same two calls of auth.getUser, and the same trust gate at line 3199. The new read is keyed to the signed-in reader, and one person's list changes nobody else's answer, which a test holds. NO ROW MOVES.\n\n2027-01-01, the repairs after the review of the Compass dismissals. routes/discovery.ts was read again from the version reviewed above to the version pinned here. What was sent away is now found by the links between the rows of one place (lib/discoverySentAway.ts), and GET /discovery and the list of travelers' picks say so when a sign-in could not be checked. What this census says of the file was checked in both versions: no date_of_birth and no loadTravelerIdentity in either, the same two calls of auth.getUser, the same four of getGatedUser, the same use of lib/gateAge.ts, and the same trust gate at line 3199. No gate became weaker. NO ROW MOVES. 2027-01-01, the question from the map: GET /compass/recommendations reads the question when it comes from the map, and every other request there takes the path it took; only its text no longer calls an ordinary place a hidden gem. The lines that this census cites in the file are unchanged and stand where they stood. No verdict moves.\n\n2027-01-01, what was sent away is gone from the lists of trends and from the map too. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The function that reads what the reader sent away moved to lib/lastingDismissals.ts, with the same lists and the same names for what could not be read, and a list that hangs now ends after four seconds. What this census says of the file was checked in both versions: no date_of_birth and no loadTravelerIdentity in either, the same two calls of auth.getUser, the same four of getGatedUser, the same use of lib/gateAge.ts, and the same trust gate at line 3199. NO ROW MOVES.",
       "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test.",
-      "review20270101JoinRepairs": "The Buddy search has a suggestion mode that leaves out more people and answers 503 on unread state. Every other answer of the search is the same. No trust rule changes."
+      "review20270101JoinRepairs": "The Buddy search has a suggestion mode that leaves out more people and answers 503 on unread state. Every other answer of the search is the same. No trust rule changes.",
+      "review20270101AccessibilityTap": "The Close stop behind the RSVP menu of an event and behind the menu of a public profile answers the double tap of VoiceOver itself. No trust read, gate or wording changed."
     },
     {
       "census": "census-wall.md",
@@ -11641,7 +11648,7 @@
         "travel-buddy-standalone/src/components/layover/LayoverJourneyCard.tsx": "9a4aa404e7c568296711856ecd4f2f623698f2da",
         "travel-buddy-standalone/src/components/layover/__tests__/LayoverJourneyCard.component.test.tsx": "7db97c56e5b1f519d50440be1c9f6bdc71f0487f",
         "travel-buddy-standalone/src/features/trips/layover/TripRunningLayover.tsx": "9153fea69ad6d5f803f0623502b40e4ab8be7565",
-        "travel-buddy-standalone/src/components/discovery/DiscoveryMapView.tsx": "f32b0407978d5e83791a9d844397b4534146e65f",
+        "travel-buddy-standalone/src/components/discovery/DiscoveryMapView.tsx": "24579dce5dcc733870f4ffaec87143e4995a9942",
         "travel-buddy-standalone/src/components/map/UserPositionMarker.tsx": "bb0d383483df34e16c91f3a364cdeeabeb1da306",
         "travel-buddy-standalone/src/components/layover/LayoverHero.tsx": "45b3dd6d9c59287bb42b44da70ed56e5d758f09b",
         "travel-buddy-standalone/src/components/layover/__tests__/LayoverDiscoveryCard.component.test.tsx": "5c280eea61852a078c8018d36dca8b9e7e799e14",
@@ -11956,7 +11963,8 @@
       "review20270101c1b0070906joined": "The viewer\u2019s dismissed place can have linked entries in picks, the registry and map data. The combined route and Compass checks now exercise those links.",
       "review20270101d8df80e3c1reason": "2027-01-01, what was sent away in Compass stays away in Discovery. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The lists and the counts now also leave out what the reader sent away for good in Compass, and say so when that list could not be read. The sentence on the gate of the serve paths rests on layoverGatedPlaces. It was not changed, it has the same calls, and it still comes after the dismissals and before the page is cut, so a layover judges the places that are left. The counts still do not apply a layover, as before. NO ROW MOVES.\n\n2027-01-01, the repairs after the review of the Compass dismissals. routes/discovery.ts was read again from the version reviewed above to the version pinned here. What was sent away is now found by the links between the rows of one place (lib/discoverySentAway.ts), and GET /discovery and the list of travelers' picks say so when a sign-in could not be checked. The sentence on the gate of the serve paths rests on layoverGatedPlaces. It was not changed, it has the same calls, and it still comes after the dismissals and before the page is cut. NO ROW MOVES. 2027-01-01, the question from the map: GET /compass/recommendations reads the question when it comes from the map, and every other request there takes the path it took; only its text no longer calls an ordinary place a hidden gem. The lines that this census cites in the file are unchanged and stand where they stood. No verdict moves.\n\n2027-01-01, what was sent away is gone from the lists of trends and from the map too. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The function that reads what the reader sent away moved to lib/lastingDismissals.ts, with the same lists and the same names for what could not be read, and a list that hangs now ends after four seconds. The sentence on the gate of the serve paths rests on layoverGatedPlaces. It was not changed, it has the same calls, and it still comes after the dismissals and before the page is cut. NO ROW MOVES.",
       "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test.",
-      "review20270101JoinRepairs": "The notification stream ends without a refusal when only its token ran out. The Buddy search has a suggestion mode for the city page. Two Layover tests look for the words that the page shows today. No Layover rule changes."
+      "review20270101JoinRepairs": "The notification stream ends without a refusal when only its token ran out. The Buddy search has a suggestion mode for the city page. Two Layover tests look for the words that the page shows today. No Layover rule changes.",
+      "review20270101AccessibilityTap": "The Close stop behind the pin legend of the Discovery map answers the double tap of VoiceOver itself. No layover read or rule changed."
     }
   ],
   "retired": [
@@ -15686,7 +15694,6 @@
     "travel-buddy-standalone/src/features/telegraph/__tests__/PortavaTripShareSheet.component.test.tsx": "11f410cbf2e952717ad9042942a93296c5ac2e60",
     "travel-buddy-standalone/src/features/telegraph/__tests__/bandwidthSignal.component.test.tsx": "f142e490fc6e9cfeaa45431ce847cf334e44fc5a",
     "travel-buddy-standalone/src/features/telegraph/__tests__/capabilityHeaderRequests.component.test.ts": "143984d9b9f89385b3a11b6bfb91e595b07d56c4",
-    "travel-buddy-standalone/src/features/telegraph/__tests__/capabilityHeaders.component.test.tsx": "c6017b4df52f05dfeccd4e132f6d92df693b31a8",
     "travel-buddy-standalone/src/features/telegraph/__tests__/composerTaskOutcome.component.test.tsx": "23d9a58c3325fb61850e43f8ed43d0d2d9644b3e",
     "travel-buddy-standalone/src/features/telegraph/__tests__/connectionState.component.test.ts": "754ae8c760720389468a0bc1345c75becb6824ee",
     "travel-buddy-standalone/src/features/telegraph/__tests__/contentDrawerAsk.component.test.tsx": "a96f106157c2cf26d9e02dc065faac2d1443923c",

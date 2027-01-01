@@ -59,8 +59,8 @@ export function DisambiguationSheet({
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <Pressable style={sheet.shade} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
-      <View style={[sheet.body, styles.sheet]} accessibilityViewIsModal>
+      <Pressable style={sheet.shade} onPress={onClose} onAccessibilityTap={onClose} accessibilityRole="button" accessibilityLabel="Close" />
+      <View style={[sheet.body, styles.sheet]} onAccessibilityEscape={onClose}>
         <Text style={[sheet.title, styles.title]} accessibilityRole="header">
           {title ?? `Which "${query}"?`}
         </Text>

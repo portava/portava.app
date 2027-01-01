@@ -400,7 +400,7 @@ const CellWrapper = React.memo(function CellWrapper({
         <View ref={videoControl} style={StyleSheet.absoluteFill} {...(isActive ? null : NOT_IN_REACH)}
           accessible={isActive && !showRadialMenu}
           accessibilityRole="button"
-          accessibilityLabel={unavailable ? 'Video unavailable' : userPaused ? 'Play video' : 'Pause video'}
+          accessibilityLabel={unavailable ? 'Video unavailable' : userPaused ? 'Play video' : 'Pause video'} onAccessibilityTap={toggleVideo /* VoiceOver: an open caption can lie over the middle */}
           accessibilityActions={[{name:'activate'}, {name:'showMenu', label:'Video actions'}, {name:'routeIt', label:'Route It'}]}
           onAccessibilityAction={({nativeEvent}) => {
             if (!isActive || showRadialMenu) return;

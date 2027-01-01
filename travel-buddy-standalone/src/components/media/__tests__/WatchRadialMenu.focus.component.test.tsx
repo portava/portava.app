@@ -86,6 +86,18 @@ describe.each(['ios', 'android'] as const)('Watch quick menu on %s', os => {
   });
 });
 
+it('a double tap of VoiceOver pauses the video and plays it again, whatever lies over its middle', async () => {
+  await render(feed());
+  const names = [];
+  for (let taps = 0; taps < 3; taps += 1) {
+    const video = screen.getByRole('button', { name: /^(Play|Pause) video$/ });
+    names.push(video.props.accessibilityLabel);
+    await fireEvent(video, 'accessibilityTap');
+  }
+  expect(new Set(names).size).toBe(2);
+  expect(names[0]).toBe(names[2]);
+});
+
 it('runs one action when it is activated again while the menu is closing', async () => {
   const save = jest.fn(), trip = jest.fn(), close = jest.fn();
   await render(<WatchRadialMenu visible onDismiss={close} onSaveGem={save} onAddToTrip={trip}

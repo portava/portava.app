@@ -609,7 +609,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
         {visibilityOpen && (
           <Modal visible={visibilityOpen} transparent animationType="slide" onRequestClose={closeVisibility}>
             <View style={sheet.room}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close audience picker" style={sheet.shade} onPress={closeVisibility} />
+            <Pressable accessibilityRole="button" accessibilityLabel="Close audience picker" style={sheet.shade} onPress={closeVisibility} onAccessibilityTap={closeVisibility} />
             <View style={[sheet.body, { paddingBottom: Math.max(insets.bottom, 16) }]}>
               <SheetHead title={trips ? 'Choose a trip crew' : 'Who can see this story?'} onClose={closeVisibility} />
               <View style={s.options}>

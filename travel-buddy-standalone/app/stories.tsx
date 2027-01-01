@@ -23,7 +23,7 @@ import { ArrowLeft, Play, Plus, RotateCcw } from 'lucide-react-native';
 import { layout, avatar } from '../src/theme/tokens.ts';
 import { brand, corner, displayText, voice } from '../src/theme/brand.ts';
 import { TiltHeading } from '../src/components/ui/TiltHeading.tsx';
-import { ShimmerBox } from '../src/components/ui/ShimmerBox.tsx';
+import { ShimmerBox } from '../src/components/ui/ShimmerBox.tsx'; import { ImagePressable } from '../src/components/ui/ImagePressable.tsx';
 import { sheet } from '../src/components/ui/formKit.tsx';
 import { IconTicket } from '../src/components/WayTile.tsx';
 import { MediaTile } from '../src/components/photoPage.tsx';
@@ -156,7 +156,7 @@ function StoriesForViewer() {
           ListHeaderComponent={(
             <View>
               <TiltHeading accent="Stories" size={56} accentColor={brand.strong} style={s.title} />
-              <Pressable style={({ pressed }) => pressed && s.pressed} onPress={openMine} accessibilityRole="button" testID="stories-mine">
+              <ImagePressable style={({ pressed }) => pressed && s.pressed} onPress={openMine} accessibilityRole="button" testID="stories-mine">
                 <MediaTile uri={isVideoRef(latest) ? derivedVideoPosterRef(latest) : latest} bare pixels={900} style={s.mine}>
                   <View style={s.mineBody}>
                     <View style={s.mineTop}>
@@ -175,7 +175,7 @@ function StoriesForViewer() {
                     </View>
                   </View>
                 </MediaTile>
-              </Pressable>
+              </ImagePressable>
               <Text accessibilityRole="header" style={s.section}>From people you follow and travel with</Text>
               {state.others.length > 0 && <Text style={s.caption}>When you watch a story, its author can see your profile in the viewer list.</Text>}
             </View>

@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
-import { Alert, Platform, Pressable, type PressableProps, type TextInputProps, Modal as NativeModal, TextInput, View, type ViewProps, type ModalProps, type NativeSyntheticEvent } from 'react-native';
+import { Alert, Platform, Pressable, type PressableProps, type TextInputProps, Modal as NativeModal, TextInput, View, type ViewProps, type ModalProps, type GestureResponderEvent, type NativeSyntheticEvent } from 'react-native';
 import { coverOpened } from '../../lib/covers.ts';
 import { captureObservedOwnerSnapshot } from '../../services/observedOwnerSnapshot.ts';
 
@@ -74,11 +74,12 @@ export function DraftDismiss({ onPress, ...props }: PressableProps) {
   const editing = React.useContext(EditingContext);
   const latest = useRef(onPress);
   latest.current = onPress;
-  return <Pressable {...props} onPress={onPress && (event => {
+  const leave = onPress && ((event: GestureResponderEvent) => {
     if (!editing) return onPress(event);
     event?.persist?.();
     editing.dismiss(() => latest.current?.(event));
-  })} />;
+  }); // VoiceOver touches the middle of a control, and over the middle of a backdrop lies its sheet. The tap comes without an event.
+  return <Pressable {...props} onPress={leave} onAccessibilityTap={props.disabled ? undefined : leave as (() => void) | undefined} />;
 }
 
 /** The same question for a control that is not a Pressable. Call it with what drops the text. */

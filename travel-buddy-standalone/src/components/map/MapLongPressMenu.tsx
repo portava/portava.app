@@ -250,7 +250,7 @@ export function MapLongPressMenu({
     >
       <Pressable
         style={s.backdrop}
-        onPress={onClose}
+        onPress={onClose} onAccessibilityTap={onClose /* VoiceOver: the menu can lie over the middle */}
         accessibilityLabel="Dismiss menu"
         accessibilityRole="button"
         testID="map-long-press-backdrop"

@@ -51,6 +51,14 @@ it('opens the gem, leads to all gems, and is reported once with its own token', 
   expect(mockSeen).toHaveBeenCalledWith('g1', 'token-g1');
 });
 
+it('a double tap of VoiceOver opens the gem while its tools lie over the middle', async () => {
+  await render(rail());
+  await fireEvent.press(screen.getByLabelText('More for Staircase bar'));
+  await fireEvent(screen.getByLabelText('Staircase bar, Shimokitazawa'), 'accessibilityTap');
+  expect(open.mock.calls).toEqual([['g1']]);
+  expect(route).not.toHaveBeenCalled();
+});
+
 it('saves only when the server took it, and shows what is saved already', async () => {
   mockSave.mockResolvedValueOnce({ ok: true });
   const view = await render(rail());

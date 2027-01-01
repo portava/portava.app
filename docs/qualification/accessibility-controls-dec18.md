@@ -1,4 +1,50 @@
-# Accessibility controls on December 18, read again on December 27
+# Accessibility controls on December 18, read again on December 27 and January 1
+
+## Where it stands after the redesign and the repairs of January 1
+
+Read on January 1 at `cc79fac62`, and again with the repairs described below. The strict checker reads 2,523 controls in 2,588 source files. The source digest is `9b6cf4da5076cd00858c479a3aa8ab88195ea6e3b4e4368b142e8a8441b18c16`. It confirms no fault and lists:
+
+| Class | Controls | Read one by one |
+| --- | ---: | --- |
+| May have a fault | 45 | yes |
+| Cannot be followed | 87 | yes |
+| Minor: small touch area or no role | 13 | yes |
+| Flagged or not followed, on screens outside the ten areas | 34 of 339 | yes |
+| Only a device can answer | 112 | only 15, in the components where the redesign added some; all need a person |
+
+The 179 that were read are in the [review list of January 1](accessibility-review-jan01.csv), with one result each. The numbers are those of a checker that was told one thing more: our [`Modal`](../../travel-buddy-standalone/src/components/ui/Modal.tsx) is a window of its own. Without that it puts 121 controls into another class, each only because it takes them as swallowed by a button around the sheet. Most of the 87 have a name and a role. The checker stops at a spread that hands a state or a name to a browser and nothing to a phone. Before the repairs it read 2,532 controls. Nine cards now use `ImagePressable`, which it counts once.
+
+With `--require-reviewed` the check exits 1. No quoted place is open, but 16 of the 17 groups ask for a new review even with the records renewed on December 27, because the redesign replaced the source that they quote. Those records were not renewed again. What the groups look for was judged by the rules on the present source, not place by place for the 398 locations.
+
+### Repaired on January 1
+
+These faults were found by reading. The repairs rest on reading React Native 0.81.5 and on tests that are red without them. Component tests raise the double tap on the control. For five stops the test only reads the source: those of the event page, the public profile, the story composer, the pin legend and the QR sheet. **None was tried on a phone.** An iPhone with VoiceOver still has to confirm them.
+
+**A control with another one over its middle.** On an iPhone with the new architecture of React Native, a double tap of VoiceOver reaches a handler only through `onAccessibilityTap`. Without it iOS touches the middle of the element, and that touch went to whatever lay there. An accessibility action named `activate` does not change that: it is one more entry among the actions. Now each control below hands the double tap to the function of its own press. VoiceOver then sends no touch, so nothing runs twice. A finger does not raise this event. Android does not know it, and keeps the press and the action `activate`.
+
+| Control | What the double tap probably did |
+| --- | --- |
+| Close menu of [WatchRadialMenu](../../travel-buddy-standalone/src/components/media/WatchRadialMenu.tsx), line 149 | It touched Add to Trip or Telegraph |
+| Open your highlights around the photo of the own Passport, [PassportPortrait](../../travel-buddy-standalone/src/components/passport/PassportPortrait.tsx), line 68 | It opened the page for photos |
+| Dismiss menu of [MapLongPressMenu](../../travel-buddy-standalone/src/components/map/MapLongPressMenu.tsx), line 251 | It could touch a row of the menu |
+| The stops behind 14 other sheets and menus, a post behind its caption, a hidden gem with its tools open, the Watch video under an open caption | The same, where something reached the middle |
+
+The review list names all of them with their lines. The stops behind sheets that ask before they drop text go through `DraftDismiss` in [Modal](../../travel-buddy-standalone/src/components/ui/Modal.tsx), and the double tap asks the same question. In the sheet with several matches, [DisambiguationSheet](../../travel-buddy-standalone/src/platform/input-assistance/components/DisambiguationSheet.tsx), Close was out of reach of VoiceOver altogether, because the sheet beside it was marked as modal. That mark is gone; the window around both keeps the focus in.
+
+**Retry of a picture that failed.** On ten kinds of cards it lay inside one stop, where VoiceOver does not go. Nine now use [`ImagePressable`](../../travel-buddy-standalone/src/components/ui/ImagePressable.tsx), which offers the retry among the actions of the card. The small card of a post that is about to be shared is no button and uses `ImageGroup` from the same file. Nothing that can be seen changed. An eleventh place named before, the photograph of the Passport, was a mistake: it gives way to the initials and never shows Retry.
+
+On an iPhone the actions of a control are read by their `name`, not by their `label`: retryImage, longpress, up.
+
+### Open
+
+- Close message actions in `app/messages/[id].tsx`, line 185, has the same gap as the controls above. The file was being changed elsewhere. Escape closes the sheet as it should.
+- The repairs above on a real iPhone, and everything under Remaining verification.
+
+### Safe Return and the Watch menu
+
+All 24 controls of the folder `components/safeReturn` were read by hand, with every file around them. Each has a name, a role and its state. A button keeps its name while it is busy, the timer says its state in words, and every sheet has a named way to close. The checker cannot follow five of them, all because of the spreads above. Two notices of a review that waits did not announce themselves: that its contacts could not be read, and that its end has passed. Both are now `polite` live regions like the others, which Android and a browser read out. An iPhone reads no live region by itself, here as elsewhere: React Native passes none on to iOS.
+
+The backdrop of the Watch menu is a named button beside the four actions, not around them. The menu also closes with Escape, gives the focus back to the video, and does not close by itself while a screen reader is on. On Android the buttons behind the menu may still be reached, as before the redesign.
 
 ## Where it stands at `68f4f6b28`
 
@@ -65,7 +111,7 @@ The [398 original locations](accessibility-controls-dec18.csv) stay as they were
 
 ## Remaining verification
 
-Repeat on VoiceOver and TalkBack. Record device, OS, build and observed order for each group. Check that secondary actions fire once without opening the parent, state changes are announced, disabled actions stay inactive and focus returns after dismissal. Include cold links, busy and failed saves, and first and last reorder positions. The menu of a long press on an empty spot of the full map also opens for the middle of the map, as an action of the button "Reset orientation to north"; the pins have the same menu as an action. Keep the roadmap item open pending native evidence.
+Repeat on VoiceOver and TalkBack. Begin on an iPhone with the controls repaired on January 1. Record device, OS, build and observed order for each group. Check that secondary actions fire once without opening the parent, state changes are announced, disabled actions stay inactive and focus returns after dismissal. Include cold links, busy and failed saves, and first and last reorder positions. The menu of a long press on an empty spot of the full map also opens for the middle of the map, as an action of the button "Reset orientation to north"; the pins have the same menu as an action. Keep the roadmap item open pending native evidence.
 
 ### Place submission and dismissal
 

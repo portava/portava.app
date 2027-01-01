@@ -40,7 +40,7 @@ export function ComposerPlusMenu({ visible, onClose, onSelect, onUnavailable, de
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
-        <Pressable style={styles.overlay} accessibilityRole="button" accessibilityLabel="Close menu" onPress={onClose} />
+        <Pressable style={styles.overlay} accessibilityRole="button" accessibilityLabel="Close menu" onPress={onClose} onAccessibilityTap={onClose} />
         <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 12) + 10 }]} testID="telegraph-composer-plus-menu">
           <View style={styles.handle} />
           <Text style={styles.heading} accessibilityRole="header">Add to this message</Text>

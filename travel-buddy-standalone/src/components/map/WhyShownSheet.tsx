@@ -63,7 +63,7 @@ export function WhyShownSheet({ visible, object, onClose, now }: WhyShownSheetPr
     >
       <Pressable
         style={mapSheet.scrim}
-        onPress={onClose}
+        onPress={onClose} onAccessibilityTap={onClose}
         accessibilityLabel="Dismiss explanation"
         accessibilityRole="button"
       />

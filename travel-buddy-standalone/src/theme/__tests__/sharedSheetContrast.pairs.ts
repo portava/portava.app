@@ -423,7 +423,7 @@ add({ id: 'planPicker.toastIcon', fg: brand.accent, on: 'sheetInk', kind: 'decor
 // ═══ DisambiguationSheet — CreationAssist's "See all" in the add-gem sheet ═════
 const DS = SF.disambiguation;
 const ER = SF.entityRow;
-const DS_SHEET: Needle[] = [[DS, '<View style={[sheet.body, styles.sheet]} accessibilityViewIsModal>'], FK_BODY];
+const DS_SHEET: Needle[] = [[DS, '<View style={[sheet.body, styles.sheet]} onAccessibilityEscape={onClose}>'], FK_BODY];
 const DS_OPENED: Needle = ['src/platform/input-assistance/creation/CreationAssist.tsx', '<DisambiguationSheet'];
 const DS_SECOND: Needle[] = [[DS, 'style={({ pressed }) => [sheet.second, pressed && choice.pressed]}'], FK_SECOND];
 add({ id: 'disambiguation.title', fg: brand.ink, on: 'sheetPaper', kind: 'text', at: [DS_OPENED, ...DS_SHEET, [DS, '<Text style={[sheet.title, styles.title]} accessibilityRole="header">'], [FK, /  title: \{ \.\.\.voice\.section,[^}]*color: brand\.ink \}/]] });

@@ -146,7 +146,7 @@ export function WatchRadialMenu({
     // Full-screen backdrop (tap to dismiss)
     <View ref={menu} testID="watch-radial-menu" {...inBrowser} style={StyleSheet.absoluteFill} accessibilityViewIsModal
       onAccessibilityEscape={() => dismiss(true)}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={() => dismiss(true)}
+      <Pressable style={StyleSheet.absoluteFill} onPress={() => dismiss(true)} onAccessibilityTap={() => dismiss(true) /* VoiceOver: an item lies over the middle */}
         accessibilityRole="button" accessibilityLabel="Close menu" />
       <Animated.View
         style={[s.container, { opacity: opacityAnim }]}

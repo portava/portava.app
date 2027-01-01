@@ -69,7 +69,7 @@ export function ThreadNotificationSheet({ visible, threadId, onClose, onChanged 
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable accessibilityRole="button" style={look.overlay} onPress={onClose} accessibilityLabel="Close notification settings" />
+      <Pressable accessibilityRole="button" style={look.overlay} onPress={onClose} onAccessibilityTap={onClose} accessibilityLabel="Close notification settings" />
       <View style={[look.sheet, { paddingBottom: Math.max(insets.bottom, 12) + 8 }]} testID="thread-notification-sheet">
         <View style={look.handle} />
         <Text style={styles.title} accessibilityRole="header">Notifications for this conversation</Text>

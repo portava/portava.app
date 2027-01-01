@@ -389,7 +389,7 @@ function KebabMenu({
       {/* Dropdown menu */}
       <Modal visible={open} transparent animationType="fade" onRequestClose={dismissMenu} onDismiss={menuFocus.onDismiss}>
         <View style={[st.menuOverlay, { paddingTop: insets.top + 54 }]} accessibilityViewIsModal onAccessibilityEscape={dismissMenu}>
-          <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="Close profile menu" onPress={dismissMenu} />
+          <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="Close profile menu" onPress={dismissMenu} onAccessibilityTap={dismissMenu} />
           <View style={st.menuCard}>
             <Pressable
               style={({ pressed }) => [st.menuItem, pressed && st.menuItemPressed]}

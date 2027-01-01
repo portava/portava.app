@@ -21,7 +21,7 @@ import { AppHeader } from '../src/components/ui/AppHeader';
 import { color, space, avatar, layout } from '../src/theme/tokens';
 import { brand, corner, voice } from '../src/theme/brand.ts';
 import { choice, DANGER, field, sheet } from '../src/components/ui/formKit.tsx';
-import { ShimmerBox } from '../src/components/ui/ShimmerBox.tsx';
+import { ShimmerBox } from '../src/components/ui/ShimmerBox.tsx'; import { ImagePressable } from '../src/components/ui/ImagePressable.tsx';
 import { GLASS, MediaTile } from '../src/components/photoPage.tsx';
 import { SavedListHead } from '../src/components/SavedListHead.tsx';
 import { wall, WayTile } from '../src/components/WayTile.tsx';
@@ -88,7 +88,7 @@ function CollectionCard({ col, onPress, onDelete, onRename, deleting }: Collecti
   const oneByOne = useOneByOne();
   return (
     <View style={[oneByOne ? s.colAlone : s.colCard, deleting && s.leaving]}>
-      <Pressable accessibilityRole="button"
+      <ImagePressable accessibilityRole="button"
         style={({ pressed }) => [pressed && choice.pressed]}
         onPress={onPress}
         disabled={deleting}
@@ -102,7 +102,7 @@ function CollectionCard({ col, onPress, onDelete, onRename, deleting }: Collecti
         <Text style={s.colMeta}>
           {col.itemCount} {col.itemCount === 1 ? 'item' : 'items'}
         </Text>
-      </Pressable>
+      </ImagePressable>
       {col.isDefault ? null : <View style={s.colCardActions}>
         {onRename && (
           <Pressable
@@ -165,9 +165,9 @@ function CollectionItemRow({ item, onOrganize }: { item: CollectionItem; onOrgan
   return (
     <View style={oneByOne ? s.whole : s.cell}>
       {dest ? (
-        <Pressable accessibilityRole="link" accessibilityLabel={title ?? missingLabel} accessibilityValue={{ text: isPlace ? 'Place' : item.entityType }} onPress={() => router.push(dest as any)} style={({ pressed }) => pressed && choice.pressed}>
+        <ImagePressable accessibilityRole="link" accessibilityLabel={title ?? missingLabel} accessibilityValue={{ text: isPlace ? 'Place' : item.entityType }} onPress={() => router.push(dest as any)} style={({ pressed }) => pressed && choice.pressed}>
           {inner}
-        </Pressable>
+        </ImagePressable>
       ) : inner}
       <Pressable onPress={() => onOrganize(item)} style={({ pressed }) => [s.organize, pressed && choice.pressed]} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Add ${title ?? 'item'} to collection`}>
         <FolderPlus size={20} strokeWidth={2.2} color={brand.paper} />

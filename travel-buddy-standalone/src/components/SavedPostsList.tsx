@@ -22,7 +22,7 @@ import { useNavBarScrollHandler, NavBarFiller } from '../hooks/useNavBarCollapse
 import { avatar, layout, space } from '../theme/tokens.ts';
 import { brand, corner, voice } from '../theme/brand.ts';
 import { postTileStill } from '../lib/media/videoPosterRef.ts';
-import { ShimmerBox } from './ui/ShimmerBox.tsx';
+import { ShimmerBox } from './ui/ShimmerBox.tsx'; import { ImagePressable } from './ui/ImagePressable.tsx';
 import { GLASS, MediaTile } from './photoPage.tsx';
 import { SavedListHead } from './SavedListHead.tsx';
 
@@ -58,7 +58,7 @@ function SavedPostRow({ postId, onOrganize, wide }: { postId: string; onOrganize
     const { uri, isVideo } = postTileStill(row.post);
     return (
       <View style={cell}>
-        <Pressable
+        <ImagePressable
           onPress={() => router.push(`/post/${postId}` as any)}
           style={({ pressed }) => pressed && s.pressed}
           accessibilityRole="button"
@@ -72,7 +72,7 @@ function SavedPostRow({ postId, onOrganize, wide }: { postId: string; onOrganize
               <Text style={[s.meta, !uri && onOrange(postId) && s.onOrange]} numberOfLines={1}>{handle ? `@${handle}` : 'Post'}</Text>
             </View>
           </MediaTile>
-        </Pressable>
+        </ImagePressable>
         {onOrganize ? (
           <Pressable onPress={() => onOrganize(postId)} style={({ pressed }) => [s.organize, pressed && s.pressed]} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Add ${firstLine || 'post'} to collection`}>
             <FolderPlus size={20} strokeWidth={2.2} color={brand.paper} />

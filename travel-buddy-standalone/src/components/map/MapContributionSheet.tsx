@@ -340,7 +340,7 @@ export function MapContributionSheet({
     >
       <Pressable
         style={mapSheet.scrim}
-        onPress={onClose}
+        onPress={onClose} onAccessibilityTap={onClose}
         accessibilityLabel="Dismiss"
         accessibilityRole="button"
       />

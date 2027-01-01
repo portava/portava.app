@@ -19,7 +19,7 @@ import { layout, space } from '../src/theme/tokens';
 import { brand, corner, fitDisplay, voice } from '../src/theme/brand.ts';
 import { CityPhoto } from '../src/components/ui/CityPhoto.tsx';
 import { EmptyState } from '../src/components/ui/EmptyState.tsx';
-import { FrontStatusBar } from '../src/components/ui/FrontStatusBar.tsx';
+import { FrontStatusBar } from '../src/components/ui/FrontStatusBar.tsx'; import { ImagePressable } from '../src/components/ui/ImagePressable.tsx';
 import { ShimmerBox } from '../src/components/ui/ShimmerBox.tsx';
 import { TiltHeading } from '../src/components/ui/TiltHeading.tsx';
 import { sheet } from '../src/components/ui/formKit.tsx';
@@ -47,7 +47,7 @@ function PickTile({ post, winner, large, orange, style }: { post: FeaturedPost; 
   const place = winner ? placeOf(post) : post.locationCity;
   const ink = orange && !post.thumbnailUrl && styles.onOrange;
   return (
-    <Pressable
+    <ImagePressable
       style={({ pressed }) => [style, pressed && styles.pressed]}
       onPress={() => router.push(`/post/${post.postId}` as any)}
       accessibilityRole="button"
@@ -62,7 +62,7 @@ function PickTile({ post, winner, large, orange, style }: { post: FeaturedPost; 
         </View>
         {video ? <View style={styles.video}><Play size={16} strokeWidth={2.4} color={brand.paper} fill={brand.paper} /></View> : null}
       </MediaTile>
-    </Pressable>
+    </ImagePressable>
   );
 }
 
@@ -152,7 +152,7 @@ function Top({ winner, onLayout }: { winner?: FeaturedPost; onLayout: React.Comp
   return (
     <View onLayout={(event) => { setWidth(event.nativeEvent.layout.width); onLayout?.(event); }}>
       {winner ? (
-        <Pressable onPress={() => router.push(`/post/${winner.postId}` as any)} style={({ pressed }) => pressed && styles.topPressed}
+        <ImagePressable onPress={() => router.push(`/post/${winner.postId}` as any)} style={({ pressed }) => pressed && styles.topPressed}
           accessibilityRole="button" accessibilityLabel={`Featured post by ${nameOf(winner)}`}
           accessibilityValue={spokenValue([winner.categoryLabel, winner.mediaType === 'video' && 'Video', placeOf(winner)].filter(Boolean).join(', '))}>
           <MediaTile uri={winner.thumbnailUrl} icon={CATEGORY_ICON[winner.category] ?? Trophy} shade="cover" pixels={1200} style={[styles.top, tall]}>
@@ -165,7 +165,7 @@ function Top({ winner, onLayout }: { winner?: FeaturedPost; onLayout: React.Comp
               </View>
             </View>
           </MediaTile>
-        </Pressable>
+        </ImagePressable>
       ) : (
         <CityPhoto scene="sunset" shade="hero" width={1000} height={1000} style={[styles.top, tall]}>
           <View style={[styles.topWords, below]}>{heading}</View>

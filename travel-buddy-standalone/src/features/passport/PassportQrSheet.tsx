@@ -141,7 +141,7 @@ export function PassportQrSheet({
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
       <View style={s.backdrop}>
-        <Pressable style={s.backdropFill} onPress={close} accessibilityRole="button" accessibilityLabel="Dismiss" />
+        <Pressable style={s.backdropFill} onPress={close} onAccessibilityTap={close} accessibilityRole="button" accessibilityLabel="Dismiss" />
         <View style={s.sheet}>
           <PassportSecurityPattern color="#3C3C43" size={460} />
           {/* Header */}

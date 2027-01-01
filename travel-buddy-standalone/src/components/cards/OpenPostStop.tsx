@@ -10,7 +10,7 @@ export function OpenPostStop({ label, onOpen }: { label: string; onOpen: () => v
       accessible
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityActions={[{ name: 'activate' }]}
+      accessibilityActions={[{ name: 'activate' }]} onAccessibilityTap={onOpen /* VoiceOver: a link or a picture can lie over the middle */}
       onAccessibilityAction={(e) => { if (e.nativeEvent.actionName === 'activate') onOpen(); }}
       testID="post-card-open"
     />

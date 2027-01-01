@@ -192,7 +192,7 @@ export function SafeReturnPendingReview({ session, onStarted, onEnded, onConfirm
       {s.notifyHostEnabled ? <Text style={safety.body}>The trip host is notified if you miss the check-in.</Text> : null}
       {s.notifyTripCrewEnabled ? <Text style={safety.body}>The trip crew is notified if you miss the check-in.</Text> : null}
       {checking ? <ActivityIndicator accessible accessibilityLabel="Checking the timer" color={brand.ink} style={styles.wait} />
-        : review.contacts === null ? <SafetyNotice>Couldn't load who this timer would alert. Check again before starting.</SafetyNotice>
+        : review.contacts === null ? <SafetyNotice polite>Couldn't load who this timer would alert. Check again before starting.</SafetyNotice>
         : review.contacts.length === 0 ? <Text style={safety.strong}>No contacts on this timer.</Text>
         : review.contacts.map(c => (
           <View key={c.id} style={styles.contact}>
@@ -204,7 +204,7 @@ export function SafeReturnPendingReview({ session, onStarted, onEnded, onConfirm
         ))}
       {unavailable ? <SafetyNotice alert>A contact cannot receive in-app alerts. Cancel this timer and choose in-app contacts.</SafetyNotice> : null}
       {expired ? (
-        <SafetyNotice alarm>This timer&apos;s end time passed before monitoring started. Cancel it and set up a new one.</SafetyNotice>
+        <SafetyNotice alarm alert polite>This timer&apos;s end time passed before monitoring started. Cancel it and set up a new one.</SafetyNotice>
       ) : null}
       {notice ? <SafetyNotice polite>{notice}</SafetyNotice> : null}
       <View style={styles.buttons}>

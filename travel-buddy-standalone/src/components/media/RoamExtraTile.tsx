@@ -18,7 +18,7 @@ import { EventPhoto } from '../events/EventPhoto.tsx';
 import { eventLook } from '../events/eventPicture.ts';
 import { ImageSourceBadge } from '../visuals/ImageSourceBadge.tsx';
 import { CityPhoto } from '../ui/CityPhoto.tsx';
-import { DisplayMediaImage } from '../ui/DisplayMediaImage.tsx';
+import { DisplayMediaImage } from '../ui/DisplayMediaImage.tsx'; import { ImagePressable } from '../ui/ImagePressable.tsx';
 import { TicketTear } from '../ui/Ticket.tsx';
 import { phaseOf, wordsFor, type Activity } from '../pulse/cityBeat.ts';
 import type { RoamExtra } from './roamWeave.ts';
@@ -120,7 +120,7 @@ function GemTile({ gem, width, height, fontScale, near }: TileProps & { gem: Gem
     router.push(`/gems/${encodeURIComponent(gem.gemId ?? gem.id)}` as never);
   };
   return (
-    <Pressable
+    <ImagePressable
       testID={`roam-gem-${gem.id}`}
       accessibilityRole="button" accessibilityLabel={`Hidden gem: ${name}`} accessibilityValue={spokenValue(note)}
       onPress={open}
@@ -145,7 +145,7 @@ function GemTile({ gem, width, height, fontScale, near }: TileProps & { gem: Gem
           </View>
         ) : null}
       </View>
-    </Pressable>
+    </ImagePressable>
   );
 }
 

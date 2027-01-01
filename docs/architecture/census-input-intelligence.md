@@ -685,7 +685,7 @@ uses are share/copy affordances (`components/ShareSheet.tsx`,
 | id | Requirement | V | Evidence / divergence |
 | --- | --- | --- | --- |
 | G166 | Dropdown | C | `components/SuggestionOverlay.tsx:80-102` — a height-capped, internally-scrolling card anchored under the field. |
-| G167 | Bottom sheet | C | `components/DisambiguationSheet.tsx:63#accessibilityViewIsModal` — scrim (`:62`) + `accessibilityViewIsModal` sheet with a "Search X instead" escape (`:82`). |
+| G167 | Bottom sheet | C | `components/DisambiguationSheet.tsx:62#onAccessibilityTap={onClose}` — scrim named "Close" + a sheet (`:63`) with a "Search X instead" escape (`:82`). Since 2027-01-01 the sheet is no longer `accessibilityViewIsModal`: that hid "Close" beside it from VoiceOver, and the `Modal` around both already keeps the focus in. |
 | G168 | Inline chips | C | `components/SuggestionChip.tsx:26-30`. No consumer outside `index.ts` today. |
 | G169 | Action chips | C | `components/ActionSuggestionRow.tsx:32-35`; `search/smartActions.ts:57-59` lifts dispatchable actions into their own chip lane so a row lands in exactly one place. |
 | G170 | Correction banner | C | `components/CorrectionBanner.tsx:43-44` — `accessibilityRole="alert"` with accept/dismiss. |

@@ -504,7 +504,7 @@ export function LivePlaceSheet({
       >
         <Pressable accessibilityRole="button"
           style={StyleSheet.absoluteFill}
-          onPress={() => animateTo('half')}
+          onPress={() => animateTo('half')} onAccessibilityTap={() => animateTo('half') /* VoiceOver: the sheet lies over the middle */}
           accessibilityLabel="Collapse place details"
         />
       </Animated.View>

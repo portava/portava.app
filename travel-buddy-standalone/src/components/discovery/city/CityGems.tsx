@@ -121,7 +121,7 @@ function GemPoster({ gem, saved, onSaved, onOpen, onAddToRoute }: GemPosterProps
           <WordShade kind={tools ? 'all' : 'poster'} />
         </View>
       ) : null}
-      <Pressable accessibilityRole="button" accessibilityLabel={[gem.name, gem.neighborhood].filter(Boolean).join(', ')} onPress={() => onOpen(gem.id)}
+      <Pressable accessibilityRole="button" accessibilityLabel={[gem.name, gem.neighborhood].filter(Boolean).join(', ')} onPress={() => onOpen(gem.id)} onAccessibilityTap={() => onOpen(gem.id) /* VoiceOver: the tools can lie over the middle */}
         style={({ pressed }) => [StyleSheet.absoluteFill, s.ring, pressed && s.touched]} />
       <View style={s.top} pointerEvents="box-none">
         {live != null ? (

@@ -71,7 +71,7 @@ export function PassportPortrait({ profile, width, height, hasActive, allViewed,
         accessibilityRole="button"
         accessibilityLabel={ringLabel}
         accessibilityValue={spokenValue(hasActive && (allViewed ? 'All viewed' : 'New highlights'))}
-        accessibilityActions={[{ name: 'activate' }]}
+        accessibilityActions={[{ name: 'activate' }]} onAccessibilityTap={onRingPress /* VoiceOver: the photograph lies over the middle */}
         onAccessibilityAction={({ nativeEvent }) => {
           if (nativeEvent.actionName === 'activate') onRingPress();
         }}

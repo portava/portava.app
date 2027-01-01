@@ -851,7 +851,7 @@ export function DiscoveryMapView({
       {legendOpen && !onCameraUnsettled /* it would lie over that point */ && (
         <>
           {/* Transparent overlay — tap anywhere outside the panel to close */}
-          <Pressable accessibilityRole="button" accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={() => setLegendOpen(false)} />
+          <Pressable accessibilityRole="button" accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={() => setLegendOpen(false)} onAccessibilityTap={() => setLegendOpen(false)} />
 
           <View style={[s.legendPanel, { top: CONTROLS_TOP + (filterRowOffset ?? topInset) }]}>
             <View style={s.legendHead}>
