@@ -1,5 +1,5 @@
 # Portava Wall — Requirement Census
-> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [20261105-local-visual-review.md](../wall/measurement/20261105-local-visual-review.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement.
+> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [20261105-local-visual-review.md](../wall/measurement/20261105-local-visual-review.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 198 built and correct, 2 built but wrong, 0 not built, 5 cannot be verified, of 205; see the last section.**
 | Field | Value |
 | --- | --- |
 | **Spec** | `docs/specs/Portava_Wall_Engineering_Architecture_and_Design_Spec.txt` (§1–41), `.docx` original authoritative |
@@ -2616,3 +2616,40 @@ Nothing was run on a device or in production for this review.
 The context thread and Live For You both require immediate availability to be enabled with either no end time or a future end time. Candidate selection evaluates the same rule at the ranking instant. An expired offer cannot qualify on its switch alone. See `artifacts/api-server/src/services/wall/ContextThreadService.ts:703#await whereAvailableNow`, `artifacts/api-server/src/services/wall/LiveForYouService.ts:532#await whereAvailableNow` and `artifacts/api-server/src/services/wall/WallCandidateLoaders.ts:1046#if (!isAvailableNow`.
 
 The associated test doubles accept the time condition. The upload changes recover an existing file and its dimensions. They supply no new ranking weight or factual confidence signal.
+
+## Review of the changed files (2026-12-31): ONE ROW MOVES — W9 `C` → `W`
+
+Twenty-eight counted files changed with the December 2026 redesign. Each was read from its last reviewed version to today and compared with the rows that rest on it.
+The earlier text stays as it was written; the sentences below replace it where they differ.
+Nothing was run on a device or in production for this review.
+
+### Row moves
+
+| id | was | now | why, read on 2026-12-31 |
+|---|---|---|---|
+| W9 | C | **W** | The specification lists Header, Stories, Live For You, Feed Mode, Social Feed. The screen draws the header, then the feed mode switch (`travel-buddy-standalone/src/features/wall/components/WallScreen.tsx:146#<FeedModeSwitcher mode={mode}`), and after it the list, whose head holds Stories and Live For You (`travel-buddy-standalone/src/features/wall/components/WallScreen.tsx:120#<QuickMediaRow`, `travel-buddy-standalone/src/features/wall/components/WallScreen.tsx:124#<LiveForYouStrip`, `travel-buddy-standalone/src/features/wall/components/WallScreen.tsx:164#ListHeaderComponent={header}`). Line 136 said "in exactly that order", and that was never so: the switch already stood above Stories at `1fe72289b`. All five parts are built and the header is complete; only the place of the switch differs. Where it stands it stays in view while the feed scrolls, which W162 asks for. **It moves back to C** when the owner accepts this order, or when the switch is drawn below Live For You. |
+
+### Headline, restated from the rows
+
+**205 requirements · 198 BUILT-AND-CORRECT · 2 BUILT-BUT-WRONG · 0 NOT-BUILT · 5 CANNOT-VERIFY.**
+198 + 2 + 0 + 5 = 205. CONSTRUCTED 200 / 205 = 97.6 %. CORRECT 198 / 205 = 96.6 %.
+
+| | §20 | **2026-12-31** |
+|---|---:|---:|
+| BUILT-AND-CORRECT | 199 | **198** |
+| BUILT-BUT-WRONG | 1 | **2** |
+| NOT-BUILT | 0 | **0** |
+| CANNOT-VERIFY | 5 | **5** |
+
+### Statements that are out of date, verdicts unmoved
+
+- Line 143 and line 448. The cards of Live For You are larger and stand on ink: 216 wide and at least 148 high (`travel-buddy-standalone/src/features/wall/components/LiveForYouStrip.tsx:188#card: { width: 216, minHeight: 148`). There are still at most four, in one row that scrolls sideways. W11 and W161 stay C.
+- Line 178. The name of the person does not come first in every item. It does in a post, a text update and a video. A discovery first says that it was found for the reader and why (`travel-buddy-standalone/src/features/wall/components/objects/DiscoveryWallItem.tsx:37#<Text style={s.reason}`), an opportunity first says what it is, a shared moment has the names of the people as its headline (`travel-buddy-standalone/src/features/wall/components/objects/SharedMomentWallItem.tsx:43#<Text style={s.headline}`), and a Postcard names its author below the place and the words (`travel-buddy-standalone/src/features/wall/components/objects/PostcardWallItem.tsx:60#<Text style={s.byline}`), because its story comes first. W31 stays C.
+- Lines 200 and 450. The Postcard itself now stands straight. Only its date stamp hangs at an angle (`travel-buddy-standalone/src/features/wall/components/objects/PostcardWallItem.tsx:90#rotate: TILT_DEG`). The paper frame is there, and the place is set in the largest print of the card. W38 and W163 stay C.
+- Line 422. While the first page loads, the feed shows the outline of two items and a screen reader hears "Loading the feed" (`travel-buddy-standalone/src/features/wall/components/WallFeed.tsx:191#accessibilityLabel="Loading the feed"`). W145 stays C.
+- Line 451. The video stands between two rows of film holes in a card with round corners. Its frame is still the full width of the card in the wide shape (`travel-buddy-standalone/src/features/wall/components/objects/VideoWallItem.tsx:168#aspectRatio: aspect.wide`). W164 stays C.
+- Lines 452 and 2612. A Context Thread is no longer small print in a thin border. Its label is 16 points and bold, its reason 15 points in `color.mute`, on a light grey ground without a border (`travel-buddy-standalone/src/features/wall/components/ContextThreadView.tsx:177#container: { marginTop: space.sm, minHeight: 56`, `travel-buddy-standalone/src/features/wall/components/ContextThreadView.tsx:182#label: { fontSize: 16`). The words of a post are 19 points, or 28 when it is only words (`travel-buddy-standalone/src/features/wall/components/objects/SocialPostWallItem.tsx:58#text: { fontSize: 19`, `travel-buddy-standalone/src/features/wall/components/objects/SocialPostWallItem.tsx:60#words: { fontSize: 28`), so the thread is still the smaller of the two and stands below them. W165 stays C, by less than before.
+- Line 454. Two rows wrap, not one: the action chips, and the name of a person with the Buddy tag, so that a long name keeps its line (`travel-buddy-standalone/src/features/wall/components/objects/wallItemShared.tsx:687#nameRow: { flexDirection: 'row', flexWrap: 'wrap'`). Neither is a grid. W167 stays `?`.
+- Lines 453 and 734. Beside the two accents the Wall now uses the shared brand colours: light grey grounds, strong orange for one word when the feed is caught up, and a light orange ground behind the notice of an offline or incomplete feed (`travel-buddy-standalone/src/features/wall/components/WallFeed.tsx:238#backgroundColor: brand.tint`). No card of the feed has an accent or orange ground, so W166 stays C. The test named there looks for `color.signal`, `color.signalDim` and `color.deep` only; it would not notice an orange ground taken from the brand colours.
+- Line 2053. The notice now reads "Couldn't load the Wall", and below it "This isn't the same as nothing new. Check your connection and try again." (`travel-buddy-standalone/src/features/wall/components/CaughtUpState.tsx:43#This isn't the same as nothing new.`).
+- W159, W167 and W168 wait for a person to look at the Wall. They should look at it as it is since this redesign; the pictures of November 5 show the old one.
