@@ -19,7 +19,9 @@ import { lit, makeBridge, type Bridge } from "./postgrestSqlBridge.js";
 
 describe("personal data export on the migrated schema", { skip: HAVE_DB ? false : "LOCAL_DB_URL is not set" }, () => {
   let pool: Pool, bridge: Bridge, alice = "", bob = "";
-  const listing = randomUUID(), booking = randomUUID(), intro = randomUUID(), trail = randomUUID(), transfer = randomUUID(), herTrip = randomUUID(), hisTrip = randomUUID();
+  const listing = randomUUID(), booking = randomUUID(), intro = randomUUID(), trail = randomUUID(), herTrip = randomUUID(), hisTrip = randomUUID();
+  // The shared transfer identifier may contain the digits of Bob's private amount.
+  const transfer = randomUUID().replace(/^..../, "9900");
   const sql = async (text: string) => (await pool.query(text)).rows;
   const engine = {
     async request(statements: string[], role: string, claims: Record<string, unknown>): Promise<string> {
@@ -97,7 +99,13 @@ describe("personal data export on the migrated schema", { skip: HAVE_DB ? false 
     assert.deepEqual(f.data.safeReturnContacts.map((r) => [r.session_id, r.contact_user_id, r.contact_name]), [[herTrip, bob, "Bobby"]]);
     assert.deepEqual(f.data.safeReturnEvents.map((r) => [r.session_id, r.event_type]), [[herTrip, "safe_confirmed"]]);
     assert.deepEqual(f.data.safeReturnShares.map((r) => [r.session_id, r.recipient_user_id]), [[herTrip, bob]]);
-    for (const withheld of ["what Bob noted", "Ally", hisTrip, "a server note", "notified_at", "staff wrote this", "marked_stale", "reportCount", "policy_violation", "9900"]) assert.equal(JSON.stringify(f).includes(withheld), false, withheld);
+    // Check the amount across every section, including a bigint returned as text.
+    const serialized = JSON.stringify(f, (key, value: unknown) => {
+      assert.notEqual(value, 9900, `Bob's cash amount in ${key}`);
+      assert.notEqual(value, "9900", `Bob's cash amount in ${key}`);
+      return value;
+    });
+    for (const withheld of ["what Bob noted", "Ally", hisTrip, "a server note", "notified_at", "staff wrote this", "marked_stale", "reportCount", "policy_violation"]) assert.equal(serialized.includes(withheld), false, withheld);
 
     const his = await buildPersonalDataExport(bridge.client, bob);
     for (const s of his.sections.filter((x) => /ReportsFiled$|^buddySafety/.test(x.key))) assert.equal(s.rows, 0, `${s.key} tells Bob of Alice's report`);
