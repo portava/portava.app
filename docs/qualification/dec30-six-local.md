@@ -585,7 +585,7 @@ The census log prefix is `normal-ui-pair-final-`.
 ### Background postcard uploads on both releases, 31 December
 
 The [postcard transport](../../travel-buddy-standalone/src/services/media/uploadTransportFlag.ts)
-now enables resumable transfers at launch. The foreground fallback remains
+had resumable transfers on at launch here; off since 1 January 2027. The foreground fallback remains
 available on devices without the native service. Trip covers and message
 attachments have their own transports.
 

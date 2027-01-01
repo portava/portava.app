@@ -1,4 +1,4 @@
-/** Verify the default OS upload and the explicit foreground fallback on both platforms. */
+/** uploadTransportFlag ships OFF: one foreground upload on both platforms. Only when it is switched on does the OS carry the file. */
 import { createRequire, registerHooks } from 'node:module';
 import { afterEach, before, beforeEach, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -68,10 +68,10 @@ async function putOnce() {
   } finally { deps.dispose?.(); }
 }
 
-for (const os of ['ios', 'android']) {
-  it(`${os}: disabling background uploads uses one foreground PUT`, async () => {
+for (const os of ['ios', 'android']) for (const flag of [null, false]) {
+  it(`${os}: ${flag === null ? 'ships OFF: the default sends the file in the foreground, never through the OS' : 'disabling background uploads uses one foreground PUT'}`, async () => {
     phone.os = os;
-    _setTestResumableUploadFlag(false);
+    _setTestResumableUploadFlag(flag);
     assert.deepEqual(await putOnce(), { enabled: false, ok: true, status: 200 });
     assert.deepEqual(phone.tasks, [], 'no OS transfer');
     assert.deepEqual(phone.services, [], 'the Android upload service is not looked up');
@@ -79,14 +79,14 @@ for (const os of ['ios', 'android']) {
   });
 }
 
-it('iOS uses the OS background session by default', async () => {
-  assert.deepEqual(await putOnce(), { enabled: true, ok: true, status: 200 });
+it('iOS uses the OS background session when it is switched on', async () => {
+  _setTestResumableUploadFlag(true); assert.deepEqual(await putOnce(), { enabled: true, ok: true, status: 200 });
   assert.deepEqual(phone.tasks, [{ url: signedUrl, uri: 'file:///photo.jpg', sessionType: 0 }]);
   assert.deepEqual(sent, []);
 });
 
-it('Android uses the native background service by default', async () => {
-  phone.os = 'android';
+it('Android uses the native background service when it is switched on', async () => {
+  phone.os = 'android'; _setTestResumableUploadFlag(true);
   const calls: string[][] = [];
   const origin = 'https://storage.test';
   const previous = process.env.EXPO_PUBLIC_SUPABASE_URL;
@@ -115,8 +115,8 @@ it('Android uses the native background service by default', async () => {
   }
 });
 
-it('Android without the native service falls back to the foreground', async () => {
-  phone.os = 'android';
+it('Android without the native service falls back to the foreground, also when it is switched on', async () => {
+  phone.os = 'android'; _setTestResumableUploadFlag(true);
   assert.deepEqual(await putOnce(), { enabled: true, ok: true, status: 200 });
   assert.deepEqual(phone.services, ['PortavaBackgroundUpload']);
   assert.deepEqual(sent, [{ method: 'PUT', url: signedUrl, body: 'whole file', type: 'image/jpeg' }]);

@@ -1,12 +1,12 @@
 /**
- * The postcard queue uses resumable parts and OS background transfers.
- * A single signed PUT is still available for servers without multipart
- * support. The queue also recovers drafts when this switch is disabled.
+ * SHIPS OFF: each postcard file is one signed PUT in the foreground, and the
+ * queue still recovers drafts. Switched on, it uses resumable parts and OS
+ * background transfers, with one PUT for servers without multipart support.
  *
  * Read the flag synchronously at launch so restored jobs and newly created
  * jobs use the same transport before the first network response.
  *
- * Android uses the upload service when the native bridge is installed.
+ * When on, Android uses the upload service if the native bridge is installed.
  * iOS uses a background URLSession. Without a supported native transport
  * the client can still transfer data while the app is in the foreground.
  *
@@ -16,7 +16,7 @@
  * Message attachments and trip covers use separate upload paths.
  */
 
-const DEFAULT_ENABLED = true;
+const DEFAULT_ENABLED = false;
 
 let _testOverride: boolean | null = null;
 

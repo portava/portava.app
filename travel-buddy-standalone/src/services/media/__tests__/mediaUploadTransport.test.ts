@@ -832,14 +832,14 @@ describe('MD284 — the queue owns the upload: it survives the screen, the app a
     }
   });
 
-  it('enables resumable background uploads by default and restores that default after an override', () => {
+  it('ships OFF: resumable background uploads are off by default, can be switched on, and go back to that default', () => {
     _setTestResumableUploadFlag(null);
-    assert.equal(isResumableMediaUploadEnabled(), true);
+    assert.equal(isResumableMediaUploadEnabled(), false);
     try {
-      _setTestResumableUploadFlag(false);
-      assert.equal(isResumableMediaUploadEnabled(), false);
+      _setTestResumableUploadFlag(true);
+      assert.equal(isResumableMediaUploadEnabled(), true);
     } finally { _setTestResumableUploadFlag(null); }
-    assert.equal(isResumableMediaUploadEnabled(), true);
+    assert.equal(isResumableMediaUploadEnabled(), false);
   });
 });
 
