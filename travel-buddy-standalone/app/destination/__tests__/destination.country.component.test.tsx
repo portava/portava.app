@@ -133,10 +133,19 @@ describe('country guide', () => {
   it('posts without a picture leave no heading over nothing, and the page says that it is quiet without denying them', async () => {
     mockGetPulse.mockResolvedValue({ ok: true, data: { posts: [{ id: 'p1', mediaUrls: [] }, { id: 'p2', media: [{ url: null }] }] } });
     await render(<Destination />);
-    expect(await screen.findByText('Quiet in Iceland — for now')).toBeTruthy();
+    expect(await screen.findByText('Quiet in Iceland, for now')).toBeTruthy();
     expect(screen.queryByText('From Travelers')).toBeNull();
     expect(screen.queryByText(/traveler posts here yet/)).toBeNull();
     expect(screen.getByText('No gems, events, or photos from travelers here yet.')).toBeTruthy();
+  });
+
+  it('keeps a written post with a broken photo and does not call its country empty', async () => {
+    mockGetPulse.mockResolvedValue({ ok: true, data: { posts: [{ id: 'p1', media: [{ url: null }], content: 'A night at the harbor' }] } });
+    await render(<Destination />);
+    expect(await screen.findByText('A night at the harbor')).toBeTruthy();
+    expect(screen.getByText('From Travelers')).toBeTruthy();
+    expect(screen.queryByLabelText('Traveler post')).toBeNull();
+    expect(screen.queryByText(/Quiet in/)).toBeNull();
   });
 
   it('of posts with and without a picture only the pictures are shown, under the heading', async () => {

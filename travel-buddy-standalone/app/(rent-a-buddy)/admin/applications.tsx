@@ -172,6 +172,8 @@ export default function AdminApplicationsScreen() {
 
   // Over an open application the form lies inside its sheet: an iPhone does not bring up a second sheet beside an open one.
   const shut = () => setActionTarget(null);
+  const age = applicantAge(selected);
+  const decisionAge = actionTarget?.action === 'approved' ? applicantAge(actionTarget.seen) : null;
   const decisionForm = actionTarget ? (
     <AdminSheet visible dirty={saving ? false : undefined} onClose={shut} closeLabel="Close the decision"
       title={actionTarget.action === 'approved' ? 'Approve application' : actionTarget.action === 'rejected' ? 'Reject application' : 'Mark application under review'}
@@ -181,6 +183,7 @@ export default function AdminApplicationsScreen() {
         <AdminButton large label="Confirm" tone={actionTarget.action === 'rejected' ? 'destroy' : 'main'} busy={saving} disabled={saving} onPress={confirmAction} style={{ flexGrow: 1 }} />
       </AdminActions>}
     >
+      {decisionAge?.warn && <StatusWord tone="wait" label={decisionAge.text} />}
       <DraftChoices now={approvedCategories ?? []} saved={actionTarget.action === 'approved' && selected ? selected.categories ?? [] : approvedCategories ?? [] /* not shown */} />
       {actionTarget?.action === 'approved' && (selected?.categories?.length ?? 0) > 0 && (
         <>
@@ -251,6 +254,7 @@ export default function AdminApplicationsScreen() {
           <AdminFacts selectable facts={[
             ['Status', <StatusWord key="status" state={selected.status} />],
             ['Display name', selected.displayName || NOT_GIVEN],
+            age && ['Age', age.text, age.warn ? 'wait' : 'on'],
             ['Categories', selected.categories.map(inWords).join(', ') || NOT_GIVEN],
             ['Languages', selected.languages.join(', ') || NOT_GIVEN],
             ['Motivation', selected.motivation || NOT_GIVEN],

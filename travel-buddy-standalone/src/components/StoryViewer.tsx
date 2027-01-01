@@ -494,7 +494,6 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
         onAccessibilityEscape={onRequestClose}
         onMagicTap={() => { if (!overlayOpen) hold('user', !userPaused); }}
       >
-        <DraftQuestion to={askFirst} />
         {/* Everything under the viewer list or the report sheet is hidden from assistive tech while it is open. */}
         <View
           style={[s.root, isVideo && { paddingTop: insets.top }]}
@@ -735,6 +734,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
             subjectName={primaryIdentityText({ name: feedUser.name, handle: feedUser.handle })}
           />
         )}
+        <DraftQuestion to={askFirst} />
       </DraftEscapeView>
       </KeyboardSafeScrollView>
     </Modal>

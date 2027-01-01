@@ -17,8 +17,8 @@ import { pairWorld, type Pair, type PairWorld } from "./trailPairWorld.ts";
 import { bare, bodyOf, fixture, md5, migration, rollback } from "./proposalFixtures.ts";
 
 // Under review. Keep these exact files out of the approved migration and rollback lists.
-const OPEN_DISPUTE = fixture("4503_trail_open_buddy_dispute");
-const UNDO_OPEN_DISPUTE = fixture("2026-12-30-4503-trail-open-buddy-dispute-rollback");
+const OPEN_DISPUTE = fixture("trailOpenBuddyDisputeProposal");
+const UNDO_OPEN_DISPUTE = fixture("trailOpenBuddyDisputeRollbackProposal");
 const LAYER = migration(4460), UNDO = rollback(4460), FILE = "4460_trail_departure_after_lost_dispute.sql";
 const quoted = (sql: string, tag: "old" | "new") => { const m = [...sql.matchAll(new RegExp(`\\$${tag}\\$([\\s\\S]*?)\\$${tag}\\$`, "g"))]; assert.equal(m.length, 1, tag); return m[0]![1]!; };
 

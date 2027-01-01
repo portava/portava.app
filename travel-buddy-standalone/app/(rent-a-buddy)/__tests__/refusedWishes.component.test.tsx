@@ -100,7 +100,7 @@ describe('a search for an appointment', () => {
   const send = async () => {
     await render(<RequestAppointment />); await settle();
     await press('Select public meeting place'); await press('Use station');
-    await press('Select local time'); await press('Use 09:00');
+    await press('Local time'); await press('Use 09:00');
     await press('Request matching offers');
   };
   it.each(REASONS)('%s (%s) says why, on the page', async (error, gate, words) => {

@@ -270,7 +270,7 @@ it.each([false, true])("requires an explicit review before an upcoming action (w
   expect(openUpcomingPlans).toHaveBeenCalledWith("Lisbon", 2, undefined);
   expect(openLivePlans).not.toHaveBeenCalled();
   expect(actOnOuting).not.toHaveBeenCalled();
-  expect(screen.getByLabelText(/^Starts .*Jun 1, 2040/)).toBeTruthy();
+  expect(screen.getByLabelText(new RegExp('^Starts .*Jun 1, ' + YEAR))).toBeTruthy();
   expect(screen.getByText(/ places? available/)).toBeTruthy();
   // The server has not started it, and until then a recap can hold nothing.
   expect(screen.queryByText("Open outing recap")).toBeNull();

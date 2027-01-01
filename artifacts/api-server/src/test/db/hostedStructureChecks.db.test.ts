@@ -13,8 +13,8 @@ import { PROPOSED_TABLES } from "../../scripts/lib/proposedTables.js";
 import { HAVE_DB, exec } from "./localDb.ts";
 import { onOwnCopy } from "./tripInviteCopy.ts";
 
-/** Tables the server names behind a switch or a refusal, whose migration waits for a number or a decision. The other two that wait are in PROPOSED_TABLES. */
-const WAITING = ["media_visual_embeddings", "media_visual_index_consents", "passport_stamp_styles"];
+/** PostgreSQL 16 replay omits the optional vector migration. Unnumbered proposals are checked separately. */
+const WAITING = ["media_visual_embeddings", "media_visual_index_consents"];
 
 describe("the hosted structure checks on a replayed database", { skip: !HAVE_DB }, () => {
   it("agree with what the migrations build", () => onOwnCopy("hosted_checks", async (url) => {
@@ -43,6 +43,8 @@ describe("the hosted structure checks on a replayed database", { skip: !HAVE_DB 
     assert.equal(declared.status, 0, declared.text.slice(-3000));
 
     const absent = (text: string) => [...text.matchAll(/^ {2}([a-z_]+)\n {6}src\//gm)].map((m) => m[1]);
+    // 4463 is part of the joined chain. Check the table directly even if a reader moves.
+    exec("SELECT user_stamp_id, style, revision FROM public.passport_stamp_styles LIMIT 0;");
     const written = run("checkWritePathColumns.ts");
     assert.deepEqual(absent(written.text), WAITING, written.text.slice(-3000));
     for (const [table, proposal] of PROPOSED_TABLES) assert.ok(written.text.includes(`⚠ ${table} is not in this database: a proposal without a migration number (${proposal}).`), table);

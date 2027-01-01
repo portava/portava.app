@@ -154,10 +154,12 @@ describe('a refusal keeps the form', () => {
   ])('an application that is refused for %s', async (error, httpStatus, words) => {
     refuse('submitApplication', error, httpStatus);
     await render(<Apply />); await settle();
-    for (let step = 1; step < 4; step += 1) await press('Continue');
+    for (let step = 1; step < 7; step += 1) await press('Continue');
     await type('e.g. 35', '35');
-    for (let step = 4; step < 7; step += 1) await press('Continue');
-    for (const box of screen.getAllByRole('checkbox')) await fireEvent.press(box);
+    for (let step = 7; step < 11; step += 1) await press('Continue');
+    await fireEvent.press(screen.getByRole('checkbox'));
+    await press('Continue');
+    await fireEvent.press(screen.getByRole('checkbox'));
     await press('Submit application');
     expect(said()).toEqual([words]);
     await press('Submit application'); // still on the last page, with everything filled in

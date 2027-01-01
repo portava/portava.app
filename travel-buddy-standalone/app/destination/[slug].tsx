@@ -122,11 +122,13 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
     if (request === requests.current.refresh) setRefreshing(false);
   }, [loadGems, loadEvents, loadPosts]);
 
-  const pictures = posts.items.filter((p) => p.mediaUrls?.[0] || p.media?.[0]).slice(0, 6);
+  const pictureOf = (p: (typeof posts.items)[number]) => p.media?.[0]?.thumbnail_url || p.media?.[0]?.url || p.mediaUrls?.[0];
+  const pictures = posts.items.filter(pictureOf).slice(0, 6);
+  const quotes = posts.items.filter((p) => !pictureOf(p) && p.content?.trim()).slice(0, 3);
   const anyLoading = gems.status === 'loading' || events.status === 'loading' || posts.status === 'loading';
   const allEmpty =
     !anyLoading &&
-    gems.items.length === 0 && events.items.length === 0 && pictures.length === 0 &&
+    gems.items.length === 0 && events.items.length === 0 && pictures.length === 0 && quotes.length === 0 &&
     gems.status !== 'error' && events.status !== 'error' && posts.status !== 'error';
 
   // Said once where nothing at all could be read, not three times.
@@ -147,8 +149,6 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
         ) : children()}
       </Section>
     );
-  // What a traveler wrote without a picture is quoted under them.
-  const quotes = posts.items.filter((p) => !p.mediaUrls?.[0] && !p.media?.[0] && p.content?.trim()).slice(0, 3);
 
   return (
     <PhotoPage
@@ -217,7 +217,7 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
         <View style={s.moments}>
         {pictures.length > 0 ? <Mosaic open items={pictures} keyOf={(p) => p.id}>
           {(p) => {
-            const uri = p.media?.[0]?.thumbnail_url ?? p.media?.[0]?.url ?? p.mediaUrls?.[0];
+            const uri = pictureOf(p);
             return (
               <Pressable
                 style={({ pressed }) => [s.postTile, mosaicTile, pressed && s.pressed]}
@@ -254,7 +254,7 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
           <Text style={s.emptyTitle}>{unscoped ? `${cityName} isn't matched to a country yet` : `Quiet in ${cityName}, for now`}</Text>
           <Words>{unscoped
             ? `We can't tell which gems, events or posts belong to ${cityName}, so we're not guessing.`
-            : `No gems, events, or traveler posts here yet. Be the first to put ${cityName} on the map.`}</Words>
+            : `No gems, events, or photos from travelers here yet.`}</Words>
         </View>
       ) : null}
     </PhotoPage>
