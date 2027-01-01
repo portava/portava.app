@@ -1444,7 +1444,7 @@ describe("PATCH /api/me/profile — old storage file cleanup on clear", () => {
       const b: any = {
         select() { return b; },
         eq(col: string, val: any) { filters.push((r) => String(r[col]) === String(val)); return b; },
-        neq()      { return b; },
+        neq()      { return b; }, in(col: string, vals: any[]) { filters.push((r) => vals.includes(r[col])); return b; },
         order()    { return b; },
         limit()    { return b; },
         insert()   { return b; },

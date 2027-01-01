@@ -1215,7 +1215,7 @@
         "artifacts/api-server/src/lib/inputAssistance/zeroStatePlaces.ts": "b1b055e11ae116208e2c3f73ac5e9a8df3c6a298",
         "artifacts/api-server/src/lib/invisibleMode.ts": "73a038240ffa6591ff11237cde5c843cbd9e4945",
         "artifacts/api-server/src/lib/mediaAccess.ts": "5808b16d6399472968b5973f398f2845e497f6db",
-        "artifacts/api-server/src/routes/admin.ts": "4958c09b9c133d80d3c7b0a338e0fda318eeb621",
+        "artifacts/api-server/src/routes/admin.ts": "b2c31e95b29487e728e7d2793f381e0e109e6d0d",
         "artifacts/api-server/src/routes/airport.ts": "9c5196892c8ed43ed0f57386fa1f64f12dc00349",
         "artifacts/api-server/src/routes/discoveryOutputKinds.ts": "ea64f80d835f3ef246be77d017aaf4340b6a2111",
         "artifacts/api-server/src/routes/hiddenGems.ts": "dcc498d5c660cf93fe5c16199ab3ac5ab4d510ce",
@@ -1307,7 +1307,7 @@
         "travel-buddy-standalone/src/services/__tests__/discovery.refusal.component.test.tsx": "8a1669fda3c34f3429d1acaae49ad4eb62a8400f",
         "travel-buddy-standalone/src/services/__tests__/discoveryRefusalConsumers.guard.test.ts": "d7e6c6afe394e3c2716912fd8206e1a26cb01766",
         "travel-buddy-standalone/src/services/discoveryCoverageNotice.ts": "d671241abcc644a4e8b102ef223dcce1e0921058",
-        "docs/discovery/compliance-ledger.json": "a4998243281c874803218b831c810e598c772b93",
+        "docs/discovery/compliance-ledger.json": "c86de230a5bd61d2b3e6dd1f50ceba13dc03c27c",
         "travel-buddy-standalone/src/components/discovery/city/CityBoard.tsx": "e71db9362bf849fab1e5ad535ce1da9f8cbc4c67",
         "travel-buddy-standalone/src/components/discovery/city/CityMapPanel.tsx": "93489617a8fe61a419d918f265ea74b57efce657",
         "travel-buddy-standalone/src/components/discovery/city/CityNeighborhoods.tsx": "ed75bcc16b1d3c5b2bac5b5d5859f03ab1ee2b49",
@@ -1453,7 +1453,8 @@
       "reviewDec29LocalAudit": "Only a metadata reference to the RLS disposition is added. The runtime reader restriction remains in place.",
       "review20261229AppLinks": "Graph reads filter telemetry before grouping. Slot logging batches writes. Visible first pages can retry a transient failure within the original deadline, and background counts still respect viewer changes. Traveler lists request a restricted identity projection. The decision register now points to the moved call. The four additional Discovery SQL files remain outside the release inventory.",
       "reviewDec29BuddyRegistration": "Keep the Buddy availability and stamp style checks in the API run. The combined registration preserves both suites and the Discovery checks.",
-      "reviewDec29Registration": "The API test command adds the five unregistered timing, score batch, read limit, Supabase load and traveler list suites. Discovery coverage and existing registrations are preserved."
+      "reviewDec29Registration": "The API test command adds the five unregistered timing, score batch, read limit, Supabase load and traveler list suites. Discovery coverage and existing registrations are preserved.",
+      "review20261231Pr867": "2026-12-31, pull request 867 (what an administrator sets on the user moderation page holds until it is lifted): routes/admin.ts was read against the rows that rest on it. NO ROW MOVES. \"Force profile private\" now also writes the column that people search reads (C11 and A15 stay C). The engine modes are untouched. The evidence is in the last section of the census. Judged from the code and its tests; nothing was run on a device. After the join with the fix of DV-83 the ledger was built again: only the line number of DV-83 changed. 117 C, 69 W, 2 N."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -2436,7 +2437,7 @@
         "artifacts/api-server/src/sentry-preload.ts": "e0b7c4de33bfaa21354451c46ba8a5427b53e6de",
         "artifacts/api-server/src/services/telegraph/directConversation.ts": "86a0f797ce37db75da7f630b04b13c2aec62a555",
         "artifacts/api-server/src/test/messagingAcceptInterruption.test.ts": "af9f683314714de390ba8bd5cf8afc49bad3d027",
-        "artifacts/api-server/src/test/messagingAcceptRaces.test.ts": "21ad2878cd9eef8c46e2e3c10073bce464acf29f",
+        "artifacts/api-server/src/test/messagingAcceptRaces.test.ts": "3d10e097db0fc8f30b5238a50a437ae176db222d",
         "artifacts/api-server/src/test/messagingThreadRejoinWrite.test.ts": "46f6dfd76728d9c4eda1d9fce69edfee8ba20b38",
         "artifacts/api-server/src/test/telegraphShare.test.ts": "a2c1aa2f53baccf881a2441d9d2b964a84ba2602",
         "travel-buddy-standalone/src/components/MeetupCreationSheet.tsx": "f7b7d816fe15be7267f5175fcfee73a9a28e9896",
@@ -2564,7 +2565,7 @@
         "artifacts/api-server/src/lib/messagingPermissions.ts": "b5aee9d245563ab29d4c19f1ba6b0f00cacd787b",
         "artifacts/api-server/src/lib/publicIdentity.ts": "fb63bf81e8d1999f9485e8d8a5e83f2a6dc8238a",
         "artifacts/api-server/src/lib/telegraphEvents.ts": "67a4e3d304133067687789b009903aa7d5e1321a",
-        "artifacts/api-server/src/routes/admin.ts": "4958c09b9c133d80d3c7b0a338e0fda318eeb621",
+        "artifacts/api-server/src/routes/admin.ts": "b2c31e95b29487e728e7d2793f381e0e109e6d0d",
         "artifacts/api-server/src/routes/airport.ts": "9c5196892c8ed43ed0f57386fa1f64f12dc00349",
         "artifacts/api-server/src/routes/availability.ts": "7fab3d8be6e156d8a0db1d71ab7f78f4a6c2c8ff",
         "artifacts/api-server/src/routes/blocks.ts": "7425f2191e51b73520cc2b59916c8d495374c523",
@@ -2731,7 +2732,7 @@
         "artifacts/api-server/src/test/telegraphHistoryBound.test.ts": "44928d2b316d24ec90f1ba934c96f1e9b25388c1",
         "artifacts/api-server/src/test/telegraphInboxFailsLoud.test.ts": "d9cdac3c35be1fe395031b1019560a0be62772b9",
         "artifacts/api-server/src/test/telegraphPropertyInvariants.test.ts": "6ff80dfde51e265afe517cf020247ae3ca2bb7f8",
-        "artifacts/api-server/src/test/telegraphRestrictionSendGate.test.ts": "0fad999be08d936bf2875320d49a7b8b0551043a",
+        "artifacts/api-server/src/test/telegraphRestrictionSendGate.test.ts": "3e32188d9a4acb7775bf4f788da9d5f7ce26b70f",
         "artifacts/api-server/src/test/telegraphSafetyNotifications.test.ts": "7b93d741b18630bf09c34f2c096672ea150972ba",
         "artifacts/api-server/src/test/telegraphUnarchive.test.ts": "c974d283899faebff391f2092f9ae09f5273706f",
         "artifacts/api-server/src/services/passport/PassportConsumerProjections.ts": "e9ca0b7398c3458c9787984eabe2f60a450ea2f9",
@@ -2937,7 +2938,8 @@
       "review20261229SourceChanges": "The changed code covers repeat sends and edits, request limits, membership, carried content, coordination, attachment recovery and reader position. Replay preserves authorization and current deletion state. These paths do not establish universal offline delivery or encryption. Earlier database paths remain separate.",
       "reviewDec29LocalAudit": "Chat access checks the current trip and accepted role before returning content. T319 and F-08 cover removal before reconciliation. The linked fixtures keep asserted access only for active members and owners. The read-only inverse audit now checks exact restrictive permissions, commands and roles for eight SQL sources.",
       "review20261229AppLinks": "The Passport aggregate and the identity-only variant share the disclosure check. Shared web pages render visible prints only. No new message writer, delivery mechanism or thread membership rule follows from these changes.",
-      "reviewDec29SharedCatalog": "T297 still cites the four schema checks. The inverse check verifies exact replay, bootstrap and historical evidence for the named shared CI target. It issues only catalog reads and leaves the production ledger intact."
+      "reviewDec29SharedCatalog": "T297 still cites the four schema checks. The inverse check verifies exact replay, bootstrap and historical evidence for the named shared CI target. It issues only catalog reads and leaves the production ledger intact.",
+      "review20261231Pr867": "2026-12-31, pull request 867 (what an administrator sets on the user moderation page holds until it is lifted): routes/admin.ts, the send-gate suite and messagingAcceptRaces.test.ts were read against the rows that rest on them. NO ROW MOVES. No door and no rule changed: \"Restrict messaging\" now sets the messaging restriction that the doors already ask for, and the suite drives it against every door. The races test takes a time from now where it had a fixed date. The evidence is in the last section of the census. Judged from the code and its tests; nothing was run on a device."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -4484,7 +4486,7 @@
         "artifacts/api-server/src/routes/passport.ts": "32fddc0d7b87d8d51855ca3d813857d773b6c2f1",
         "artifacts/api-server/src/routes/postcards.ts": "f5e3c5eb0362704d083bc5b525d96eba0024fae0",
         "artifacts/api-server/src/routes/posts.ts": "48549e5626b90e347a6cae8011ee4f153da2fefe",
-        "artifacts/api-server/src/routes/profile.ts": "a37b8d867b93e19a8abd622aa478da7f9af71167",
+        "artifacts/api-server/src/routes/profile.ts": "897c6ad230cc34a2c6ba4c9a1fa45e8c54fd65d5",
         "artifacts/api-server/src/routes/reports.ts": "7361dced1ed4bc161bc7bb2951c0b2b84c4011fb",
         "artifacts/api-server/src/routes/routePlan.ts": "1edd3394b49fdcb9d976f2aba965efe8ffb25192",
         "artifacts/api-server/src/routes/sharedMoments.ts": "ca7f9731ca254f794f8f339757a07357821cd286",
@@ -4955,7 +4957,8 @@
       "review20261228Through4484": "The photo lifecycle and access checks now take account of a later decision. Hidden gem, shared moment and stamp artwork references point to the revised handlers. The deployment and storage policy evidence is separate. Existing grades still describe the recorded census revision. The media request insertion now names its ledger payload explicitly, distinct from the opt-in record. The written values and request ID are unchanged.",
       "review20261229SourceChanges": "A repeated upload has to find the original and an owner retry has to identify the original object. Changes to profile cleanup, request ordering, editor state and transport preserve the publication and location restrictions. The test doubles model these paths without establishing storage durability.",
       "reviewDec29LocalAudit": "The cleanup test waits for a real lock deadline. It requires one failed candidate, no removal and no cancellation.",
-      "review20261229AppLinks": "Postcards can reference an award and print revision. Public sharing rechecks the owner, visibility and stamp evidence. Unavailable art falls back to the badge. Slot events are batched. App links retain signed-out destinations and unavailable detail pages show a fallback. No new access to the underlying private media is granted."
+      "review20261229AppLinks": "Postcards can reference an award and print revision. Public sharing rechecks the owner, visibility and stamp evidence. Unavailable art falls back to the badge. Slot events are batched. App links retain signed-out destinations and unavailable detail pages show a fallback. No new access to the underlying private media is granted.",
+      "review20261231Pr867": "2026-12-31, pull request 867 (what an administrator sets on the user moderation page holds until it is lifted): routes/profile.ts was read against the rows that rest on it. NO ROW MOVES. Uploading a picture or a cover and removing old files are untouched. The evidence is in the last section of the census. Judged from the code and its tests; nothing was run on a device."
     },
     {
       "census": "census-sensing.md",
@@ -7201,7 +7204,7 @@
         "artifacts/api-server/src/test/db/fixtures/trailCreditReturnRollbackProposal.sql": "efb711747ad6db8b2bfd0402eef5067b44b65297",
         "artifacts/api-server/src/test/db/trailCreditReturn.db.test.ts": "e3d951ebe425a0ae831534181d2f5c88089a7c2d",
         "artifacts/api-server/src/test/db/paymentDrafts.ts": "13ab334880f0e124777c2495685e1d02da951966",
-        "artifacts/api-server/src/test/db/proposals/voice_upload_notes.sql": "7aa109ef63db7088cde616f4c7f86213afd0be27",
+        "artifacts/api-server/src/test/db/proposals/voice_upload_notes.sql": "a1645dfa0d5d3f0ed190eef0cb6557437c823cab",
         "artifacts/api-server/src/test/db/proposals/voice_upload_notes.rollback.sql": "d0f313173967ba6a08ac865da6ffd170b7396b2e",
         "artifacts/api-server/src/test/db/voiceUploadNotes.db.test.ts": "a55480011a18c393017a53c1d1fa60cdcc08403a",
         "artifacts/api-server/src/test/db/eventListsLookup.db.test.ts": "df07c7ef9bb551734827bd392a8ef003859362d6",
@@ -7405,7 +7408,7 @@
         "artifacts/api-server/src/test/db/auditSchemaDecisionOne.db.test.ts": "f348066de82713a99215a61d1edcfdaa22478c5c",
         "artifacts/api-server/src/test/db/fixtures/trailPaymentCancellationDraft.sql": "4ae3e151d1098ff0eace4079fd34217d597d887e",
         "artifacts/api-server/src/test/db/fixtures/trailPaymentCancellationDraftRollback.sql": "b29e51a33ef7b6faea5b82bf8b461ce0cff2c28e",
-        "artifacts/api-server/src/test/db/hostedStructureChecks.db.test.ts": "0fdd2bd6eb401714d170f801cd3daf1392efb399",
+        "artifacts/api-server/src/test/db/hostedStructureChecks.db.test.ts": "1628a8956a0ebe5e2c332ad3475ff7f95c5f5939",
         "artifacts/api-server/src/test/db/trailDraftCancellationRemoval.db.test.ts": "ffa6ea7e1ceb9e2113b931ce549b0a8152c4c8fe",
         "travel-buddy-standalone/src/features/trips/planning/tripBallots.ts": "0bd80950757215ff51ac567f18ebe1d8b7fd49e4",
         "artifacts/api-server/src/routes/tripDecisions.ts": "ad1dd1c2431d63f89468539593380e976f42a1fc",
@@ -7790,7 +7793,8 @@
       "review20261229IntegrationSources": "Migration 4473 locks the trip and checks membership before changing the role alone. The legacy path and its version limitation stay in the report. The Circle interruption test derives its fixture type from the harness signature. Only the type import and cast change in that test.",
       "review20261229SourceChanges": "The new read helper checks access to an existing item. The other new files are six database suites, including the 4476 migration tests. The wider decision, rollback, payment, client and recovery tests exercise the current behavior. They add no production command issuers. The updated inventory still identifies direct writes around the kernel.",
       "review20261229AppLinks": "Terminal trip states close requests and meetups on the client. A generic 404 is distinguished from a confirmed missing trip. Stamp rendering and traveler list reads do not change the eligibility or authorization of a trip mutation.",
-      "reviewDec29FunctionHistory": "The Trips certification tests now change the body alone inside a rollback to check the current kernel and five payment function guards. The original privileges, call paths and migration bytes are unchanged."
+      "reviewDec29FunctionHistory": "The Trips certification tests now change the body alone inside a rollback to check the current kernel and five payment function guards. The original privileges, call paths and migration bytes are unchanged.",
+      "review20261231Pr867": "2026-12-31, pull request 867: hostedStructureChecks.db.test.ts and the proposal voice_upload_notes.sql were read again. check:write-path-columns lets two proposed tables be absent (hidden_gem_admin_levels, voice_upload_notes), and the test expects that. In the proposal only a comment changed. NO TRIPS ROW rests on either file, and none moves."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -8713,7 +8717,7 @@
         "artifacts/api-server/src/routes/circle.ts": "247cf6c360356c30c31e20eeab8fb11f2e4f113c",
         "artifacts/api-server/src/routes/locateFriends.ts": "b78ee07da592fd89864c58c879a26bb4029bfad4",
         "artifacts/api-server/src/routes/mapProjection.ts": "fee70d1bca406db673c2c53c1d40b2fe412d9880",
-        "artifacts/api-server/src/routes/profile.ts": "a37b8d867b93e19a8abd622aa478da7f9af71167",
+        "artifacts/api-server/src/routes/profile.ts": "897c6ad230cc34a2c6ba4c9a1fa45e8c54fd65d5",
         "artifacts/api-server/src/services/media/MediaProjectionService.ts": "15fe308905177027b8d83f9b798cc1221cca4684",
         "artifacts/api-server/src/test/inputAssistanceRankingSignals.test.ts": "a9ff9ad2b4f652e1d757ee2b26e436f2f793c3ff",
         "artifacts/api-server/src/test/inputAssistanceSearchScope.test.ts": "68e54a5b31e5fa5ca6f04caeb4c126a532dc43b4",
@@ -8882,7 +8886,8 @@
       "review20261227SharedMoments": "A block with the owner of a Shared Moment now closes it everywhere: page, list, invitation, request, notice, Passport, people lens and pictures; what one added can be taken back. The rule became narrower and no statement here rests on the wider one. Files: MediaProjectionService.ts.",
       "review20261228Through4484": "The joined input sheets retain edits, handle cancellation and use the current link and share routes. The added confirmation guards do not prove keyboard or screen reader behaviour on a phone. Existing grades still describe the recorded census revision.",
       "review20261229SourceChanges": "The thread tracks position across a reload. Presence, profile cleanup and the search fixture supply no new source of suggestion text. The existing field policy and explicit application of a suggestion still govern these rows.",
-      "review20261229AppLinks": "Recent searches distinguish category, sign-in retains the requested route, and the stamp editor uses the keyboard-aware form. A compact Passport is limited to traveler lists. The changes do not introduce another intent source or change the input gateway."
+      "review20261229AppLinks": "Recent searches distinguish category, sign-in retains the requested route, and the stamp editor uses the keyboard-aware form. A compact Passport is limited to traveler lists. The changes do not introduce another intent source or change the input gateway.",
+      "review20261231Pr867": "2026-12-31, pull request 867 (what an administrator sets on the user moderation page holds until it is lifted): routes/profile.ts was read against the rows that rest on it. NO ROW MOVES. A save can be refused because of a restriction that an administrator set; no suggestion, check or field policy changed. The evidence is in the last section of the census. Judged from the code and its tests; nothing was run on a device."
     },
     {
       "review20261222RehearsalTests": "The event harness models a missing refund RPC and the waitlist fixture keeps the event in the future. These synthetic conditions do not verify the hosted routes or change the historical grade.",
@@ -9260,7 +9265,7 @@
         "artifacts/api-server/src/lib/moderationAudit.ts": "9ed11e138e44d78de79b6b8bb8523cb3a75d70b8",
         "artifacts/api-server/src/lib/rentBuddyKycGate.ts": "35b2ac4ecd2dead44e1c6c0f54c0ea19e779ce69",
         "artifacts/api-server/src/lib/tripTrustGate.ts": "0d2e33f3dc180eec67742fbfbb70d6d7df564414",
-        "artifacts/api-server/src/routes/admin.ts": "4958c09b9c133d80d3c7b0a338e0fda318eeb621",
+        "artifacts/api-server/src/routes/admin.ts": "b2c31e95b29487e728e7d2793f381e0e109e6d0d",
         "artifacts/api-server/src/routes/follows.ts": "6b90df689d512d4fa7039e4aff07262ef5bf74ae",
         "artifacts/api-server/src/routes/geofence.ts": "0ad9c794cd14c0a8572c42ea9d0401a50d2387b5",
         "artifacts/api-server/src/routes/hiddenGems.ts": "dcc498d5c660cf93fe5c16199ab3ac5ab4d510ce",
@@ -9269,7 +9274,7 @@
         "artifacts/api-server/src/routes/meetups.ts": "3d3cd0283fcd4524ec70c5b8cce3b4bd694e38b1",
         "artifacts/api-server/src/routes/messaging.ts": "f840e91394dcf75a9417bda316320e4960ea35cd",
         "artifacts/api-server/src/routes/passport.ts": "32fddc0d7b87d8d51855ca3d813857d773b6c2f1",
-        "artifacts/api-server/src/routes/profile.ts": "a37b8d867b93e19a8abd622aa478da7f9af71167",
+        "artifacts/api-server/src/routes/profile.ts": "897c6ad230cc34a2c6ba4c9a1fa45e8c54fd65d5",
         "artifacts/api-server/src/routes/rentABuddy.ts": "db4409bbe598955e159d9dd1f26e4b0066583577",
         "artifacts/api-server/src/routes/rentABuddyMarketplace.ts": "78da1b82b8899d7fe03864faba380f3883c52544",
         "artifacts/api-server/src/routes/rentABuddySpec.ts": "35512364df99f6aff3ca7b32a8e0869a4323a4b5",
@@ -9297,7 +9302,7 @@
         "travel-buddy-standalone/app/(rent-a-buddy)/offers.tsx": "31ca9e588dc338ae01dcc785a89dade6f673580a",
         "travel-buddy-standalone/app/admin/content-reports.tsx": "e74a3635c56fb10be8144ba8ad51fc747a209e1c",
         "travel-buddy-standalone/app/admin/moderation-reports.tsx": "702cdcf3510f6d4282f72fed9df4a4d573c93268",
-        "travel-buddy-standalone/app/admin/user-moderation.tsx": "92321ba7f4bcaf3e23003e577e7a4eea17ec24ed",
+        "travel-buddy-standalone/app/admin/user-moderation.tsx": "dc671bc6eb2f1de3ec79fdba7068ffd09c4fd022",
         "travel-buddy-standalone/app/appeals.tsx": "122026e14126eb76ff6c8847e570d89ec6c97854",
         "travel-buddy-standalone/app/event/[id].tsx": "f828ad52ef7841526a60a465bbedfbbad4db3d90",
         "travel-buddy-standalone/app/post/[id].tsx": "7d408349ca0eee111f8dea69f951282122b4f295",
@@ -9327,7 +9332,7 @@
         "artifacts/api-server/src/routes/roamOutings.ts": "9a80feba389c453eb768deefe39cd91e69646d3e",
         "artifacts/api-server/src/routes/wall.ts": "13d2470945b7ed26d999370e094d6ee50df3277d",
         "artifacts/api-server/src/services/appeals/adminRestoreParticipant.ts": "fd5d37fdba1a059e123257764745fa34e344541b",
-        "artifacts/api-server/src/services/trust/TrustRestrictionService.ts": "1d2013c892ef304f218a17b62b1d96a2b4b14a7e",
+        "artifacts/api-server/src/services/trust/TrustRestrictionService.ts": "4e0cd0fa6a40765d145e941e856b03ec92ada103",
         "artifacts/api-server/src/services/hiddenGems/HiddenGemModerationService.ts": "d1ae241dc6fd79ec3ff5d171f5b34f1072ca52d6",
         "artifacts/api-server/src/services/appeals/resolveAppeal.ts": "be4a8446362545e0f594b5427913486eb63e711d",
         "artifacts/api-server/src/compass/CompassSocialEngine.ts": "d5a5f1c701e1fc9c3a4a89d7d6b94dd0fce06dd2",
@@ -9338,7 +9343,7 @@
         "artifacts/api-server/src/services/hiddenGems/LocalGuideService.ts": "fb98c44ec9886971bdb915a601a6ebb32f5a32e7",
         "artifacts/api-server/src/test/eventModerationStateAuthority.test.ts": "fdbaa06ea671954b7df2f6861d51d7c52e22d5d9",
         "artifacts/api-server/src/test/sensingAnonStore.test.ts": "6b0a82e813024a1a84643acce21966ee754af279",
-        "artifacts/api-server/src/test/telegraphRestrictionSendGate.test.ts": "0fad999be08d936bf2875320d49a7b8b0551043a",
+        "artifacts/api-server/src/test/telegraphRestrictionSendGate.test.ts": "3e32188d9a4acb7775bf4f788da9d5f7ce26b70f",
         "artifacts/api-server/src/services/passport/PassportConsumerProjections.ts": "e9ca0b7398c3458c9787984eabe2f60a450ea2f9",
         "travel-buddy-standalone/app/settings/__tests__/privacyPolicy.component.test.tsx": "2cf78c141681eedd48370286e3a2e91833680652",
         "travel-buddy-standalone/app/settings/privacy-policy.tsx": "07d2dffc15032f911ee90aed43a7e78cafe28626",
@@ -9351,7 +9356,8 @@
         "travel-buddy-standalone/src/components/rentBuddy/SafetyPanel.tsx": "b4bfe12f671bed5be46d4247ef16bae0b3b53b58",
         "travel-buddy-standalone/src/navigation/portavaRoutes.ts": "24145a47760f40ffdab0fc30a16537f40239b2a9",
         "travel-buddy-standalone/src/services/__tests__/eventsFeedIsSavedUnknown.component.test.ts": "0d53cd575585c8519ee5dfec646e476af0d91b1f",
-        "travel-buddy-standalone/src/services/reportsAdmin.ts": "907893d15234bf2922df02c9ca3628908c69ccc6"
+        "travel-buddy-standalone/src/services/reportsAdmin.ts": "907893d15234bf2922df02c9ca3628908c69ccc6",
+        "travel-buddy-standalone/src/services/adminUsers.ts": "b41097b34a10aba6c41f38ad49915b595986ee8b"
       },
       "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
       "review20261217Events": "Current manager rights now gate attendance decisions, RSVP changes and review at commit. The role-only co-host path remains supported. Failed writes grant no receipt. The no-show event name, trust weights, unscored-user fallback and trust readers remain unchanged. The waitlist tests exercise authoritative outcomes from the manager RPC.",
@@ -9450,7 +9456,8 @@
       "review20261228Through4484": "The updated limits, follow and appeal paths keep later decisions in force. Reviewed the new locations of moderation, trust and appeal operations and the updated report interactions. The independent review is still pending. Existing grades still describe the recorded census revision.",
       "review20261229SourceChanges": "The event, membership and Buddy changes enforce existing decision boundaries during races. An approval cannot by itself restore a paused profile or override a newer moderation state. Supporting display, stamp and presence changes add no grant of authority.",
       "reviewDec29LocalAudit": "Only a metadata reference to the RLS disposition is added. The runtime reader restriction remains in place. Chat access checks the current trip and accepted role before returning content. T319 and F-08 cover removal before reconciliation. The linked fixtures keep asserted access only for active members and owners.",
-      "review20261229AppLinks": "Buddy reviews, saved state, trust and Passport are read concurrently after eligibility. The trust score still uses the same source. Closed profiles are omitted from compact lists. The privacy screen distinguishes a configured policy from the identity-only explanation. The screen cannot establish publication or legal approval."
+      "review20261229AppLinks": "Buddy reviews, saved state, trust and Passport are read concurrently after eligibility. The trust score still uses the same source. Closed profiles are omitted from compact lists. The privacy screen distinguishes a configured policy from the identity-only explanation. The screen cannot establish publication or legal approval.",
+      "review20261231Pr867": "2026-12-31, pull request 867 (what an administrator sets on the user moderation page holds until it is lifted): TrustRestrictionService.ts, routes/admin.ts, routes/profile.ts, the user moderation page with its service adminUsers.ts, and the send-gate suite were read against the rows that rest on them. NO ROW MOVES. C6, TRV2-09, A12, C15 and TV-4b keep their verdicts with corrected reasons: applyRestriction has three callers outside the tests, and trust_restrictions has one insert and six updates. The evidence is in the last section of the census. Judged from the code and its tests; nothing was run on a device."
     },
     {
       "census": "census-wall.md",
@@ -15552,7 +15559,6 @@
     "travel-buddy-standalone/src/services/__tests__/rentABuddy.verificationRoute.test.ts": "7700390fe79cccf1f13205218579cb501914e735",
     "travel-buddy-standalone/src/services/__tests__/tagging.askMeFirst.component.test.ts": "1aa0ae6eb8c5b36ff159fe2d02956508d47649d8",
     "travel-buddy-standalone/src/services/__tests__/tripCommands.routeRefusal.component.test.ts": "f83d344c65ef65c83a4cc5712bb1ccdba4b0f076",
-    "travel-buddy-standalone/src/services/adminUsers.ts": "0629a254e2fff52c6c1196e04a8e70bfc4a2a09b",
     "travel-buddy-standalone/src/services/apiToken.ts": "30edb892230212cde2b43224853cd92f6bcf5e58",
     "travel-buddy-standalone/src/services/blocks.ts": "86dfea99d0b55e78d5f34a2e335194243ae0ca01",
     "travel-buddy-standalone/src/services/discoveryBookmarks.ts": "59aa6ce907d10ff9f88ecd5af13f71a0c780581e",

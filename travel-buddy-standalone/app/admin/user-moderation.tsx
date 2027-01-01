@@ -15,7 +15,7 @@
  */
 import React, { useCallback, useRef, useState } from 'react';
 import { Alert, Text, View } from 'react-native';
-import { Ban, EyeOff, Lock, MessageSquareOff, PauseCircle, RotateCcw, Search, ShieldOff, TriangleAlert, UserRoundCheck, UserRoundSearch, UserRoundX, type LucideIcon } from 'lucide-react-native';
+import { Ban, EyeOff, Lock, LockOpen, MessageSquareOff, PauseCircle, RotateCcw, Search, ShieldOff, TriangleAlert, UserRoundCheck, UserRoundSearch, UserRoundX, type LucideIcon } from 'lucide-react-native';
 import {
   AdminActions, AdminButton, AdminChecking, AdminEmpty, AdminError, AdminFacts, AdminFigures, AdminLoading, AdminNoAccess, AdminNotice, AdminPage, AdminPanel, AdminRow, AdminScroll, AdminSearch, AdminSection, StatusWord, adminLook, inWords, useAdminWide,
 } from '../../src/components/admin/AdminKit';
@@ -39,13 +39,14 @@ import {
   restrictMessaging,
   restrictVisibility,
   hidePosts,
+  liftProfileRestrictions,
   readModerationReportHandoff,
   type ModerationReportHandoff,
   type UserSummary,
 } from '../../src/services/adminUsers'; import { BAN_OFFENCES } from '../../src/services/adminReturningAccounts'; import { dayOnly, dayTime } from '../../src/lib/dateTime/dayTime.ts';
 
 type ActionSlug =
-  | 'warn' | 'restrict' | 'suspend' | 'ban' | 'restore' | 'reactivate-profile'
+  | 'warn' | 'restrict' | 'suspend' | 'ban' | 'restore' | 'reactivate-profile' | 'lift-profile-restrictions'
   | 'restrict-bio' | 'restrict-messaging' | 'restrict-visibility' | 'hide-posts';
 
 interface ActionDef {
@@ -73,15 +74,16 @@ const ACTIONS: ActionDef[] = [
   },
   { slug: 'restore', label: 'Lift ban or suspension', destructive: false, requireReason: false, promptMessage: 'Optional note for lifting bans and suspensions. This does not reactivate a deactivated profile; deletion requests stay in place.' },
   { slug: 'reactivate-profile', label: 'Reactivate profile', destructive: false, requireReason: true, promptMessage: 'Why should this deactivated profile be recovered? Separate bans and suspensions remain in force.' },
-  { slug: 'restrict-bio', label: 'Clear & lock bio', destructive: true, requireReason: true, promptMessage: 'Why is the bio being cleared?' },
-  { slug: 'restrict-messaging', label: 'Restrict messaging', destructive: true, requireReason: true, promptMessage: 'Why is messaging being restricted?' },
+  { slug: 'lift-profile-restrictions', label: 'Lift profile restrictions', destructive: false, requireReason: false, promptMessage: 'Optional note for lifting a forced private profile, a locked bio, restricted messaging and hidden posts together. This person can start conversations again right away, unless another restriction prevents it. The settings stay as they are until this person changes them.' },
+  { slug: 'restrict-bio', label: 'Clear & lock bio', destructive: true, requireReason: true, promptMessage: 'Why is the bio being cleared? The text is deleted for good, and this person cannot write a new one until you lift the profile restrictions.' },
+  { slug: 'restrict-messaging', label: 'Restrict messaging', destructive: true, requireReason: true, promptMessage: 'Why is messaging being restricted? This person can still reply, but cannot start new conversations, propose changes to a group trip, submit public content or have posts boosted. They can appeal.' },
   { slug: 'restrict-visibility', label: 'Force profile private', destructive: true, requireReason: true, promptMessage: 'Why is the profile being forced private?' },
   { slug: 'hide-posts', label: 'Hide all posts', destructive: true, requireReason: true, promptMessage: 'Why are this user\u2019s posts being hidden?' },
 ];
 
 const ACTION_ICON: Record<ActionSlug, LucideIcon> = {
   warn: TriangleAlert, restrict: ShieldOff, suspend: PauseCircle, ban: Ban, restore: RotateCcw, 'reactivate-profile': UserRoundCheck,
-  'restrict-bio': UserRoundX, 'restrict-messaging': MessageSquareOff, 'restrict-visibility': Lock, 'hide-posts': EyeOff,
+  'restrict-bio': UserRoundX, 'restrict-messaging': MessageSquareOff, 'restrict-visibility': Lock, 'hide-posts': EyeOff, 'lift-profile-restrictions': LockOpen,
 };
 
 function runAction(slug: ActionSlug, userId: string, reason: string, current: () => boolean, reportId?: string, deactivationId: string | null = null, offence?: string) {
@@ -93,6 +95,7 @@ function runAction(slug: ActionSlug, userId: string, reason: string, current: ()
     case 'ban':                  return banUser(userId, reason, reportId, current, offence);
     case 'restore':              return restoreUser(userId, r, current);
     case 'reactivate-profile':   return reactivateUserProfile(userId, reason, deactivationId, current);
+    case 'lift-profile-restrictions': return liftProfileRestrictions(userId, r, current);
     case 'restrict-bio':         return restrictBio(userId, reason, current);
     case 'restrict-messaging':   return restrictMessaging(userId, reason, current);
     case 'restrict-visibility':  return restrictVisibility(userId, reason, current);

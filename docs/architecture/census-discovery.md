@@ -1,5 +1,5 @@
 # Census — Discovery
-> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [completion-work-20261105.md](../discovery/completion-work-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 117 built and correct, 69 built but wrong, 2 not built, 0 cannot be verified, of 188; see the last section.**
+> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [completion-work-20261105.md](../discovery/completion-work-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 117 built and correct, 69 built but wrong, 2 not built, 0 cannot be verified, of 188; see the last three sections.**
 *Built against branch `claude/portava-continuation-uqta94`, working tree at `507f8427` plus
 uncommitted sibling-agent work, on 2026-09-07. Discovery has **no spec**. This census therefore
 does not measure a document; it measures the surface against a denominator assembled from three
@@ -18220,9 +18220,22 @@ The earlier text stays as it was written; the sentences below replace it where t
 - Line 7272. The receipt instant is stamped at `travel-buddy-standalone/src/services/discovery.ts:846#const data = stampCandidateReceipt(`.
 - The source review of 29 December says that a reported zero is a count. That holds for a complete answer only, see DV-83 above.
 
+## Review of pull request 867 (2026-12-31): statements that are out of date — NO ROW MOVES
+
+Pull request 867 makes what an administrator sets on the user moderation page hold until an administrator lifts it: a private profile, hidden posts, a cleared bio and restricted messaging. One counted file changed with it, `routes/admin.ts`. It was read from the version of the review above to today and compared with the rows that rest on it.
+The earlier text stays as it was written; the sentences below replace it where they differ. Everything was judged from the code and its tests. Nothing was run on a device or on a hosted database for this review.
+
+Headline unchanged by this pull request: 116 + 70 + 2 + 0 = 188 when it was reviewed. The current total stands in the section on DV-83 below.
+
+### What changed for rows that keep their verdict
+
+- C11 and A15 (lines 111 and 586, both C). People search shows an account with `is_private` as a locked preview. "Force profile private" used to leave that column as it was, so search went on showing the whole profile. It now writes the column too, and tells the administrator when that failed (`artifacts/api-server/src/routes/admin.ts:3940#async function privateEverywhere(`, `artifacts/api-server/src/test/settingsSavedTogether.test.ts:235#an administrator forces a profile private`). The search itself did not change.
+- The modes of the engine, which line 2217 cites in this file, did not change.
+- NOT-GRADED: artifacts/api-server/src/test/settingsSavedTogether.test.ts — the suite of pull request 867, cited above for what the moderation page writes; no Discovery row rests on it.
+
 ## The fix of DV-83 is joined and confirmed (2026-12-31): ONE ROW MOVES — DV-83 `W` → `C`
 
-The review above found two gaps. Both are closed by the commits `1200ce66a6` and `a8f51304e7`, which were written in another session and are joined here. §98.9 asks for a confirmation by somebody who did not write the fix. The reviewer who found the gaps read the joined code and broke it on purpose; the result stands below. Where the sentences below differ from the review, they replace it.
+The review of the changed files above found two gaps. Both are closed by the commits `1200ce66a6` and `a8f51304e7`, which were written in another session and are joined here. §98.9 asks for a confirmation by somebody who did not write the fix. The reviewer who found the gaps read the joined code and broke it on purpose; the result stands below. Where the sentences below differ from the review, they replace it.
 
 ### The row that moves
 
@@ -18232,7 +18245,7 @@ The review above found two gaps. Both are closed by the commits `1200ce66a6` and
 
 ### Headline, restated from the rows
 
-| bucket | review above | now |
+| bucket | both reviews above | now |
 |---|---:|---:|
 | BUILT-AND-CORRECT | 116 | **117** |
 | BUILT-BUT-WRONG | 70 | **69** |

@@ -14,7 +14,7 @@
  *   rls/denied-read-yields-zero-rows
  *   rls/denied-write-yields-42501
  *   rpc/success, rpc/error-resolves, rpc/unknown-function (no rpc)
- *   select/count-exact, order and limit
+ *   select/count-exact, range
  */
 type Row = Record<string, any>;
 export interface ChoicesDb { from: (table: string) => any; tables: Record<string, Row[]>; unreadable: Set<string>; beforeUpdate: ((table: string) => void) | null }
@@ -47,11 +47,12 @@ export function makeChoicesDb(tables: Record<string, Row[]> = {}): ChoicesDb {
   function builder(name: string) {
     const filters: ((row: Row) => boolean)[] = [];
     let write: (() => Row[]) | null = null;
-    let returning = false;
+    let returning = false, most = Infinity;
+    const sorts: ((a: Row, b: Row) => number)[] = [];
     const match = () => rowsOf(name).filter((row) => filters.every((f) => f(row)));
     const run = () => {
       if (!write && db.unreadable.has(name)) return { data: null, error: { message: `${name} unreadable` } };
-      const rows = structuredClone(write ? write() : match());
+      const rows = structuredClone(write ? write() : match().sort((a, b) => sorts.reduce((so, by) => so || by(a, b), 0)).slice(0, most));
       return { data: write && !returning ? null : rows, error: null };
     };
     const b: any = {
@@ -60,7 +61,12 @@ export function makeChoicesDb(tables: Record<string, Row[]> = {}): ChoicesDb {
       neq: (k: string, v: unknown) => { filters.push((row) => row[k] !== v); return b; },
       is: (k: string, v: unknown) => { filters.push((row) => (row[k] ?? null) === v); return b; },
       in: (k: string, vs: unknown[]) => { filters.push((row) => vs.includes(row[k])); return b; },
-      order: () => b, limit: () => b, range: () => b,
+      order: (k: string, o?: { ascending?: boolean }) => { // an empty value counts as the largest, as in Postgres
+        const up = o?.ascending === false ? -1 : 1;
+        sorts.push((x, y) => { const [p, q] = [x[k] ?? null, y[k] ?? null]; return p === q ? 0 : up * (p === null || (q !== null && p > q) ? 1 : -1); });
+        return b;
+      },
+      limit: (n: number) => { most = n; return b; }, range: () => b,
       lte: (k: string, v: any) => { filters.push((row) => row[k] != null && row[k] <= v); return b; },
       gt: (k: string, v: any) => { filters.push((row) => row[k] != null && row[k] > v); return b; },
       gte: (k: string, v: any) => { filters.push((row) => row[k] != null && row[k] >= v); return b; },
@@ -76,8 +82,8 @@ export function makeChoicesDb(tables: Record<string, Row[]> = {}): ChoicesDb {
           const key = options?.onConflict ?? "id";
           const held = rowsOf(name).find((row) => row[key] === sent[key]);
           if (held && options?.ignoreDuplicates) return [];
-          if (held) Object.assign(held, structuredClone(sent)); else rowsOf(name).push(structuredClone(sent));
-          return [sent];
+          const written = JSON.parse(JSON.stringify(sent)); if (held) Object.assign(held, written); else rowsOf(name).push(written); // as the client sends it: without what is undefined
+          return [held ?? sent]; // the whole row as it is stored, as PostgREST answers
         };
         return b;
       },

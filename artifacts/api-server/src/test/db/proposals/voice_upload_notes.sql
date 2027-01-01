@@ -29,7 +29,8 @@
 --     row may only go after the file);
 --   * scripts/checkProductionDrift.ts, KNOWN_PRODUCTION_GAPS: the table, until production has it;
 --   * scripts/check-flag-polarity.mjs: the entry in UNSEEDED_READS goes;
---   * check:write-path-columns reads a hosted database and names the table until this is applied there;
+--   * src/scripts/lib/proposedTables.ts: the entry goes. check:write-path-columns reads a hosted database, and then names
+--     the table until this is applied there;
 --   * src/scripts/generateTelegraphInventory.ts: run it again, the file counts as a migration of the messages;
 --   * docs/BUILD-BACKLOG.md and docs/ops/retention-policy.md name the path of this file;
 --   * pnpm -C scripts beta:flag-policy-sync --write;

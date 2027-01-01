@@ -603,3 +603,32 @@ async function activeAlike(db: SupabaseClient, input: ApplyRestrictionInput): Pr
     .sort((a: any, b: any) => Date.parse(a.created_at) - Date.parse(b.created_at))[0] as any;
   return d ? { id: d.id, userId: d.user_id, restrictionType: d.restriction_type, reason: d.reason, expiresAt: d.expires_at, createdAt: d.created_at, already: true } : null;
 }
+
+/**
+ * The reason on the restriction that "Restrict messaging" on the user moderation page sets (routes/admin.ts). It tells this
+ * one from the others, so that lifting it there ends no other. It is stored: do not change it. What the administrator wrote is
+ * in moderation_actions.
+ */
+export const BY_USER_MODERATION = "Set on the user moderation page";
+
+/** Ends the messaging restriction of the user moderation page, and no other. Throws when it still stands. */
+export async function liftModerationMessaging(db: SupabaseClient, userId: string, liftedBy: string): Promise<void> {
+  const { error } = await db.from("trust_restrictions").update({ lifted_at: new Date().toISOString(), lifted_by: liftedBy })
+    .eq("user_id", userId).eq("restriction_type", "messaging").eq("reason", BY_USER_MODERATION).is("lifted_at", null);
+  if (error) throw new Error(`liftModerationMessaging DB error: ${error.message}`);
+}
+
+/**
+ * Whether that restriction was set and has ended, wherever it was lifted: an upheld appeal and a trust administrator end it
+ * too. False also when there never was one, as for "Restrict messaging" before 2026-12-31. Null: that could not be read.
+ */
+export async function moderationMessagingEnded(db: SupabaseClient, userId: string): Promise<boolean | null> {
+  const { data, error } = await db.from("trust_restrictions").select("lifted_at")
+    .eq("user_id", userId).eq("restriction_type", "messaging").eq("reason", BY_USER_MODERATION);
+  if (error && isTableMissingError(error)) return false;
+  if (error || !Array.isArray(data)) {
+    trustRestrictionLogger.error({ err: error, userId }, "moderationMessagingEnded: trust_restrictions unreadable");
+    return null;
+  }
+  return data.length > 0 && data.every((r: any) => r.lifted_at);
+}

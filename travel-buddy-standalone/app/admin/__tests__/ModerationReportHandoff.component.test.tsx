@@ -264,7 +264,7 @@ describe('TV-4a report handoff — queue, real wrappers and mocked HTTP', () => 
 
   it('does not offer an unlinked restore or unrelated action while a report is selected', async () => {
     await linkedScreen();
-    for (const slug of ['restore', 'restrict-bio', 'restrict-messaging', 'restrict-visibility', 'hide-posts']) {
+    for (const slug of ['restore', 'lift-profile-restrictions', 'restrict-bio', 'restrict-messaging', 'restrict-visibility', 'hide-posts']) {
       expect(screen.queryByTestId(`action-${slug}`)).toBeNull();
     }
   });
@@ -637,6 +637,50 @@ it('names a partial restore and reloads only the summary after a failed unlock',
   await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith('Restriction lifted, sign-in still locked', expect.any(String)));
   await waitFor(() => expect(calls.filter(c => c.url.pathname.endsWith('/summary'))).toHaveLength(2));
   expect(posts()).toHaveLength(1);
+});
+
+it('lifts the profile restrictions with an optional note, and believes only the receipt for it', async () => {
+  let reply: Reply = { status: 200, body: { ok: true, profileRestrictionsLifted: true } };
+  respond = call => call.init?.method === 'POST' ? reply : defaultReply(call);
+  await render(<UserModerationScreen />);
+  await searchUser('first');
+  await chooseAction('lift-profile-restrictions');
+  expect(screen.getByText(/The settings stay as they are until this person changes them/)).toBeTruthy();
+  await fireEvent.press(screen.getByTestId('reason-confirm-btn'));
+  await waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0].url.pathname).toBe(`/api/admin/users/${USER_ONE}/lift-profile-restrictions`);
+  expect(body(posts()[0])).toEqual({ reason: null });
+  await screen.findByTestId('action-lift-profile-restrictions');
+  expect(Alert.alert).not.toHaveBeenCalled();
+
+  reply = { status: 200, body: { ok: true } };
+  await chooseAction('lift-profile-restrictions');
+  await confirmReason();
+  expect(await screen.findByText(/The change could not be confirmed/)).toBeTruthy();
+});
+
+it('says what restricting messaging stops, and what it does not, before it is sent', async () => {
+  respond = call => call.init?.method === 'POST' ? { status: 200, body: { ok: true, messagingRestricted: true } } : defaultReply(call);
+  await render(<UserModerationScreen />);
+  await searchUser('first');
+  await chooseAction('restrict-messaging');
+  expect(screen.getByText(/can still reply, but cannot start new conversations/)).toBeTruthy();
+  expect(posts()).toEqual([]);
+  await confirmReason();
+  await waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0].url.pathname).toBe(`/api/admin/users/${USER_ONE}/restrict-messaging`);
+});
+
+it('says that a cleared bio is deleted and stays locked, before it is sent', async () => {
+  respond = call => call.init?.method === 'POST' ? { status: 200, body: { ok: true, bioRestricted: true } } : defaultReply(call);
+  await render(<UserModerationScreen />);
+  await searchUser('first');
+  await chooseAction('restrict-bio');
+  expect(screen.getByText(/deleted for good, and this person cannot write a new one until you lift/)).toBeTruthy();
+  expect(posts()).toEqual([]);
+  await confirmReason();
+  await waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0].url.pathname).toBe(`/api/admin/users/${USER_ONE}/restrict-bio`);
 });
 
 it('requires a fresh summary before reusing a lost response', async () => {

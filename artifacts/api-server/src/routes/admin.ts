@@ -1899,7 +1899,7 @@ router.post("/admin/users/:userId/restrict-messaging", async (req, res) => {
 
   const link = await checkActionReportLink(sc, (req.body as any)?.report_id, userId, adminUserId); if (!link.ok) { sendError(res, link.code, link.message); return; } // audit first (fail-closed), once the report it cites is checked
   const auditR = await logModerationAction(sc, userId, adminUserId, "messaging_restricted", reason ?? "Messaging restricted by admin", link.metadata);
-  if (!auditR.ok) { sendError(res, "db_error", `Audit write failed: ${auditR.error}`, { exposeDetail: true }); return; }
+  if (!auditR.ok) { sendError(res, "db_error", `Audit write failed: ${auditR.error}`, { exposeDetail: true }); return; } if (!(await messagingStopped(req, res, sc, userId))) return; // same line: admin.ts is cited by line
 
   const now = new Date().toISOString();
   const { error } = await sc.from("profile_privacy_settings")
@@ -1923,7 +1923,7 @@ router.post("/admin/users/:userId/restrict-visibility", async (req, res) => {
   const now = new Date().toISOString();
   const { error } = await sc.from("profile_privacy_settings")
     .upsert({ user_id: userId, profile_visibility: "private", allow_profile_discovery: false, updated_at: now }, { onConflict: "user_id" });
-  if (error) { sendError(res, "db_error", error.message); return; }
+  if (error) { sendError(res, "db_error", error.message); return; } if (!(await privateEverywhere(req, res, sc, userId, now))) return; // same line: admin.ts is cited by line
   res.json({ ok: true, visibilityRestricted: true });
 });
 
@@ -3930,3 +3930,58 @@ async function answeredByRelease(res: Response, admin: { sc: any; userId: string
   if (release.kind === 'unconfirmed') sendError(res, 'upstream_error', release.message);
   return release.kind !== 'held';
 }
+
+/**
+ * Search, the map and the follow rules read copies of the setting, so a profile is private only once these say it too. The
+ * copies are written from what is stored by then. A choice that the person saved in between puts the restriction back itself
+ * (lib/profileRestrictions.ts); until it has, the administrator is told that the profile is not private. False: it is not,
+ * and that has been answered.
+ */
+async function privateEverywhere(req: any, res: Response, sc: any, userId: string, now: string): Promise<boolean> {
+  const { error, visibility } = await copyProfileVisibility(sc, userId, "private", now, req.log);
+  if (!error && visibility === "private") return true;
+  req.log.error({ err: error, userId, visibility }, "restrict-visibility: the profile is not private everywhere");
+  if (error) sendError(res, "db_error", "The restriction is stored, but search can still show this profile. Please try again.", { exposeDetail: true });
+  else sendError(res, "conflict", "This person changed who can see their profile at the same moment, so it is not private. Please try again.");
+  return false;
+}
+import { copyProfileVisibility } from "./profile.js"; import { RESTRICTIONS_LIFTED } from "../lib/profileRestrictions.js";
+
+/**
+ * POST /admin/users/:userId/lift-profile-restrictions — the person decides again who sees their profile and their posts, and
+ * who may write to them, and can write a bio and start conversations again. The row is what lifts it, except the messaging restriction,
+ * which is a row of its own. No setting changes here: they stay as the administrator left them until the person chooses. A
+ * ban or a suspension is lifted by /restore, and a restriction that was set on the trust pages is lifted there.
+ */
+router.post("/admin/users/:userId/lift-profile-restrictions", async (req, res) => {
+  const admin = await requireAdmin(req, res, { withDisplayName: true });
+  if (!admin) return;
+  const { userId } = req.params; if (refusedOwnRestore(res, admin.userId, userId)) return;
+  const reason: string | null = (req.body as any)?.reason ?? null;
+  const lifted = await logModerationAction(admin.sc, userId, admin.userId, RESTRICTIONS_LIFTED, reason ?? "Profile restrictions lifted by admin");
+  if (!lifted.ok) { sendError(res, "db_error", `The restrictions still stand: ${lifted.error}`, { exposeDetail: true }); return; }
+  try { await liftModerationMessaging(admin.sc, userId, admin.userId); } catch (err) {
+    req.log.error({ err, userId }, "lift-profile-restrictions: the messaging restriction still stands");
+    sendError(res, "db_error", "Profile and posts are lifted, but this person still cannot start conversations. Please try again.", { exposeDetail: true });
+    return;
+  }
+  await invalidateCompassCache(admin.sc, userId, "trust_restriction_lifted");
+  res.json({ ok: true, profileRestrictionsLifted: true });
+});
+
+/**
+ * For "Restrict messaging": sets the restriction that every way to write to somebody asks about, so the person starts no
+ * conversation. They still answer whoever has written to them, and can appeal. It also keeps them from proposing changes to a
+ * group trip, from submitting public content and from boosts (lead ruling D-24, services/trust/TrustPrivacyGuard.ts). Sent
+ * twice, it is stored once. False: it was not set, and that has been answered.
+ */
+async function messagingStopped(req: any, res: any, sc: any, userId: string): Promise<boolean> {
+  try { await applyRestriction(sc, { userId, restrictionType: "messaging", reason: BY_USER_MODERATION }); } catch (err) {
+    req.log.error({ err, userId }, "restrict-messaging: the restriction could not be stored");
+    sendError(res, "db_error", "Messaging could not be restricted: this person can still start conversations. Please try again.", { exposeDetail: true });
+    return false;
+  }
+  await invalidateCompassCache(sc, userId, "admin_restrict"); // boosts end with it, as in routes/trust-admin.ts
+  return true;
+}
+import { applyRestriction, BY_USER_MODERATION, liftModerationMessaging } from "../services/trust/TrustRestrictionService.js"; import { invalidate as invalidateCompassCache } from "../compass/CompassCacheEngine.js";

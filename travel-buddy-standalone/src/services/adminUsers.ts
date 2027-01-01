@@ -123,7 +123,7 @@ export async function fetchUserSummary(userId: string): Promise<AdminApiResult<U
 const receipts = {
   'restrict': 'restricted', 'suspend': 'suspended', 'ban': 'banned', 'restore': 'restored',
   'restrict-bio': 'bioRestricted', 'restrict-messaging': 'messagingRestricted',
-  'restrict-visibility': 'visibilityRestricted', 'hide-posts': 'postsHidden',
+  'restrict-visibility': 'visibilityRestricted', 'hide-posts': 'postsHidden', 'lift-profile-restrictions': 'profileRestrictionsLifted',
 } as const;
 type Action = keyof typeof receipts | 'warn' | 'reactivate-profile';
 type Current = () => boolean;
@@ -246,3 +246,7 @@ function usableSummary(summary: UserSummary, userId: string): boolean {
     && Array.isArray(trustRestrictions) && trustRestrictions.every(row => text(row?.id) && text(row.restriction_type)
       && optionalText(row.reason));
 }
+
+/** Lifts restrictBio, restrictMessaging, restrictVisibility and hidePosts together. All stays as it is until the person changes it. */
+export const liftProfileRestrictions = (userId: string, reason: string | null, current?: Current) =>
+  action<{ ok: true; profileRestrictionsLifted: true }>(userId, 'lift-profile-restrictions', reason, undefined, current);
