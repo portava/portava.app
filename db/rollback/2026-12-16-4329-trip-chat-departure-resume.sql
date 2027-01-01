@@ -7,6 +7,8 @@
 --
 -- Run it once 4329 is installed again, before chat resumes. At most 500 rows a run: repeat until it reports 0.
 -- There is no rollback: taking a start away would show the earlier messages again.
+-- Not after a server from before 4326 has run: then 2026-12-29-4329-chat-starts-after-previous-server.sql takes its
+-- place, because this one would also hide what others wrote after the traveler came back.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 DO $repair$
