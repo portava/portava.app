@@ -18523,5 +18523,9 @@ then confirmed that protected data was unavailable at all 17 part callbacks
 and before the app sent the assembly request. The
 [Low Power Mode run](../qualification/dec30-six-local.md#iphone-assembly-request-in-low-power-mode-1-january)
 repeated that check with background entry in 1.240 seconds and Low Power
-Mode on through publication. MD284 stays W pending the remaining device
-and OS combinations in §37.3.
+Mode on through publication. The
+[first-part test](../qualification/dec30-six-local.md#iphone-protected-data-before-the-first-video-part-1-january)
+also confirmed that protected data was unavailable before any video task
+started, with Low Power Mode on. All 17 parts and the private post
+finished while locked. MD284 stays W pending the remaining device and OS
+combinations in §37.3.

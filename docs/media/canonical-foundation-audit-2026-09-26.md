@@ -166,6 +166,9 @@ upload. §40 covers the client upload service.
   The [Low Power Mode run](../qualification/dec30-six-local.md#iphone-assembly-request-in-low-power-mode-1-january)
   verified that state at all 17 part callbacks and before assembly and
   publication, with Low Power Mode on throughout the upload.
+  The [first-part test](../qualification/dec30-six-local.md#iphone-protected-data-before-the-first-video-part-1-january)
+  delayed staging in the test build and confirmed the same state before
+  the first part left the phone. All 17 parts reached Storage while locked.
   The other device and OS combinations in the media census (§37.3) stay open.
 - **MD282.** N (§22.5): no video transcoding.
 

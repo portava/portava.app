@@ -141,6 +141,43 @@ remain under the owner's control. The helper requests no background time.
 
 [Low Power Mode results](../dec30-six-local.md#iphone-assembly-request-in-low-power-mode-1-january)
 
+## Require protected data to be unavailable before the first video part
+
+1. Set `UPLOAD_SIGNED_URL_EXPIRATION_TIME=7200` on the isolated Storage
+   process before starting it. Verify the difference between `exp` and
+   `iat` on a fresh signed upload URL. Keep the URL and token private.
+   The local default of 60 seconds can expire while iOS schedules the
+   transfer. Use a separate run to test recovery from expired URLs.
+2. Follow the Low Power Mode procedure. Use the local test build and the
+   private USB API. In a temporary copy of the Metro export, insert one
+   background download after the upload session returns and before
+   `putPartsInBackground` stages the first byte range. Keep a clean bundle
+   for restoration. The control GET returns one byte and carries no video.
+3. Hold the control response while iOS locks. After Xcode first confirms
+   the passcode requirement, allow at least 13 seconds for protected data
+   to become unavailable. Let the download finish and normal staging
+   proceed. Check the state on the phone. Elapsed time alone cannot prove
+   unavailability. Use the normal signed PUT and assembly endpoints with
+   no delay waiting for a lock.
+4. Record protected data availability and power mode when the download
+   completes. Sample them again where Expo registers each upload delegate
+   before calling `resume()`. Verify the task is suspended and its byte
+   counters are zero. Record only a digest of the path, with no signed
+   query string. Match every digest to the request, first body read and
+   Storage receipt for that part.
+5. Require unavailable data before the first task registration, on all
+   registrations and through publication. Require Low Power Mode from the
+   tap through the next sample after publication. Reject any video PUT or
+   video byte before lock confirmation. Check the first progress callback
+   and completion of each task. The app timer can pause between transfers
+   when iOS suspends the app. Report any gaps and require independent
+   passcode samples throughout them. Reject missing readings at transfer
+   boundaries or gaps over three seconds from the last callback through
+   publication. Verify the stored object and the private entry, clean up
+   the clip and restore the original bundle and power settings.
+
+[First-part results](../dec30-six-local.md#iphone-protected-data-before-the-first-video-part-1-january)
+
 ## Check recovery after a force-quit
 
 1. Start another private upload and wait for Storage to confirm a part.

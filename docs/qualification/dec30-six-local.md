@@ -1169,6 +1169,68 @@ observers and USB certificate handler were removed. The regular app
 retained its version, build number and installation path. The private
 services were stopped.
 
+### iPhone protected data before the first video part, 1 January
+
+**Passed on the iPhone 13 Pro.** Rumazi Test build 50 from `b29bc3cd2d`
+entered the background **1.165 seconds** after the Publish tap. Protected
+data was unavailable **1.009 seconds before** the app registered its first
+video upload task. All 17 tasks were still suspended with zero bytes sent
+and received at their individual checks. Each first progress callback and
+each completion also reported unavailable. Low Power Mode was on at all
+254 device observations from touch-down through the first sample after
+publication.
+
+**Test setup.** The tester chose the generated 54-second video in Library
+from Passport and selected **Only me**. The host switched to Settings when
+the private API created the post. A temporary copy of the Metro bundle
+requested a one-byte background download after the session opened and
+before staging any part. The host released that byte 13 seconds after
+Xcode first confirmed that a passcode was required. This controlled the
+timing of the test. The shipping app does not wait for a lock. The
+control carried no video. The server accepted signed PUTs and assembly
+without waiting for any further lock signal.
+
+| Event | iPhone clock, UTC | Protected data available |
+| --- | --- | --- |
+| Publish touch-down | 11:12:13.601388 | Yes |
+| Background entry | 11:12:14.766494 | Yes |
+| First unavailable reading | 11:12:54.423025 | No |
+| Control download completed | 11:12:54.443261 | No |
+| First upload delegate registered before resume | 11:12:55.432162 | No |
+| Last upload delegate registered before resume | 11:12:55.676012 | No |
+| Last part callback | 11:15:41.370882 | No |
+| Before assembly handoff | 11:15:41.431585 | No |
+| Before publication handoff | 11:15:42.912529 | No |
+
+Xcode recorded 346 positive passcode samples from 11:12:41.263 through
+11:15:53.937 UTC. The app timer paused for 51.722 and 24.816 seconds
+between transfers. There were no app readings inside those gaps. Xcode
+continued sampling the lock, and the same process reported unavailable
+on both sides. The phone UI reported a locked screen before the first
+transfer and after publication. No foreground return occurred.
+
+On the server clock, the earliest PUT began at 11:14:22.219 UTC and
+the first body bytes arrived at 11:14:22.221. The verifier matched each
+native path digest to its request, first body read and Storage receipt.
+One session delivered all **70,780,375 bytes**. Assembly began at
+11:15:41.397 and the private post published once at 11:15:42.853 with
+its poster. Event order on the phone uses its own clock. The stored
+object matched the assembly digest. All 1,620 decoded frames matched the
+earlier iPhone picker export. The picker recompressed the source, retaining
+1280 × 720 and every presentation timestamp at 30 fps.
+
+**Expired links.** On the first attempt, the local Storage default was
+60 seconds. The first PUT arrived 161.140 seconds after the session
+opened. Storage rejected all 17 expired links. The app refreshed the
+session and recovered after unlock. That separate post is excluded from
+the locked result. The rerun used a verified 7,200-second lifetime on the
+local Storage process and fresh post and media IDs.
+
+The [procedure](ios-uploads/README.md#require-protected-data-to-be-unavailable-before-the-first-video-part)
+covers setup and verification. The offline verifier rejected 39 altered
+copies of the evidence. The focused checks passed 131 service tests, 64
+component tests, 67 API tests and both TypeScript checks.
+
 ### Supplemental database tests
 
 The separate [kernel database job](../../artifacts/api-server/scripts/local-db/run-tests.sh)
