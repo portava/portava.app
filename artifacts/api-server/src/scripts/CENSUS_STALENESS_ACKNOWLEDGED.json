@@ -193,7 +193,7 @@
         "travel-buddy-standalone/src/features/passport/JourneysScreen.tsx": "333c3a6594cb0821c5233cdd4c3b42022454579a",
         "travel-buddy-standalone/src/features/passport/__tests__/JourneysScreen.component.test.tsx": "001005a80507063cf8d1ac5889b894bf0ba5dcca",
         "artifacts/api-server/src/routes/compass.ts": "4479949231c14978ec88e9017c2ee56b0fa2ae80",
-        "artifacts/api-server/src/routes/discovery.ts": "ed785f10175e35849ca34eb733752a9825355393",
+        "artifacts/api-server/src/routes/discovery.ts": "8cc7d5fb59a6acec81688af1a295eb9b102b879f",
         "travel-buddy-standalone/app/passport/country/[country].tsx": "b4f3505bdaec950dd264fcc31bc262938521c1f6",
         "artifacts/api-server/src/migrations/4076_place_contributor_stamp_tiers.sql": "d47809bc8486186b4e3b10718995faaac436e09e",
         "artifacts/api-server/src/test/passportStampTypeVocabulary.test.ts": "f6b97dbdbe6f12fd067c9c33fd488e45ed352162",
@@ -365,7 +365,9 @@
       "review20261227Incoming": "Nothing is out of date. What changed in each of the 68 files read for this report, and which rows rest on it, stands in docs/qualification/census-review-20261227-files.csv.",
       "review20270101Combined": "Joined the December 30 integration reviews and the December 31 source census. The dated review at the end of the census records the updated counts. Device and provider tests remain separate.",
       "review20270101bf080467fbreason": "2027-01-01, what was sent away in Compass stays away in Discovery. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The lists and the counts now also leave out what the reader sent away for good in Compass, and say so when that list could not be read. P169 and the Headline rest on how Discovery builds an identity from a profile. No read of a profile and no identity field was added, removed or changed. NO ROW MOVES.",
-      "review20270101bf080467fbjoined": "Compass dismissals now reach Discovery lists and counts, with viewer-specific regression coverage."
+      "review20270101bf080467fbjoined": "Compass dismissals now reach Discovery lists and counts, with viewer-specific regression coverage.",
+      "review20270101c1b0070906reason": "2027-01-01, the repairs after the review of the Compass dismissals. routes/discovery.ts was read again from the version reviewed above to the version pinned here. What was sent away is now found by the links between the rows of one place (lib/discoverySentAway.ts), and GET /discovery and the list of travelers' picks say so when a sign-in could not be checked. P169 and the Headline rest on how Discovery builds an identity from a profile. No read of a profile and no identity field was added, removed or changed. NO ROW MOVES.",
+      "review20270101c1b0070906joined": "The viewer\u2019s dismissed place can have linked entries in picks, the registry and map data. The combined route and Compass checks now exercise those links."
     },
     {
       "review20261222BookingFinance": "Registers accounting, refund and administrator decision tests. Discovery behavior is unchanged.",
@@ -476,6 +478,7 @@
         "artifacts/api-server/src/lib/discoverySearchCanonical.ts",
         "artifacts/api-server/src/lib/discoverySearchExposure.ts",
         "artifacts/api-server/src/lib/discoverySearchProtection.ts",
+        "artifacts/api-server/src/lib/discoverySentAway.ts",
         "artifacts/api-server/src/lib/discoveryServeLog.ts",
         "artifacts/api-server/src/lib/discoveryServeLogRetentionScheduler.ts",
         "artifacts/api-server/src/lib/discoveryServePointReport.ts",
@@ -1169,7 +1172,7 @@
         "artifacts/api-server/package.json": "2f6fc43ad767a7760f80e748bb7df23c244fc970",
         "travel-buddy-standalone/app/search.tsx": "67fd2cbace9e0f233fa810f63581016abc123148",
         "artifacts/api-server/src/routes/compass.ts": "4479949231c14978ec88e9017c2ee56b0fa2ae80",
-        "artifacts/api-server/src/routes/discovery.ts": "ed785f10175e35849ca34eb733752a9825355393",
+        "artifacts/api-server/src/routes/discovery.ts": "8cc7d5fb59a6acec81688af1a295eb9b102b879f",
         "travel-buddy-standalone/app/(tabs)/discovery.tsx": "ccca64e5ebeb854fb17ce51607316e2bee58d9ab",
         "travel-buddy-standalone/src/components/DiscoveryCardMessage.tsx": "63341d95e96e160bf3e9c374b6fc459a33061bdb",
         "artifacts/api-server/src/routes/postcardMediaTransport.ts": "093394be89aa3bf3129225bf0e42804a0563f975",
@@ -1249,7 +1252,7 @@
         "artifacts/api-server/src/routes/postcards.ts": "f5e3c5eb0362704d083bc5b525d96eba0024fae0",
         "artifacts/api-server/src/routes/trips-expansion.ts": "7b85fce7cb4842b51d8801629e398c13ad2e2f5b",
         "artifacts/api-server/src/routes/wishlist.ts": "26cc8596c3a1d4a76bdb48dab5c131782111fd9d",
-        "artifacts/api-server/src/scripts/checkCensusFreshness.ts": "943382ebbde50e3c1d94f0c0de1a57cef059fd06",
+        "artifacts/api-server/src/scripts/checkCensusFreshness.ts": "4869596a57ddbd56e88ec5e5c9342c80280d17a4",
         "artifacts/api-server/src/scripts/checkProductionDrift.ts": "1ddbddf1a4f7e0b3b134a28ca3272bbd9d9dc2a1",
         "artifacts/api-server/src/services/airport/LayoverNotificationService.ts": "1c41781afdadb9e51cbb6007f3020600a49ada86",
         "artifacts/api-server/src/services/airport/LayoverRecommendationService.ts": "1b4ddda35ccad1c4530473ff664bc5e9e5b7c21c",
@@ -1306,7 +1309,7 @@
         "travel-buddy-standalone/src/services/discovery.ts": "7382b3be5fe4c3611d52b754ffe4f47a16c1ad2b",
         "artifacts/api-server/src/lib/inputAssistance/pasteEventLinks.ts": "9a82c91782d5db80c5e71772227e9289d5f22d86",
         "travel-buddy-standalone/app/(tabs)/__tests__/discovery.cityFallback.component.test.tsx": "65a39448b5312c9d10bef1f09ed21c9f63c76748",
-        "docs/discovery/query-paths.md": "0c4fed7344c7f4f6178e09d1c819aa507293fc06",
+        "docs/discovery/query-paths.md": "08a85a910e44dfa21f3902e368d94dcb308da820",
         "artifacts/api-server/src/test/discoveryTrailIntegrity.test.ts": "9fb5d217b1352ec9097e1b72a4f11e6da70ca6a3",
         "artifacts/api-server/src/services/passport/PassportConsumerProjections.ts": "e9ca0b7398c3458c9787984eabe2f60a450ea2f9",
         "artifacts/api-server/src/services/ranking/FeedSlotAllocator.ts": "222092932451f3e4b1d8b135366b5f3c9956f9bb",
@@ -1363,10 +1366,11 @@
         "travel-buddy-standalone/src/services/__tests__/discovery.refusal.component.test.tsx": "a26541b2f6e0d8ed6ab0bdf3f165707a93bbc40d",
         "travel-buddy-standalone/src/services/__tests__/discoveryRefusalConsumers.guard.test.ts": "d7e6c6afe394e3c2716912fd8206e1a26cb01766",
         "travel-buddy-standalone/src/services/discoveryCoverageNotice.ts": "d671241abcc644a4e8b102ef223dcce1e0921058",
-        "artifacts/api-server/src/lib/discoveryDismissed.ts": "0e65eb2606372aa57a10f5388b155f5165e8d64e",
-        "artifacts/api-server/src/test/discoveryCompassDismissal.test.ts": "f1f20e93c81bec2f472e193a42784815675c775f",
+        "artifacts/api-server/src/lib/discoveryDismissed.ts": "e52d3922e7ef7e59a80e4279d005028bf0a4600f",
+        "artifacts/api-server/src/test/discoveryCompassDismissal.test.ts": "26c5132e2a49ba299c2c9bb68470498a5cc944d7",
         "artifacts/api-server/src/test/discoveryClientRouteE2E.test.ts": "2014d57d7e507717403d475864ece30084c06c57",
-        "travel-buddy-standalone/src/components/discovery/__tests__/DiscoveryMapView.emptyState.component.test.tsx": "4a512ae4e52f764d009bc7cb06a212c62b0a167e"
+        "travel-buddy-standalone/src/components/discovery/__tests__/DiscoveryMapView.emptyState.component.test.tsx": "4a512ae4e52f764d009bc7cb06a212c62b0a167e",
+        "artifacts/api-server/src/lib/discoverySentAway.ts": "588fd9abc47885faa9835d7b3760d3127f23cd10"
       },
       "review20261216ChatSuggestions": "Connected settings now reset at viewer changes. This changes chat preference display and confirmation only. Ranking, creator credit and catalog access are unchanged. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Events": "The API test command registers the attendance authority suite. Discovery, rank order and the quoted event read predicates are unchanged.",
@@ -1544,7 +1548,9 @@
       "review20270101510fa332f1joined": "The client retains the first descriptive page of a walk and discards it at a viewer change.",
       "review202701010c95751dcbreason": "2027-01-01, after the joining with the launch facelift: a remembered list whose end was met before its answer came asks for its second page when the answer is there; the full map counts the places it draws when one of its reads failed; app/map/index.tsx opens every drawn result of a Compass answer. The cited lines stand where they stood. No verdict moves. DiscoveryMapView.emptyState.component.test.tsx is watched from now on; it holds the sentence that counts the drawn places. 2027-01-01: checkCensusFreshness.ts lists two more watched files, one for census-map and one for census-discovery, on lines that were there. How it checks is unchanged.",
       "review202701010c95751dcbjoined": "Compass map search answers and opens the result, with coverage for the map, keyboard and list.",
-      "review20270101DiscoveryPreview": "DC-33 checks the same viewer\u2019s first-page preview after a live walk. It contains no continuation token or live ratings. Later pages stay out, a stale walk evicts the preview, and Bob cannot read Alice\u2019s results."
+      "review20270101DiscoveryPreview": "DC-33 checks the same viewer\u2019s first-page preview after a live walk. It contains no continuation token or live ratings. Later pages stay out, a stale walk evicts the preview, and Bob cannot read Alice\u2019s results.",
+      "review20270101c1b0070906reason": "2027-01-01, the repairs after the review of the Compass dismissals. routes/discovery.ts was read again from the version reviewed above to the version pinned here. What was sent away is now found by the links between the rows of one place (lib/discoverySentAway.ts), and GET /discovery and the list of travelers' picks say so when a sign-in could not be checked. The whole change was read against the rows that cite the changed files. DV-78 is the row on negative feedback and stays W for what it waits on, which is the release and dwell. DV-83 asks that no refused body is drawn as an empty result: the new marks use the same envelope, with the coverage partial, and a source that is named. DC-14, A05 and A07 rest on the order of the ranking, the demotion and the gates on the serve paths, and that order is the same. lib/discoverySentAway.ts is new; it is cited and watched from now on. lib/discoveryDismissed.ts filters by the id alone again, as it did before the dismissals of Compass came in. checkCensusFreshness.ts watches the new file on a line that was there. Two sentences of the section on the Compass dismissals were not true and are corrected there: that all ids of a place were understood, and that nobody but the author had checked the change. NO ROW MOVES.",
+      "review20270101c1b0070906joined": "The viewer\u2019s dismissed place can have linked entries in picks, the registry and map data. The combined route and Compass checks now exercise those links."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -2682,7 +2688,7 @@
         "artifacts/api-server/src/routes/telegraphStream.ts": "de44e8d04572d4ae502e8cb2b9c829f0f1818381",
         "artifacts/api-server/src/routes/trips-expansion.ts": "7b85fce7cb4842b51d8801629e398c13ad2e2f5b",
         "artifacts/api-server/src/routes/trips.ts": "9c6c6ae9780c86711d1cbec345e2a2d4aca7e34d",
-        "artifacts/api-server/src/scripts/checkCensusFreshness.ts": "943382ebbde50e3c1d94f0c0de1a57cef059fd06",
+        "artifacts/api-server/src/scripts/checkCensusFreshness.ts": "4869596a57ddbd56e88ec5e5c9342c80280d17a4",
         "artifacts/api-server/src/services/groupChatSync.ts": "a85b7c405d6d51343b3e6dcb6d483a54a8c8291e",
         "artifacts/api-server/src/services/interactionPermissions.ts": "a919c075d14b5997d505ff39983916ed3a3884c8",
         "artifacts/api-server/src/services/media/MediaActionResolver.ts": "f5765e72ce34cd007e863d6eb6a62c271d14b361",
@@ -3082,7 +3088,9 @@
       "review20270101bf080467fbreason": "2027-01-01: checkCensusFreshness.ts watches one more test file for census-discovery, on the line that was there. Nothing of Telegraph is touched. NO ROW MOVES.",
       "review20270101bf080467fbjoined": "Compass dismissals now reach Discovery lists and counts, with viewer-specific regression coverage.",
       "review202701010c95751dcbreason": "2027-01-01: checkCensusFreshness.ts lists two more watched files, one for census-map and one for census-discovery, on lines that were there. How it checks is unchanged.",
-      "review202701010c95751dcbjoined": "Compass map search answers and opens the result, with coverage for the map, keyboard and list."
+      "review202701010c95751dcbjoined": "Compass map search answers and opens the result, with coverage for the map, keyboard and list.",
+      "review20270101c1b0070906reason": "2027-01-01: checkCensusFreshness.ts watches lib/discoverySentAway.ts for census-discovery, on the line that was there. The list of this census is the same. NO ROW MOVES.",
+      "review20270101c1b0070906joined": "The viewer\u2019s dismissed place can have linked entries in picks, the registry and map data. The combined route and Compass checks now exercise those links."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -5467,7 +5475,7 @@
         "artifacts/api-server/src/test/db/telegraphLiveReferences.db.test.ts": "9ae029ed4530b988e02cab2d63da0ff59c277ddd",
         "artifacts/api-server/src/services/notifications/NotificationPreferenceService.ts": "af27a4c80160ca419dc6107ab2f72923d8fac6b4",
         "artifacts/api-server/src/routes/compass.ts": "4479949231c14978ec88e9017c2ee56b0fa2ae80",
-        "artifacts/api-server/src/routes/discovery.ts": "ed785f10175e35849ca34eb733752a9825355393",
+        "artifacts/api-server/src/routes/discovery.ts": "8cc7d5fb59a6acec81688af1a295eb9b102b879f",
         "travel-buddy-standalone/src/services/compass.ts": "a7fb21fb054618edb5c564fd17e79b2903274da9",
         "artifacts/api-server/src/lib/discoveryShadow.ts": "34b25c859303ee4e392b11de741a41ed1a94fd45",
         "artifacts/api-server/src/test/db/safetyCandidate.db.test.ts": "3b083c8a21a1a97732f4136604dcfd1746ee45cb",
@@ -5591,7 +5599,9 @@
       "review20261227Incoming": "Nothing is out of date. What changed in each of the 29 files read for this report, and which rows rest on it, stands in docs/qualification/census-review-20261227-files.csv.",
       "review20270101Combined": "Joined the December 30 integration reviews and the December 31 source census. The dated review at the end of the census records the updated counts. Device and provider tests remain separate.",
       "review20270101bf080467fbreason": "2027-01-01, what was sent away in Compass stays away in Discovery. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The lists and the counts now also leave out what the reader sent away for good in Compass, and say so when that list could not be read. S68 and the sentences on the live ranking rest on withDiscoveryLiveRank and withDiscoveryCandidates: the same calls, in the same places, before the dismissals and before the page is cut. Live claims are read and withheld as before. NO ROW MOVES.",
-      "review20270101bf080467fbjoined": "Compass dismissals now reach Discovery lists and counts, with viewer-specific regression coverage."
+      "review20270101bf080467fbjoined": "Compass dismissals now reach Discovery lists and counts, with viewer-specific regression coverage.",
+      "review20270101c1b0070906reason": "2027-01-01, the repairs after the review of the Compass dismissals. routes/discovery.ts was read again from the version reviewed above to the version pinned here. What was sent away is now found by the links between the rows of one place (lib/discoverySentAway.ts), and GET /discovery and the list of travelers' picks say so when a sign-in could not be checked. S68 and the sentences on the live ranking rest on withDiscoveryLiveRank and withDiscoveryCandidates: the same number of calls, in the same places, before the dismissals and before the page is cut. The serve lines that this census cites did not move. NO ROW MOVES.",
+      "review20270101c1b0070906joined": "The viewer\u2019s dismissed place can have linked entries in picks, the registry and map data. The combined route and Compass checks now exercise those links."
     },
     {
       "review20261218PayoutReceipts": "Two new dispute and payout suites and five existing disposable fixture files changed at 0342ca619. The tests now check disputed payment display, refusal to roll back an unbooked loss and retention of the confirmed Trail reservation after chargeback. Proposal SQL remains outside active migrations. These additions do not establish live settlement or change the Trips census grades.",
@@ -9654,7 +9664,7 @@
         "travel-buddy-standalone/app/explore-portava.tsx": "d40e868f6981cb121afedf0dcab174d3f25dfc19",
         "travel-buddy-standalone/app/u/[username].tsx": "1788a5e28f77125eaf99b4f4be9ec2ab464da640",
         "artifacts/api-server/src/routes/compass.ts": "4479949231c14978ec88e9017c2ee56b0fa2ae80",
-        "artifacts/api-server/src/routes/discovery.ts": "ed785f10175e35849ca34eb733752a9825355393",
+        "artifacts/api-server/src/routes/discovery.ts": "8cc7d5fb59a6acec81688af1a295eb9b102b879f",
         "travel-buddy-standalone/src/components/AccountStatusGate.tsx": "7a51dd06f66646475c7d849dd51b572291fab5cd",
         "artifacts/api-server/src/routes/pulse.ts": "4de5f341597c2cf606403e3b4f282e378e936f21",
         "artifacts/api-server/src/services/hiddenGems/gemSubmissionReplay.ts": "7bd0be80576e18d11bdd6274ddfaf12f07017f77",
@@ -9913,7 +9923,9 @@
       "review20261227Incoming": "TV-4a and the statements about 3705 and 3994. Reported content of more kinds can be removed. The capture flag is still off. What changed in each of the 95 files read for this report, and which rows rest on it, stands in docs/qualification/census-review-20261227-files.csv.",
       "review20270101Combined": "Joined the December 30 integration reviews and the December 31 source census. The dated review at the end of the census records the updated counts. Device and provider tests remain separate.",
       "review20270101bf080467fbreason": "2027-01-01, what was sent away in Compass stays away in Discovery. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The lists and the counts now also leave out what the reader sent away for good in Compass, and say so when that list could not be read. What this census says of the file was checked in both versions: no date_of_birth and no loadTravelerIdentity in either, the same two calls of auth.getUser, and the same trust gate at line 3199. The new read is keyed to the signed-in reader, and one person's list changes nobody else's answer, which a test holds. NO ROW MOVES.",
-      "review20270101bf080467fbjoined": "Compass dismissals now reach Discovery lists and counts, with viewer-specific regression coverage."
+      "review20270101bf080467fbjoined": "Compass dismissals now reach Discovery lists and counts, with viewer-specific regression coverage.",
+      "review20270101c1b0070906reason": "2027-01-01, the repairs after the review of the Compass dismissals. routes/discovery.ts was read again from the version reviewed above to the version pinned here. What was sent away is now found by the links between the rows of one place (lib/discoverySentAway.ts), and GET /discovery and the list of travelers' picks say so when a sign-in could not be checked. What this census says of the file was checked in both versions: no date_of_birth and no loadTravelerIdentity in either, the same two calls of auth.getUser, the same four of getGatedUser, the same use of lib/gateAge.ts, and the same trust gate at line 3199. Two things became stricter: a sign-in that could not be checked no longer shows picks of people whom the reader may have blocked, and under \"open to me\" it counts as not a confirmed adult. NO ROW MOVES.",
+      "review20270101c1b0070906joined": "The viewer\u2019s dismissed place can have linked entries in picks, the registry and map data. The combined route and Compass checks now exercise those links."
     },
     {
       "census": "census-wall.md",
@@ -11496,7 +11508,7 @@
         "travel-buddy-standalone/app/gems/__tests__/submit.zeroStateActions.component.test.tsx": "de2c2cb227b0fad1cfd4116334693b9f35768558",
         "travel-buddy-standalone/app/trip/[id].tsx": "ac6bb4bd3cda25077c0a34f76d252f55744e7973",
         "artifacts/api-server/src/routes/compass.ts": "4479949231c14978ec88e9017c2ee56b0fa2ae80",
-        "artifacts/api-server/src/routes/discovery.ts": "ed785f10175e35849ca34eb733752a9825355393",
+        "artifacts/api-server/src/routes/discovery.ts": "8cc7d5fb59a6acec81688af1a295eb9b102b879f",
         "artifacts/api-server/src/services/layover/replay/layoverEngineRunFormat.ts": "8fdf69e77325977f46ac838f1ef60960447156f7",
         "artifacts/api-server/src/services/layover/replay/layoverStoredCohort.ts": "c5350956281884fcb683507e654b7cad8c4ffaa7",
         "artifacts/api-server/src/services/layover/LayoverDecisionStore.ts": "f235097e0288b17f5907058815a4af9b0cb0e46a",
@@ -11831,7 +11843,9 @@
       "review20270101bf080467fbreason": "2027-01-01, what was sent away in Compass stays away in Discovery. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The lists and the counts now also leave out what the reader sent away for good in Compass, and say so when that list could not be read. The sentence on the gate of the serve paths rests on layoverGatedPlaces. It was not changed, it has the same calls, and it still comes after the dismissals and before the page is cut, so a layover judges the places that are left. The counts still do not apply a layover, as before. NO ROW MOVES.",
       "review20270101bf080467fbjoined": "Compass dismissals now reach Discovery lists and counts, with viewer-specific regression coverage.",
       "review202701010c95751dcbreason": "2027-01-01: one line of DiscoveryMapView.tsx is changed, the sentence that counts the places. The layers and the clearance of a layover are untouched. No verdict moves.",
-      "review202701010c95751dcbjoined": "Compass map search answers and opens the result, with coverage for the map, keyboard and list."
+      "review202701010c95751dcbjoined": "Compass map search answers and opens the result, with coverage for the map, keyboard and list.",
+      "review20270101c1b0070906reason": "2027-01-01, the repairs after the review of the Compass dismissals. routes/discovery.ts was read again from the version reviewed above to the version pinned here. What was sent away is now found by the links between the rows of one place (lib/discoverySentAway.ts), and GET /discovery and the list of travelers' picks say so when a sign-in could not be checked. The sentence on the gate of the serve paths rests on layoverGatedPlaces. It was not changed, it has the same calls, and it still comes after the dismissals and before the page is cut. NO ROW MOVES.",
+      "review20270101c1b0070906joined": "The viewer\u2019s dismissed place can have linked entries in picks, the registry and map data. The combined route and Compass checks now exercise those links."
     }
   ],
   "retired": [

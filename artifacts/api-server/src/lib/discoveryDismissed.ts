@@ -159,12 +159,12 @@ export async function loadDismissedPlaceIds(
  * pays no allocation and no reordering. Order is never touched, so this cannot
  * disturb the ranking that produced the list.
  */
-export function withoutDismissed<T extends Named>(
+export function withoutDismissed<T extends { id: string }>(
   places: T[],
   dismissed: ReadonlySet<string>,
 ): T[] {
   if (dismissed.size === 0 || places.length === 0) return places;
-  const gone = new Set([...dismissed].map(placeKey)); return places.filter((p) => !namesOf(p).some((name) => gone.has(name)));
+  return places.filter((p) => !dismissed.has(p.id));
 }
 
 /**
@@ -195,19 +195,13 @@ export async function loadCompassDismissedIds(sc: any, userId: string | null | u
   }
 }
 
-/** A row as a list holds it. A pick that was seeded from the map data carries the map's id as an internal tag. */
-interface Named { id: string; tag?: string | null; tags?: readonly string[] | null }
-
 /**
  * One place, several spellings: the lists say `db/<uuid>`, a pick of Compass
  * `place:<uuid>`, the community list the bare uuid and the app `comm/<uuid>` for
  * the same row; the map data says `node/<n>` and a seeded pick `osm:node/<n>`.
  * Any other prefix stays, so a gem (`gem:<uuid>`) is never taken for a place.
+ * Which rows are one place is another question: lib/discoverySentAway.ts.
  */
-function placeKey(id: string): string {
+export function placeKey(id: string): string {
   return id.replace(/^(?:db\/|place:|comm\/|osm[:/])/i, "").toLowerCase();
-}
-
-function namesOf({ id, tag, tags }: Named): string[] {
-  return [id, ...[tag, ...(tags ?? [])].filter((one): one is string => typeof one === "string" && /^osm[:/]/i.test(one))].map(placeKey);
 }
