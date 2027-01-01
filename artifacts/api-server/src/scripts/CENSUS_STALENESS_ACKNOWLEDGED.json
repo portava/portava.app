@@ -227,7 +227,7 @@
         "artifacts/api-server/src/routes/hiddenGems.ts": "e3097fb7a0c02b9f0488927c2a3ed68449cbdf12",
         "artifacts/api-server/src/routes/location.ts": "016688c6d44d0f978ca6993bbc69068873e818d6",
         "artifacts/api-server/src/routes/mapProjection.ts": "77a54352bac8af7dd0d2579fe37ca388da3843db",
-        "artifacts/api-server/src/routes/passport.ts": "41814a995b22f297156dda0364433b714083df95",
+        "artifacts/api-server/src/routes/passport.ts": "8cd30697df3d8a7199e8ece4631f57a56c6afd51",
         "artifacts/api-server/src/routes/rentABuddy.ts": "f51477a247f96824cf5091cf44e942f74feaffc8",
         "artifacts/api-server/src/routes/sharedMoments.ts": "ca7f9731ca254f794f8f339757a07357821cd286",
         "artifacts/api-server/src/routes/trips.ts": "9c6c6ae9780c86711d1cbec345e2a2d4aca7e34d",
@@ -375,7 +375,8 @@
       "review20270101OwnerAnswerRefund": "2027-01-01: the sentence about cancelling on the card of a booking says what the owner decided (OD-PAY-5: a full refund before the service begins) and no longer names a fee. rentABuddy.ts changed in an import and in that one field. No read, rule or amount changed. NO ROW MOVES.",
       "review20270101OwnerAnswerDeposit": "2027-01-01: no new offer and no new package of a Buddy asks for a deposit (owner decision 2026-10-04). In rentABuddy.ts one line changed: a new package names its deposit as none instead of taking the 20 percent that the column starts with. No read and no rule of a booking changed. NO ROW MOVES.",
       "review20270101Device323": "Row 323: routes/safeReturn.ts asks a second time before it sends the small profile of a contact and forbids storing it; PassportConsumerAccess.ts counts open sessions only and refuses a contact whose account is restricted. The fields of the safety variant are unchanged. NO ROW MOVES.",
-      "review20270101PlaceBackup": "The backup for places reads no profile and builds no identity. P169 and the Headline rest on how Discovery builds an identity from a profile; that code is unchanged and on the same lines."
+      "review20270101PlaceBackup": "The backup for places reads no profile and builds no identity. P169 and the Headline rest on how Discovery builds an identity from a profile; that code is unchanged and on the same lines.",
+      "review20270101SharedStampPicture": "The picture of a stamp behind a shared link drew the personal design, with the neighborhood, for a passport that is closed while the profile is public. It follows the rule of the stamp lists now. The rows cite other routes of the file, on the same lines. No row moves."
     },
     {
       "review20261222BookingFinance": "Registers accounting, refund and administrator decision tests. Discovery behavior is unchanged.",
@@ -2730,7 +2731,7 @@
         "artifacts/api-server/src/routes/meetups.ts": "3d3cd0283fcd4524ec70c5b8cce3b4bd694e38b1",
         "artifacts/api-server/src/routes/memories.ts": "2e83634c24e26699cefb1e7f29a255b67195d7f2",
         "artifacts/api-server/src/routes/nearbyReachable.ts": "fd7318a86567b71ceffd4ffb0d30ac1695c550c4",
-        "artifacts/api-server/src/routes/passport.ts": "41814a995b22f297156dda0364433b714083df95",
+        "artifacts/api-server/src/routes/passport.ts": "8cd30697df3d8a7199e8ece4631f57a56c6afd51",
         "artifacts/api-server/src/routes/telegraphGroups.ts": "78ffe6a642334fec5888b1d5f85c78ba51c3a768",
         "artifacts/api-server/src/routes/telegraphSharedContext.ts": "1daf6a285f54d5fa2192e0bd84ebf07213a21b68",
         "artifacts/api-server/src/routes/telegraphStream.ts": "e7e315c6999672dab3424a67d849e6dce9d0828b",
@@ -3171,7 +3172,8 @@
       "review20270101LaunchPages": "app.ts got one router after every /api route and after the built pages: the front page and six old landing pages lead to the launch site. The observability mount, the diagnostics router and the webhooks are unchanged and on the same lines.",
       "review20270101CallCleanup": "A new group room whose starter was not admitted is closed by a plain read only when both database functions of 4339 are missing or withdrawn; after a timeout it is left to the sweep. T152, T198 and the rows on booking calls rest on who may start or join, and on the seats; that code is unchanged and on the same lines. No row moves.",
       "review20270101StagingLink": "The test of link previews also asks that a link of the staging server is ours, so that no preview is fetched for it. Nothing else in the file changed.",
-      "review20270101JoinedTests": "2027-01-01: three test files follow the joined code. The postcard of the share sheet is a group that is read out as one and can only load a failed picture again; it still has nothing to press. The clean-up of the payment tests takes the deleted entries out of the balances that stay. NO ROW MOVES."
+      "review20270101JoinedTests": "2027-01-01: three test files follow the joined code. The postcard of the share sheet is a group that is read out as one and can only load a failed picture again; it still has nothing to press. The clean-up of the payment tests takes the deleted entries out of the balances that stay. NO ROW MOVES.",
+      "review20270101SharedStampPicture": "One call in the picture of a shared stamp changed in the passport routes. The two cited lines, on shared context and on availability, are unchanged and where they stood. No row moves."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -4769,7 +4771,7 @@
         "artifacts/api-server/src/routes/mediaActions.ts": "d7b9f59f66b6587f41344506e5f11a06d54d340c",
         "artifacts/api-server/src/routes/mediaFile.ts": "26468197eb81fe3d44cdd0413f8d3e8e45b72a61",
         "artifacts/api-server/src/routes/memories.ts": "2e83634c24e26699cefb1e7f29a255b67195d7f2",
-        "artifacts/api-server/src/routes/passport.ts": "41814a995b22f297156dda0364433b714083df95",
+        "artifacts/api-server/src/routes/passport.ts": "8cd30697df3d8a7199e8ece4631f57a56c6afd51",
         "artifacts/api-server/src/routes/postcards.ts": "0548502d0c1ea8b12e3bd7b4fc63f10cf8c6d64c",
         "artifacts/api-server/src/routes/posts.ts": "5a8d12206175a5bce53af45ae583f9413fe26185",
         "artifacts/api-server/src/routes/profile.ts": "8ef283e1de388955d005b428971d516317857ffb",
@@ -5297,7 +5299,8 @@
       "review20270101Device347": "routes/postcards.ts, postcardUploadPipeline.ts and their tests: a saved upload names its job when it reserves. A repeat after a lost answer or an expired URL gets its own slot back instead of a second one, also as the tenth picture; a repeat with another size, of a finished or of a removed slot is refused. An unreadable count of slots refuses the reservation. Line 18443 says it. Background uploads stay off. NO ROW MOVES.",
       "review20270101Device201": "lib/mediaAccess.ts: when the owner's posts that list a file cannot be read, the file is refused instead of asking the later branches. Every other answer is unchanged, nothing is written and nothing is deleted. NO ROW MOVES.",
       "review20270101DevicePiece6": "backgroundTransfer.ts, postcardUploadDevice.ts, postcardUploadQueue.ts, postcardUploadPipeline.ts and their tests: for a job that began while background uploads were on and runs with them off, a Cancel stored by Android's upload service is read once and ends the job, and parts that are all stored are put together also when the local file is gone. The service is not bound and sends nothing. Background uploads stay off. NO ROW MOVES.",
-      "review20270101DevicePiece7": "Four notices of the app say 'There was a problem' again instead of 'Error' (availability, packages and requests of the Buddy dashboard, the copied link in ShareSheet.tsx), and names that nothing used left ShareSheet.tsx and app/messages/[id].tsx. What the list of a chat watches and how a sent message comes into view are unchanged. The line links moved with it. NO ROW MOVES."
+      "review20270101DevicePiece7": "Four notices of the app say 'There was a problem' again instead of 'Error' (availability, packages and requests of the Buddy dashboard, the copied link in ShareSheet.tsx), and names that nothing used left ShareSheet.tsx and app/messages/[id].tsx. What the list of a chat watches and how a sent message comes into view are unchanged. The line links moved with it. NO ROW MOVES.",
+      "review20270101SharedStampPicture": "One call in the picture of a shared stamp changed: it leaves the personal design out when the passport is not open to all. The rows on postcards and their media cite other functions of the file, unchanged and on the same lines. No row moves."
     },
     {
       "census": "census-sensing.md",
@@ -9900,7 +9903,7 @@
         "artifacts/api-server/src/routes/mediaFeed.ts": "b70584ab79b24a133cd2b4eadf9ba08a2a9a6a0a",
         "artifacts/api-server/src/routes/meetups.ts": "3d3cd0283fcd4524ec70c5b8cce3b4bd694e38b1",
         "artifacts/api-server/src/routes/messaging.ts": "2d957439faa39feea5cdfbfa672b4f8fc59245b0",
-        "artifacts/api-server/src/routes/passport.ts": "41814a995b22f297156dda0364433b714083df95",
+        "artifacts/api-server/src/routes/passport.ts": "8cd30697df3d8a7199e8ece4631f57a56c6afd51",
         "artifacts/api-server/src/routes/profile.ts": "8ef283e1de388955d005b428971d516317857ffb",
         "artifacts/api-server/src/routes/rentABuddy.ts": "f51477a247f96824cf5091cf44e942f74feaffc8",
         "artifacts/api-server/src/routes/rentABuddyMarketplace.ts": "2c20670aa9d6b0524351b8872d3b3453cca3b375",
@@ -10128,7 +10131,8 @@
       "review20270101Device323": "Row 323: a circle status without an end of its own is over a day after it was shared, and every reader of the circle uses that one rule (lib/circlePresenceExpiry.ts). A call for help keeps going as before; only the place beside it ends. An ended place leaves the chat. A Safe Return share and the small profile of a contact are closed when the session is closed or the contact's own account is restricted. A restricted traveler stays visible to their contact, as before; whether that should end is an open owner question. Access is only narrowed. NO ROW MOVES.",
       "review20270101SuspendedTraveler": "Joining row 323 left one part out: a traveler whose account is suspended keeps their Safe Return share and stays known to their own contact, as before this join, because no owner answer about it is recorded. A suspended contact is still refused, and the end of the session, a block and the end of the time still close the share. NO ROW MOVES.",
       "review20270101PlaceBackup": "The backup for places adds no read of a birth date or an identity. The gate for adult venues goes by the type of the place, which both sources fill from the same tag. No row moves.",
-      "review20270101LaunchPages": "app.ts got one router after every /api route and after the built pages: the front page and six old landing pages lead to the launch site. It reads no account. The verification webhook is unchanged and on the same line."
+      "review20270101LaunchPages": "app.ts got one router after every /api route and after the built pages: the front page and six old landing pages lead to the launch site. It reads no account. The verification webhook is unchanged and on the same line.",
+      "review20270101SharedStampPicture": "One call in the picture of a shared stamp changed in the passport routes; the verified badge is read as before, on the same line. No row moves."
     },
     {
       "census": "census-wall.md",
@@ -11099,7 +11103,7 @@
       "review20270101OwnerAnswerWithdrawn": "2027-01-01: a message request that its sender took back leaves the recipient's open list at once, and accepting or declining it is answered with \"This request is no longer available\" (owner decision 2026-12-22). In routes/messaging.ts the cancel route also sends the existing event, with the request's number only, to the recipient, unless one of the two blocked the other or the blocks cannot be read. Accept and decline of a request with any other end answer as before. Nothing this census grades changed. NO ROW MOVES.",
       "review20270101Device201": "lib/mediaAccess.ts and mediaFileOwnership.test.ts: branch 3b refuses a file while the owner's posts that list it cannot be read; before, a running story or a public highlight opened it, although the unread post could be one that was taken down. Line 10362 says it. Nothing is written or deleted. NO ROW MOVES.",
       "review20270101Device323": "Row 323: a circle status without an end of its own is over a day after it was shared, and every reader of the circle uses that one rule (lib/circlePresenceExpiry.ts). A call for help keeps going as before; only the place beside it ends. An ended place leaves the chat. A Safe Return share and the small profile of a contact are closed when the session is closed or the contact's own account is restricted. A restricted traveler stays visible to their contact, as before; whether that should end is an open owner question. Access is only narrowed. NO ROW MOVES.",
-      "review20270101StampDesign": "formatStamps now leaves the personal design, and with it the neighborhood, out for a reader who may not open the passport. H4 rests on the place and the presence claim of a stamp, which the same function decides before that, unchanged. Two lines changed in place, so the cited lines stand where they stood. No row moves."
+      "review20270101StampDesign": "formatStamps now leaves the personal design, and with it the neighborhood, out for a reader who may not open the passport. H4 rests on the place and the presence claim of a stamp, which the same function decides before that, unchanged. Two lines changed in place, so the cited lines stand where they stood. No row moves. Added later: this covered the lists, a stamp's own page and the showcase, not the picture behind a shared link and the prints for a postcard. Those follow the same rule since review20270101SharedStampPicture."
     },
     {
       "review20261222CrewAndEvent": "D42-7 updates the existing crew location card and component test. Expiry and refresh now remove unavailable positions from both card and map. Late responses cannot restore them after unmount. No grant, precision or retention policy changed. A remote stop still requires a fresh read.",
