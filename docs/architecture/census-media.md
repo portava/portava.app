@@ -18527,5 +18527,12 @@ Mode on through publication. The
 [first-part test](../qualification/dec30-six-local.md#iphone-protected-data-before-the-first-video-part-1-january)
 also confirmed that protected data was unavailable before any video task
 started, with Low Power Mode on. All 17 parts and the private post
-finished while locked. MD284 stays W pending the remaining device and OS
-combinations in §37.3.
+finished while locked. In a separate
+[expired-link recovery test](../qualification/dec30-six-local.md#iphone-expired-upload-link-recovery-1-january),
+the iPhone refreshed 20 expired links on the same slot and queued all
+replacements with Low Power Mode on and protected data unavailable.
+All successful receipts followed an interruption in the passcode
+requirement. Continuous locked delivery remains unverified. The test in
+`travel-buddy-standalone/src/services/media/__tests__/mediaVendorDevice.test.ts`
+covers a full batch of HTTP 400 responses. MD284 stays W pending the
+remaining device and OS combinations in §37.3.

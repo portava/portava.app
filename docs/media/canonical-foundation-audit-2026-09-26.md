@@ -169,6 +169,10 @@ upload. §40 covers the client upload service.
   The [first-part test](../qualification/dec30-six-local.md#iphone-protected-data-before-the-first-video-part-1-january)
   delayed staging in the test build and confirmed the same state before
   the first part left the phone. All 17 parts reached Storage while locked.
+  The [expired-link run](../qualification/dec30-six-local.md#iphone-expired-upload-link-recovery-1-january)
+  verified a fresh session and 20 new tasks while locked. Each of three
+  private posts published after the app returned to the foreground.
+  Delivery under continuous lock remains unverified.
   The other device and OS combinations in the media census (§37.3) stay open.
 - **MD282.** N (§22.5): no video transcoding.
 

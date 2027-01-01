@@ -178,6 +178,35 @@ remain under the owner's control. The helper requests no background time.
 
 [First-part results](../dec30-six-local.md#iphone-protected-data-before-the-first-video-part-1-january)
 
+## Recover expired upload links without unlocking
+
+1. Use the private test account and USB API. Run two local Storage
+   processes against the same private bucket and database. Give the first
+   signer `UPLOAD_SIGNED_URL_EXPIRATION_TIME=15` and the replacement signer
+   `UPLOAD_SIGNED_URL_EXPIRATION_TIME=7200`. Check both lifetimes on freshly
+   issued links. Keep the signing keys, URLs and query strings private.
+2. Use the first-part procedure with the generated clip and **Only me**.
+   Limit the one-byte control download to the first batch for the slot.
+   Wait for the passcode requirement and protected-data loss before
+   staging. Do not hold or rewrite a video PUT, the refresh or assembly.
+3. Require each initial PUT to reach Storage after its link expires.
+   Verify HTTP 400 for every part and a matching number of timestamp
+   expiry errors in Storage. An offline device or a simulated refusal
+   cannot establish that the links expired.
+4. Require the app to request a second session for the same post and
+   media slot, with zero bytes accepted so far. The second batch must use
+   fresh links for the same paths. Compare part indices, lengths and
+   SHA-256 digests from both batches and check every successful readback.
+   Reject extra sessions, a whole-file fallback or a second Publish tap.
+5. Require a passcode throughout both rounds. Check Low Power Mode and
+   protected data on the phone at task registration, first progress and
+   completion, and immediately before and after dispatching the refresh,
+   assembly and publication requests. Account for any timer pauses while
+   iOS suspends the app. Verify one private post after unlock, restore
+   settings, remove the generated clip and restore the clean test build.
+
+[Expired-link recovery results](../dec30-six-local.md#iphone-expired-upload-link-recovery-1-january)
+
 ## Check recovery after a force-quit
 
 1. Start another private upload and wait for Storage to confirm a part.

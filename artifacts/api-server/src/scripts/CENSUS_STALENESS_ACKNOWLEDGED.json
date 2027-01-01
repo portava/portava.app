@@ -4265,6 +4265,7 @@
         "travel-buddy-standalone/src/services/media/__tests__/androidUploadLifetime.test.ts": "cf318a12b82118ae7e13c6e4ad156ea0c3d79c89",
         "travel-buddy-standalone/src/services/media/__tests__/mediaUploadTransport.test.ts": "54d44ae64dc184adf479ece6740a5e9d6e1fe036",
         "travel-buddy-standalone/src/services/media/androidBackgroundUpload.ts": "577f41242f4a8c15f4ef5e9a4c8bc773c182bff7",
+        "travel-buddy-standalone/src/services/media/__tests__/mediaVendorDevice.test.ts": "14e34079e04e36611d66e9fcebceaf9ec715a99b",
         "travel-buddy-standalone/src/services/media/postcardUploadDevice.ts": "06af76a02456af9fcd7179a0c6d1aa956adcdec7",
         "travel-buddy-standalone/src/services/media/postcardUploadPipeline.ts": "f107dc35cb90b5c3549c15e74e6aafd3a17f9aa3",
         "travel-buddy-standalone/src/services/media/resumableUpload.ts": "f7dfef404263b1fa8441c2f66b7bc4366d2280f4",
@@ -4744,6 +4745,7 @@
       "reviewDec30FullSuites": "At b00c01274b the test inventory missed the authorization catalog comparison. The updated registration test checks all three catalog suites before a snapshot restore and verifies failure propagation. It changes no media jobs, access decisions or policy predicates.",
       "reviewDec30AdaptivePublication": "At 238b9a3d98 a periodic staging scan could cross the output rename. The worker now waits for the scan and checks final disk usage before the move, retaining source and lease checks on both sides. The new tests exercise the rename and short encodes. MD277 still needs rollout and playback evidence.",
       "reviewDec31BackgroundUpload": "5185532c70. The postcard queue now enables resumable parts and OS background transfer by default. The switch does not govern trip covers or messages. MD281 stays C. MD284 stays W pending iOS suspension evidence. Tests cover Android service selection, iOS background transfer and foreground fallback.",
+      "review20270101IosExpiredBatch": "ecb5da5ea7. MD284 stays W. The new test forces HTTP 400 on every background PUT, checks a second session on the same slot, compares the staged bytes and checks cleanup and a single assembly. Production upload behavior is unchanged.",
       "review20261231IosPostcardRecovery": "d201f0c05e. Native drafts resolve generated filenames under the current account after an iOS container move. The composer retains the resolved file for publication. The iPhone 13 Pro resumed a private JPEG after an interruption and in-place update, sending only the two missing parts. MD281 stays C and MD284 stays W pending the wider video and device matrix."
     },
     {

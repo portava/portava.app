@@ -1231,6 +1231,66 @@ covers setup and verification. The offline verifier rejected 39 altered
 copies of the evidence. The focused checks passed 131 service tests, 64
 component tests, 67 API tests and both TypeScript checks.
 
+### iPhone expired upload link recovery, 1 January
+
+**URL renewal passed while locked on all three attempts. Delivery under
+continuous lock remains unverified.** On the iPhone 13 Pro, Rumazi Test
+build 54 requested fresh URLs for the original post and media slot and
+queued all 20 replacements without another Publish tap. Xcode stopped
+reporting a passcode requirement before the first successful receipt
+on each attempt. The app returned to the foreground before the replacement
+uploads completed. Each post published once in the private local account.
+
+| Attempt | Tap to background | Last HTTP 400 to fresh session | Passcode still required after refresh | Verified parts before lock ended |
+| --- | ---: | ---: | ---: | ---: |
+| First | 1.199 s | 162 ms | 115.8 s | 0/20 |
+| Second | 1.190 s | 170 ms | 661.0 s | 0/20 |
+| Third | 1.205 s | 162 ms | 31.4 s | 0/20 |
+
+The passcode interval runs from the refresh to the first check that
+reported no passcode requirement. The app timer can pause while iOS
+suspends it. Xcode sampled the lock independently. The phone reported
+Low Power Mode on and protected data unavailable before the first video
+task, at each initial rejection, on both sides of the refresh request
+and when it registered every replacement task. All 60 expired links
+produced real HTTP 400 responses from local Storage. The fresh sessions each reported
+zero bytes stored and supplied 20 new URLs for the same paths.
+
+On the third attempt, Storage rejected the last expired part at
+12:29:18.928 UTC. The server returned the second session at 12:29:19.090.
+The first negative passcode sample began at 12:29:50.509. The phone
+reported foreground entry at 12:32:10.904 and protected data available
+at all 20 successful callbacks, assembly and publication. Low Power Mode
+remained on during that attempt. On the first two attempts the phone
+reported it off when the app returned to the foreground.
+
+The tester chose the generated 54-second clip through Passport and
+Library and selected **Only me**. The
+[recovery procedure](ios-uploads/README.md#recover-expired-upload-links-without-unlocking)
+uses a 15-second signer for the first session and a 7,200-second signer
+for replacements. An earlier test helper also tried the one-byte
+download on a refreshed session. This run limited that delay to the
+first batch per slot in the temporary export. Production upload code
+and server settings were unchanged.
+
+All 80,897,560 bytes matched across the two rounds on each attempt.
+The final stored MP4 differed from the generated source in 12 bytes
+inside the movie metadata box. The media payload, all 1,620 decoded
+frames and their timestamps matched. The verifier rejected 31 altered
+copies of the refresh evidence. All three runs failed the continuous
+lock check.
+
+The new [batch regression test](../../travel-buddy-standalone/src/services/media/__tests__/mediaVendorDevice.test.ts)
+checks replacement URLs, staged bytes, one assembly and cleanup after
+a full batch of HTTP 400 responses. The focused checks passed 132
+service tests, 64 component tests, 67 API tests and both TypeScript checks.
+
+The tester verified three private entries in Passport, restored Low
+Power Mode to off and Auto-Lock to Never, and removed the generated
+clip. Rumazi Test build 56 restored the original app bundle and
+foreground keep-awake helper. The regular app retained its version,
+build and installation path. The private services were stopped.
+
 ### Supplemental database tests
 
 The separate [kernel database job](../../artifacts/api-server/scripts/local-db/run-tests.sh)
