@@ -396,9 +396,21 @@ describe("Social roster conversion preserves the existing privacy and ordering g
     assert.doesNotMatch(JSON.stringify(meetup), /@member|SECRET/);
   });
 
+  it("leaves out a presence whose time is over: a day after the last share where nothing gives it an end", async () => {
+    for (const [hours, people] of [[23, 1], [25, 0]] as const) {
+      const store = fixture();
+      store.circle_presence[1]!.last_seen_at = new Date(Date.now() - hours * 3_600_000).toISOString();
+      const around = await getWhosAround(clientFor(store).client, VIEWER, new Set());
+      assert.equal(around.people.length, people, `${hours} hours`);
+      assert.deepEqual((await getMeetupOpportunities(clientFor(store).client, VIEWER, new Set())).opportunities, []);
+    }
+  });
+
   it("shows stale presence as stale while withholding a stale meetup", async () => {
     const store = fixture();
-    store.circle_presence[1]!.last_seen_at = "2000-01-01T00:00:00Z";
+    // Stale after its hour (stale_after_secs), and its end is still ahead.
+    store.circle_presence[1]!.last_seen_at = new Date(Date.now() - 2 * 3_600_000).toISOString();
+    store.circle_presence[1]!.expires_at = new Date(Date.now() + 3_600_000).toISOString();
     const { client } = clientFor(store);
     const around = await getWhosAround(client, VIEWER, new Set());
     const meetup = await getMeetupOpportunities(client, VIEWER, new Set());
