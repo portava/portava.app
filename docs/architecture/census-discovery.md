@@ -18219,3 +18219,16 @@ The earlier text stays as it was written; the sentences below replace it where t
 - Lines 7244 and 9949. The card with the byline of a gem, at line 427 of `DiscoveryWall.tsx`, is no longer used by the app. For You draws the gems as posters, and their byline comes from the same function, `communityBylineText`. The byline of a traveler's pick stands at `travel-buddy-standalone/src/components/DiscoveryWall.tsx:536#{communityBylineText(pick.user)}`. C19 keeps its verdict. The test of the byline still draws the old card; the posters have none.
 - Line 7272. The receipt instant is stamped at `travel-buddy-standalone/src/services/discovery.ts:846#const data = stampCandidateReceipt(`.
 - The source review of 29 December says that a reported zero is a count. That holds for a complete answer only, see DV-83 above.
+
+## Review of pull request 867 (2026-12-31): statements that are out of date — NO ROW MOVES
+
+Pull request 867 makes what an administrator sets on the user moderation page hold until an administrator lifts it: a private profile, hidden posts, a cleared bio and restricted messaging. One counted file changed with it, `routes/admin.ts`. It was read from the version of the review above to today and compared with the rows that rest on it.
+The earlier text stays as it was written; the sentences below replace it where they differ. Everything was judged from the code and its tests. Nothing was run on a device or on a hosted database for this review.
+
+Headline unchanged: 116 + 70 + 2 + 0 = 188.
+
+### What changed for rows that keep their verdict
+
+- C11 and A15 (lines 111 and 586, both C). People search shows an account with `is_private` as a locked preview. "Force profile private" used to leave that column as it was, so search went on showing the whole profile. It now writes the column too, and tells the administrator when that failed (`artifacts/api-server/src/routes/admin.ts:3940#async function privateEverywhere(`, `artifacts/api-server/src/test/settingsSavedTogether.test.ts:235#an administrator forces a profile private`). The search itself did not change.
+- The modes of the engine, which line 2217 cites in this file, did not change.
+- NOT-GRADED: artifacts/api-server/src/test/settingsSavedTogether.test.ts — the suite of pull request 867, cited above for what the moderation page writes; no Discovery row rests on it.

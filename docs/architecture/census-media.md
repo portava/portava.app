@@ -18495,3 +18495,15 @@ No verdict and no count changes. The earlier text stays as it was written; the s
 - Line 12877. The stamp on a tile is the one line "Verified here". The test uses a disc of 62.5 and also covers tall tiles and low narrow ones, where the pin stands alone.
 - Line 18455. The flexible badge of `LockTypeSelector` reads 4.76:1.
 - Pointers that had moved, with true claims beside them. Lines 237 and 953: `travel-buddy-standalone/src/features/media/components/MediaActionRail.tsx:118#const { record } = useMediaAnalytics();`. Line 406: `travel-buddy-standalone/app/(tabs)/media.tsx:120#const worldEntry = isEnabled('MEDIA_WORLD_SHELL_ENABLED')`. Line 412: `travel-buddy-standalone/src/features/media/screens/MediaWorldScreen.tsx:116#<MediaMapScreen`. Line 839: `travel-buddy-standalone/app/media-viewer/[id].tsx:742#<MediaActionRail`. Line 843: `travel-buddy-standalone/src/services/media.ts:163#export async function uploadMedia(`. Line 843: `travel-buddy-standalone/src/services/media.ts:119#export function validateMedia(`. Line 909: `travel-buddy-standalone/src/services/media.ts:203#apiRes = await postLocalBinary(`. Line 3044: `travel-buddy-standalone/src/features/media/screens/MediaPerspectiveViewerScreen.tsx:471#<Text style={styles.captionText}>{media.note}</Text>`. Line 3045: `travel-buddy-standalone/src/features/media/screens/MediaPerspectiveViewerScreen.tsx:454#accessibilityLabel={showCaptions ? 'Hide captions' : 'Show captions'}`. Line 3045: `travel-buddy-standalone/src/features/media/screens/MediaPerspectiveViewerScreen.tsx:469#{showCaptions && media.note ? (`.
+
+## Review of pull request 867 (2026-12-31): statements that are out of date — NO ROW MOVES
+
+Pull request 867 makes what an administrator sets on the user moderation page hold until an administrator lifts it: a private profile, hidden posts, a cleared bio and restricted messaging. One counted file changed with it, `routes/profile.ts`. It was read from the version of the review above to today and compared with the rows that rest on it.
+The earlier text stays as it was written; the sentences below replace it where they differ. Everything was judged from the code and its tests. Nothing was run on a device or on a hosted database for this review.
+
+**Headline unchanged: 450 = 415 C / 30 W / 5 N / 0 ?.**
+
+### What changed for rows that keep their verdict
+
+- Uploading a profile picture or a cover, and looking at both stored pictures before an old file is removed, did not change.
+- After a save, the server now also checks whether the save undid a restriction, and puts it back if so (`artifacts/api-server/src/routes/profile.ts:1025#cleanupOldMedia(row); if (await restrictionPutBack(`). It restores the bio, who sees the profile and its posts, and who may write. It changes no picture.
