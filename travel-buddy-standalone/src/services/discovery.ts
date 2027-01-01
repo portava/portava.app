@@ -951,11 +951,11 @@ export async function getDiscoveryCategoryCounts(
     // fabricated number, the exact thing getDiscoveryCountsResult's type comment
     // warns about for the batch sibling.
     //
-    // An ABSENT key is the only honest value this return type can carry for
-    // "not counted". `coverage: "partial"` is NOT this case — the total it
-    // carries is reported if valid, under the same rules as the batch.
+    // An ABSENT key is the only honest value here for "not counted". A `coverage: "partial"` total above 0
+    // counted real rows and is reported. A partial 0 is no evidence of absence (D-W10-S1-2), so it is "not
+    // counted" too. The batch needs no such test: its server leaves out each category with a failed source.
     const { refusal, total } = result.data;
-    if (!refusedEverything(refusal) && Number.isSafeInteger(total) && total >= 0) {
+    if (!refusedEverything(refusal) && Number.isSafeInteger(total) && (total > 0 || (total === 0 && !refusal))) {
       counts[category] = total;
       if (wanted()) onCount?.({ ...counts });
     }

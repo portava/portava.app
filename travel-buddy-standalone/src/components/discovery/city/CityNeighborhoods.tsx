@@ -3,11 +3,12 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 import { router } from 'expo-router';
 import { Minus, Plus, Search } from 'lucide-react-native';
 import type { DiscoveryPlace } from '../../../services/discovery.ts';
+import { listPartialEmptyTitle, listPartialNotice } from '../../../services/discoveryCoverageNotice.ts';
 import { fromPlace, isHiddenCard, useHiddenChoices } from '../../../services/hiddenChoices.ts';
 import { brand, displayText, displayWidth, voice } from '../../../theme/brand.ts';
 import { neighborhoodsOf } from './cityPlaces.ts';
 import { PlaceLine } from './PlaceLine.tsx';
-import { ShelfTitle } from './CityShelf.tsx';
+import { ShelfMissing, ShelfTitle } from './CityShelf.tsx';
 
 const FIRST = 5, LINES = 4;
 
@@ -18,20 +19,27 @@ interface CityNeighborhoodsProps {
   /** The ids that the list of this page draws too, and reports there. */
   listed: ReadonlySet<string>;
   onOpen: (place: DiscoveryPlace) => void;
+  /** A list that these places come from did not come whole. */
+  partial?: boolean;
+  /** More of them are on their way. */
+  waiting?: boolean;
+  onRetry?: () => void;
 }
 
 /**
  * The parts of the city in large type, from what is loaded: a name stands here once two places carry it. A tap opens
  * those places in the row itself, and the search goes on from there.
  */
-export const CityNeighborhoods = memo(function CityNeighborhoods({ city, places, listed, onOpen }: CityNeighborhoodsProps) {
+export const CityNeighborhoods = memo(function CityNeighborhoods({ city, places, listed, onOpen, partial = false, waiting = false, onRetry }: CityNeighborhoodsProps) {
   const hidden = useHiddenChoices();
   const areas = useMemo(() => neighborhoodsOf(places.filter(place => !isHiddenCard(hidden, fromPlace(place))), city), [places, hidden, city]);
   const [open, setOpen] = useState<string | null>(null);
   const [every, setEvery] = useState(false);
   const { fontScale } = useWindowDimensions();
   const [width, setWidth] = useState(335);
-  if (areas.length === 0) return null;
+  // No neighborhood in half an answer does not say that the city has none.
+  if (areas.length === 0) return partial && !waiting && onRetry
+    ? <View style={s.apart}><ShelfMissing testID="city-neighborhoods-partial" text={`${listPartialEmptyTitle('places')}, so we cannot list the neighborhoods.`} onRetry={onRetry} /></View> : null;
   const shown = every ? areas : areas.slice(0, FIRST);
   // One size for all of them, so that they read as a list and not as a ranking.
   const longest = Math.max(...shown.map(area => displayWidth(area.name)));
@@ -69,12 +77,15 @@ export const CityNeighborhoods = memo(function CityNeighborhoods({ city, places,
           <Text style={s.moreText}>{`Show all ${areas.length} neighborhoods`}</Text>
         </Pressable>
       )}
+      {partial && <Text style={s.partial} testID="city-neighborhoods-partial">{listPartialNotice('places')}</Text>}
     </View>
   );
 });
 
 const s = StyleSheet.create({
   section: { paddingTop: 44 },
+  apart: { paddingTop: 36 },
+  partial: { marginTop: 12, marginHorizontal: 20, fontSize: 15, lineHeight: 21, letterSpacing: -0.2, color: brand.secondary },
   rows: { paddingHorizontal: 20 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 62, borderTopWidth: 2, borderTopColor: brand.ink },
   name: { flex: 1, color: brand.ink },

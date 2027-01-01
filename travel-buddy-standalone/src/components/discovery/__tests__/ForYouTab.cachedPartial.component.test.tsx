@@ -23,7 +23,7 @@
  */
 
 import React from 'react';
-import { render, screen, waitFor, act } from '@testing-library/react-native';
+import { render, screen, waitFor, act, fireEvent, within } from '@testing-library/react-native';
 
 // ── React: effects can be held off for one render (H0 reads the first frame) ──
 
@@ -257,5 +257,96 @@ describe('ForYouTab — the SWR replay keeps a partial page partial (§126)', ()
     await act(async () => {});
     expect(screen.queryByTestId('for-you-partial')).toBeNull();
     expect(screen.queryByTestId('for-you-partial-empty')).toBeNull();
+  });
+});
+
+// The neighborhoods and the dots of the map are built from the pages behind the numbers of the tabs, next to the list's own page.
+describe('ForYouTab — the sections of the city say when a page behind them was incomplete (DV-83)', () => {
+  const at = (id: string, name: string) => ({ ...PLACE, id, name, neighborhood: 'Alfama', lat: 38.71 + Number(id) / 100, lng: -9.13 - Number(id) / 100 });
+  const ALFAMA = [at('1', 'Cafe A'), at('2', 'Cafe B')];
+  const WHOLE = { places: 2, food: 2, nightlife: 2, activities: 2, events: 2, beaches: 2, transport: 2 };
+  const again = jest.fn();
+  /** What the cache holds for each category. The page of the list itself is whole unless a case says otherwise. */
+  const cached = (pages: Record<string, object | null>) => mockGetCachedDiscoveryPlaces.mockImplementation((_city: string, category: string) => pages[category] ?? null);
+  const tab = (counts: Record<string, number> | null = WHOLE) => (
+    <ForYouTab destination="Lisbon" onAddToPlan={jest.fn()} cityPages={{ radiusKm: 10, options: {}, counts, again }} />
+  );
+  const said = () => [screen.queryByTestId('city-neighborhoods-partial') !== null, screen.queryByTestId('city-map-partial') !== null];
+  beforeEach(() => { mockGetDiscoveryPlaces.mockResolvedValue({ ok: true, data: { ...COMPLETE_PAGE, places: [] } }); });
+
+  it('N1 a partial page of one category is said at the neighborhoods and at the dots, with the places kept', async () => {
+    cached({ food: { ...COMPLETE_PAGE, places: ALFAMA, refusal: PARTIAL_REFUSAL } });
+    await render(tab());
+    await act(async () => {});
+    expect(screen.getByLabelText('Alfama, 2 places')).toBeTruthy();
+    expect(said()).toEqual([true, true]);
+  });
+
+  it('N2 CONTROL: whole pages say nothing, and neither does a round that still goes on', async () => {
+    cached({ food: { ...COMPLETE_PAGE, places: ALFAMA } });
+    const view = await render(tab());
+    await act(async () => {});
+    expect(screen.getByLabelText('Alfama, 2 places')).toBeTruthy();
+    expect(said()).toEqual([false, false]);
+    await view.rerender(tab(null));
+    expect(said()).toEqual([false, false]);
+  });
+
+  it('N3 a category that the finished round left out is missing here too', async () => {
+    cached({ food: { ...COMPLETE_PAGE, places: ALFAMA } });
+    const { beaches: _refused, ...rest } = WHOLE;
+    await render(tab(rest));
+    await act(async () => {});
+    expect(said()).toEqual([true, true]);
+  });
+
+  it('N4 events tell nothing about the parts of the city, so their missing number changes nothing', async () => {
+    cached({ food: { ...COMPLETE_PAGE, places: ALFAMA } });
+    const { events: _refused, ...rest } = WHOLE;
+    await render(tab(rest));
+    await act(async () => {});
+    expect(said()).toEqual([false, false]);
+  });
+
+  it.each([
+    ['the list answered in part', { ok: true, data: { ...PARTIAL_EMPTY_PAGE } }, {}],
+    ['the list was refused', { ok: true, data: { ...PARTIAL_EMPTY_PAGE, refusal: { ...PARTIAL_REFUSAL, coverage: 'nothing' } } }, {}],
+    ['the list did not arrive', { ok: false, error: 'offline' }, {}],
+    ['the traveler places answered in part', null, { incomplete: true }],
+    ['the traveler places were refused', null, { refused: true }],
+  ])('N5 the same when %s', async (_how, answer, community) => {
+    cached({ food: { ...COMPLETE_PAGE, places: ALFAMA } });
+    if (answer) mockGetDiscoveryPlaces.mockResolvedValue(answer);
+    mockCommunityState.current = { ...mockCommunityState.current, ...community };
+    await render(tab());
+    await act(async () => {});
+    expect(said()).toEqual([true, true]);
+  });
+
+  it('N6 half an answer without a neighborhood offers to ask again, and that asks for the pages too', async () => {
+    cached({ food: { ...COMPLETE_PAGE, places: [], refusal: PARTIAL_REFUSAL } });
+    await render(tab());
+    await act(async () => {});
+    const asked = mockGetDiscoveryPlaces.mock.calls.length;
+    await fireEvent.press(within(screen.getByTestId('city-neighborhoods-partial')).getByText('Try again'));
+    expect(again).toHaveBeenCalledTimes(1);
+    expect(mockGetDiscoveryPlaces.mock.calls.length).toBeGreaterThan(asked);
+  });
+
+  it('N8 while categories are still on their way, a missing neighborhood is no news', async () => {
+    cached({ food: { ...COMPLETE_PAGE, places: [], refusal: PARTIAL_REFUSAL } });
+    const view = await render(tab(null));
+    await act(async () => {});
+    expect(said()).toEqual([false, false]);
+    await view.rerender(tab());
+    expect(said()).toEqual([true, false]);
+  });
+
+  it('N7 CONTROL: a refresh of whole pages does not count every category again', async () => {
+    cached({ food: { ...COMPLETE_PAGE, places: ALFAMA } });
+    await render(tab());
+    await act(async () => {});
+    await act(async () => { screen.getByTestId('main-scroll').props.refreshControl.props.onRefresh(); });
+    expect(again).not.toHaveBeenCalled();
   });
 });

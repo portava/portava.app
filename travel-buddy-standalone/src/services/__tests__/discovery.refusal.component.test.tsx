@@ -331,6 +331,26 @@ describe('getDiscoveryCategoryCounts (per-category fallback)', () => {
     expect(counts.nightlife).toBe(7);
   });
 
+  it('OMITS a 0 from a PARTIAL answer, and keeps the 0 of a complete one', async () => {
+    // One source failed and the others hold nothing. Nobody knows that the city has
+    // none, so the 0 is not a count (D-W10-S1-2: a partial without rows is never
+    // "nothing found"). The city board would print it as "None listed yet".
+    serveByCategory({
+      food: {
+        places: [], total: 0, destination: 'Miami', cached: false,
+        refusal: { ...COUNT_REFUSAL, code: 'overpass_unavailable', coverage: 'partial', failedSources: ['overpass'] },
+      },
+      beaches: { places: [], total: 0, destination: 'Miami', cached: false },
+    });
+    const soFar: object[] = [];
+    const counts = await getDiscoveryCategoryCounts('Miami', undefined, null, null, null, null, null, null, undefined,
+      (some) => soFar.push(some));
+    expect('food' in counts).toBe(false);
+    expect(soFar.length).toBeGreaterThan(0);
+    expect(soFar.filter((some) => 'food' in some)).toEqual([]);
+    expect(counts.beaches).toBe(0);
+  });
+
   it('CONTROL: every category answering gives the full set — the positive control', async () => {
     serveByCategory({});  // all seven answer with a real, genuinely-empty body
     const counts = await getDiscoveryCategoryCounts('Miami');
