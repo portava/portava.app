@@ -49,7 +49,7 @@ import { loadTravelerIdentity } from "../lib/travelerVerification.js";
 import {
   AWAITING_BUDDY_STATUSES, ACCEPTED_STATUSES,
   CANCELLABLE_STATUSES, CHANGE_ALLOWED_STATUSES, THREAD_ALLOWED_STATUSES,
-  isOneOf, BOOKING_STATUSES, PAYMENT_MODES,
+  isOneOf, BOOKING_STATUSES, PAYMENT_MODES, CANCELLATION_TERMS,
 } from "../lib/rentBuddyBookingStatus.js"; import { keptOutByABlock, openBookingChat } from "../lib/rentBuddyBookingChat.js"; import { answerWindowClosesAt, answerWindowOpen, awaitingBuddyAnswer } from "../lib/rentBuddyAnswerWindow.js";
 import { runBuddyRequestSweep } from "../lib/rentBuddyRequestSweeper.js";
 import { createEarningsLedgerEntry } from "../lib/rentBuddyEarningsLedger.js";
@@ -896,7 +896,7 @@ export async function emitBookingCard(
       city: (bk as any)?.city ?? null,
       category: (bk as any)?.category ?? null,
       total_usd: (bk as any)?.total_usd ?? null,
-      cancellation_policy: "Free cancellation up to 24h before start. After that, a 50% fee may apply.",
+      cancellation_policy: CANCELLATION_TERMS,
       safety_reminder: "Always meet in public places. Share your itinerary with someone you trust.",
     });
     const { error: insertErr } = await client.from("messages").insert({

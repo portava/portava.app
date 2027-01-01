@@ -58,9 +58,9 @@ const THREAD = "th-1";
  * call at all.
  */
 function client(opts: { readError?: any; insertError?: any; threadId?: string | null; throwOn?: "read" | "insert" }) {
-  const requests: string[] = [];
+  const requests: string[] = [], inserted: any[] = [];
   return {
-    requests,
+    requests, inserted,
     sc: {
       from(table: string) {
         return {
@@ -79,8 +79,8 @@ function client(opts: { readError?: any; insertError?: any; threadId?: string | 
               error: null,
             };
           },
-          insert: async (_row: any) => {
-            requests.push(`insert ${table}`);
+          insert: async (row: any) => {
+            inserted.push(row); requests.push(`insert ${table}`);
             if (opts.throwOn === "insert") throw new Error("socket hang up");
             return { data: null, error: opts.insertError ?? null };
           },
@@ -146,6 +146,14 @@ describe("emitBookingCard", () => {
     await emitBookingCard(c.sc as any, BOOKING, "u1", "scheduled");
     assert.deepEqual(c.requests, ["select rent_buddy_bookings", "insert messages"]);
     assert.deepEqual(logged, []);
+  });
+
+  it("its text promises the full refund before the service and names no fee (OD-PAY-5)", async () => {
+    const c = client({});
+    await emitBookingCard(c.sc as any, BOOKING, "u1", "scheduled");
+    const said: string = JSON.parse(c.inserted[0].body).cancellation_policy;
+    assert.match(said, /before the service starts, or your Buddy cancels, .*full refund/);
+    assert.doesNotMatch(said, /%|24h|\bfee\b/i);
   });
 
   it("an unreadable booking is reported, and the log says the thread keeps the PREVIOUS card", async () => {

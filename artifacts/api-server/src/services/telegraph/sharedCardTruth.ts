@@ -59,7 +59,7 @@ import {
 } from "./shareables.js";
 import type { TelegraphAction, TelegraphObjectType } from "./vocabulary.js";
 import { coalescingClient, type CoalescingStats } from "./coalescedReads.js";
-import { decodeObjectReference } from './objectReference.js';
+import { decodeObjectReference } from './objectReference.js'; import { CANCELLATION_TERMS } from "../../lib/rentBuddyBookingStatus.js";
 
 // ── the registry ─────────────────────────────────────────────────────────────
 
@@ -244,9 +244,9 @@ export const SHARED_CARD_REGISTRY: Readonly<Record<SharedCardKind, SharedCardSpe
     // `status` is the TRANSITION this card records (it is also the row's
     // `booking_status_<x>` subtype), and the two sentences are fixed server
     // copy — none of the three is read from the booking. `currentStatus` is.
-    referenceFields: ["booking_id", "status", "cancellation_policy", "safety_reminder"],
+    referenceFields: ["booking_id", "status", "safety_reminder"], // the terms are the current ones: cards written before OD-PAY-5 hold the text of a fee
     senderFields: [],
-    liveFields: (p, status) => ({ title: p.title, date: p.subtitle, currentStatus: status }),
+    liveFields: (p, status) => ({ cancellation_policy: CANCELLATION_TERMS, title: p.title, date: p.subtitle, currentStatus: status }),
     note: "Server-authored by emitBookingCard on each status transition; carried date, time, duration, city, category and total.", withheldLabel: "A booking update that can’t be shown right now.",
   },
   meetup_card: {

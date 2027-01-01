@@ -228,7 +228,7 @@
         "artifacts/api-server/src/routes/location.ts": "016688c6d44d0f978ca6993bbc69068873e818d6",
         "artifacts/api-server/src/routes/mapProjection.ts": "77a54352bac8af7dd0d2579fe37ca388da3843db",
         "artifacts/api-server/src/routes/passport.ts": "41814a995b22f297156dda0364433b714083df95",
-        "artifacts/api-server/src/routes/rentABuddy.ts": "924d2c1463d9a7cdf4b89f9f751b08f6204062f8",
+        "artifacts/api-server/src/routes/rentABuddy.ts": "5ed1b013750ed73abb41d4a00817f6f45138b6e3",
         "artifacts/api-server/src/routes/sharedMoments.ts": "ca7f9731ca254f794f8f339757a07357821cd286",
         "artifacts/api-server/src/routes/trips.ts": "9c6c6ae9780c86711d1cbec345e2a2d4aca7e34d",
         "artifacts/api-server/src/services/interactionPermissions.ts": "a919c075d14b5997d505ff39983916ed3a3884c8",
@@ -370,7 +370,8 @@
       "review20270101c1b0070906joined": "The viewer\u2019s dismissed place can have linked entries in picks, the registry and map data. The combined route and Compass checks now exercise those links.",
       "review20270101d8df80e3c1reason": "2027-01-01, what was sent away in Compass stays away in Discovery. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The lists and the counts now also leave out what the reader sent away for good in Compass, and say so when that list could not be read. P169 and the Headline rest on how Discovery builds an identity from a profile. No read of a profile and no identity field was added, removed or changed. NO ROW MOVES.\n\n2027-01-01, the repairs after the review of the Compass dismissals. routes/discovery.ts was read again from the version reviewed above to the version pinned here. What was sent away is now found by the links between the rows of one place (lib/discoverySentAway.ts), and GET /discovery and the list of travelers' picks say so when a sign-in could not be checked. P169 and the Headline rest on how Discovery builds an identity from a profile. No read of a profile and no identity field was added, removed or changed. NO ROW MOVES. 2027-01-01, the question from the map: GET /compass/recommendations reads the question when it comes from the map, and every other request there takes the path it took; only its text no longer calls an ordinary place a hidden gem. The lines that this census cites in the file are unchanged and stand where they stood. No verdict moves.\n\n2027-01-01, what was sent away is gone from the lists of trends and from the map too. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The function that reads what the reader sent away moved to lib/lastingDismissals.ts, with the same lists and the same names for what could not be read, and a list that hangs now ends after four seconds. routes/mapProjection.ts was read again from the version reviewed above to the version pinned here. One line changed: the place layer leaves out what the reader sent away for good, and it is not named as read when that could not be read. P169 and the Headline rest on how Discovery builds an identity from a profile, and P120 on the set of blocks that the map applies. No read of a profile and no identity field was added, removed or changed, and the blocks are read and applied as before. NO ROW MOVES.",
       "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test.",
-      "review20270101JoinRepairs": "The Buddy search has a suggestion mode for the city page; the Passport does not use it. The Availability test looks for the label that the page has today."
+      "review20270101JoinRepairs": "The Buddy search has a suggestion mode for the city page; the Passport does not use it. The Availability test looks for the label that the page has today.",
+      "review20270101OwnerAnswerRefund": "2027-01-01: the sentence about cancelling on the card of a booking says what the owner decided (OD-PAY-5: a full refund before the service begins) and no longer names a fee. rentABuddy.ts changed in an import and in that one field. No read, rule or amount changed. NO ROW MOVES."
     },
     {
       "review20261222BookingFinance": "Registers accounting, refund and administrator decision tests. Discovery behavior is unchanged.",
@@ -2747,7 +2748,7 @@
         "artifacts/api-server/src/test/telegraphNearbyObservationBudget.test.ts": "b0fe4be72efb2d08989e45f55b86615aeb141457",
         "artifacts/api-server/src/test/telegraphRlsAuthorizationMatrix.test.ts": "d41d5378e749c5352230f3b54833614581cfc716",
         "artifacts/api-server/src/test/telegraphShareFamilies.test.ts": "cd46f4be34567ffae7970e54a1b33d3e6de13b18",
-        "artifacts/api-server/src/test/telegraphSharedCardTruth.test.ts": "15a15851ed03d66765243d0e2a88ee21350c03be",
+        "artifacts/api-server/src/test/telegraphSharedCardTruth.test.ts": "1c272f66fd9217f10d73d2a78062c64b71f355f2",
         "artifacts/api-server/src/test/telegraphSharedContext.test.ts": "5fe278707983278b52cd524208cc20800c7daa7f",
         "travel-buddy-standalone/app/circle-presence.tsx": "6ba215733408e19511190b6e68b79ed4e23946f5",
         "travel-buddy-standalone/app/profile/edit/location.tsx": "b0100a20f277aaf23106742064c7241add84d883",
@@ -2937,7 +2938,8 @@
         "travel-buddy-standalone/src/features/telegraph/ui/look.ts": "bc886752f1399d0eba4dc066570f2ddbb5bb05a7",
         "travel-buddy-standalone/src/hooks/useMessageMediaPicker.ts": "8b3fe399f8e73518c87c93ee7a32c5ea3ff2dd57",
         "travel-buddy-standalone/src/theme/telegraphTokens.ts": "8632941018bcfea0a631be46a7193b8d4a0b41ab",
-        "travel-buddy-standalone/src/features/telegraph/__tests__/capabilityHeaders.component.test.tsx": "af4f79018c6be38bbfca6e3e88f9a513180592ce"
+        "travel-buddy-standalone/src/features/telegraph/__tests__/capabilityHeaders.component.test.tsx": "af4f79018c6be38bbfca6e3e88f9a513180592ce",
+        "artifacts/api-server/src/services/telegraph/sharedCardTruth.ts": "e97a0559f80e0d9cfc2612301657482d81f57a4e"
       },
       "review20261217Community": "Migration 4355 increases the migration count by one and leaves all 61 messaging references and their contents unchanged.",
       "review20261216ChatSuggestions": "T101, T252, T253 and T448. The additional reader accepts a recent, visible, self-authored text ID and rejects card envelopes. Action receipts and opt-outs apply to the current owner. No change to the shared-card reader contract, translation or communication rights. The route inventory gained one ID-only POST. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
@@ -3120,7 +3122,8 @@
       "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test.",
       "review20261231MediaScope": "91ca5b7f3f. The shared freshness script adds the native postcard draft helper and its regression tests to the media scope. The Telegraph scope, freshness rules and verdicts are unchanged.",
       "review20270101UploadJoin": "Join of f0949bc778 and 450c6aedca. Both sides were reviewed before; the joined files were read against both: the scope list takes the two native draft files into Media only. No verdict or count changes.",
-      "review20270101JoinRepairs": "A deleted meetup, place, post or shared object in a chat says that it was deleted. The notification stream ends without a refusal when only its token ran out, so the app reconnects; an ended session is still refused. The Buddy search tests cover its suggestion mode."
+      "review20270101JoinRepairs": "A deleted meetup, place, post or shared object in a chat says that it was deleted. The notification stream ends without a refusal when only its token ran out, so the app reconnects; an ended session is still refused. The Buddy search tests cover its suggestion mode.",
+      "review20270101OwnerAnswerRefund": "2027-01-01: the sentence about cancelling on the card of a booking says what the owner decided (OD-PAY-5: a full refund before the service begins) and no longer names a fee. The server gives every booking card the sentence of today, also one that was stored with the old one; the other fields, who may read a card and its current status are as before, and the test of the cards holds it. NO ROW MOVES."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -7669,7 +7672,7 @@
         "artifacts/api-server/src/routes/index.ts": "ce9430bf74f6860597ab53a7642f4df226ee1693",
         "artifacts/api-server/src/routes/locateFriends.ts": "b78ee07da592fd89864c58c879a26bb4029bfad4",
         "artifacts/api-server/src/routes/location.ts": "016688c6d44d0f978ca6993bbc69068873e818d6",
-        "artifacts/api-server/src/routes/rentABuddy.ts": "924d2c1463d9a7cdf4b89f9f751b08f6204062f8",
+        "artifacts/api-server/src/routes/rentABuddy.ts": "5ed1b013750ed73abb41d4a00817f6f45138b6e3",
         "artifacts/api-server/src/routes/routePlan.ts": "1edd3394b49fdcb9d976f2aba965efe8ffb25192",
         "artifacts/api-server/src/routes/tripReservations.ts": "e435c182be97a559b71ece1959a7a67d2d0ff199",
         "artifacts/api-server/src/routes/trips-expansion.ts": "7b85fce7cb4842b51d8801629e398c13ad2e2f5b",
@@ -8255,7 +8258,8 @@
       "review20270101RefundClock": "The duplicate payment fixture checks that the simulated provider reached the next second before reporting a later outcome. The transfer, refund and balance assertions are unchanged.",
       "review20270101d8df80e3c1reason": "2027-01-01, the question from the map: GET /compass/recommendations reads the question when it comes from the map, and every other request there takes the path it took; only its text no longer calls an ordinary place a hidden gem. The lines that this census cites in the file are unchanged and stand where they stood. No verdict moves.",
       "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test.",
-      "review20270101JoinRepairs": "The script for chat starts has its warning about an earlier server back, without a change of a statement. Deleted cards in a chat say that they were deleted. Two database suites now also cover notification streams across two servers and eight check-ins at once."
+      "review20270101JoinRepairs": "The script for chat starts has its warning about an earlier server back, without a change of a statement. Deleted cards in a chat say that they were deleted. Two database suites now also cover notification streams across two servers and eight check-ins at once.",
+      "review20270101OwnerAnswerRefund": "2027-01-01: the sentence about cancelling on the card of a booking says what the owner decided (OD-PAY-5: a full refund before the service begins) and no longer names a fee. rentABuddy.ts changed in an import and in that one field. No read, rule or amount changed. NO ROW MOVES."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -9814,7 +9818,7 @@
         "artifacts/api-server/src/routes/messaging.ts": "b91df67a42915f914b8839911b9a22867151cb6a",
         "artifacts/api-server/src/routes/passport.ts": "41814a995b22f297156dda0364433b714083df95",
         "artifacts/api-server/src/routes/profile.ts": "8ef283e1de388955d005b428971d516317857ffb",
-        "artifacts/api-server/src/routes/rentABuddy.ts": "924d2c1463d9a7cdf4b89f9f751b08f6204062f8",
+        "artifacts/api-server/src/routes/rentABuddy.ts": "5ed1b013750ed73abb41d4a00817f6f45138b6e3",
         "artifacts/api-server/src/routes/rentABuddyMarketplace.ts": "246f41860e4379b98d69dba03d7675d15543beff",
         "artifacts/api-server/src/routes/rentABuddySpec.ts": "e431c871e67026389ab7ab08d12adf796dfa351a",
         "artifacts/api-server/src/routes/requests.ts": "a7d78c19a2efd1b2334c06c463528e33a2845739",
@@ -10028,7 +10032,8 @@
       "review20270101c1b0070906joined": "The viewer\u2019s dismissed place can have linked entries in picks, the registry and map data. The combined route and Compass checks now exercise those links.",
       "review20270101d8df80e3c1reason": "2027-01-01, what was sent away in Compass stays away in Discovery. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The lists and the counts now also leave out what the reader sent away for good in Compass, and say so when that list could not be read. What this census says of the file was checked in both versions: no date_of_birth and no loadTravelerIdentity in either, the same two calls of auth.getUser, and the same trust gate at line 3199. The new read is keyed to the signed-in reader, and one person's list changes nobody else's answer, which a test holds. NO ROW MOVES.\n\n2027-01-01, the repairs after the review of the Compass dismissals. routes/discovery.ts was read again from the version reviewed above to the version pinned here. What was sent away is now found by the links between the rows of one place (lib/discoverySentAway.ts), and GET /discovery and the list of travelers' picks say so when a sign-in could not be checked. What this census says of the file was checked in both versions: no date_of_birth and no loadTravelerIdentity in either, the same two calls of auth.getUser, the same four of getGatedUser, the same use of lib/gateAge.ts, and the same trust gate at line 3199. No gate became weaker. NO ROW MOVES. 2027-01-01, the question from the map: GET /compass/recommendations reads the question when it comes from the map, and every other request there takes the path it took; only its text no longer calls an ordinary place a hidden gem. The lines that this census cites in the file are unchanged and stand where they stood. No verdict moves.\n\n2027-01-01, what was sent away is gone from the lists of trends and from the map too. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The function that reads what the reader sent away moved to lib/lastingDismissals.ts, with the same lists and the same names for what could not be read, and a list that hangs now ends after four seconds. What this census says of the file was checked in both versions: no date_of_birth and no loadTravelerIdentity in either, the same two calls of auth.getUser, the same four of getGatedUser, the same use of lib/gateAge.ts, and the same trust gate at line 3199. NO ROW MOVES.",
       "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test.",
-      "review20270101JoinRepairs": "The Buddy search has a suggestion mode that leaves out more people and answers 503 on unread state. Every other answer of the search is the same. No trust rule changes."
+      "review20270101JoinRepairs": "The Buddy search has a suggestion mode that leaves out more people and answers 503 on unread state. Every other answer of the search is the same. No trust rule changes.",
+      "review20270101OwnerAnswerRefund": "2027-01-01: the sentence about cancelling on the card of a booking says what the owner decided (OD-PAY-5: a full refund before the service begins) and no longer names a fee. rentABuddy.ts changed in an import and in that one field. No read, rule or amount changed. NO ROW MOVES."
     },
     {
       "census": "census-wall.md",
@@ -10239,7 +10244,7 @@
         "artifacts/api-server/src/routes/mediaFeed.ts": "b70584ab79b24a133cd2b4eadf9ba08a2a9a6a0a",
         "artifacts/api-server/src/routes/postcards.ts": "f5e3c5eb0362704d083bc5b525d96eba0024fae0",
         "artifacts/api-server/src/routes/posts.ts": "5a8d12206175a5bce53af45ae583f9413fe26185",
-        "artifacts/api-server/src/routes/rentABuddy.ts": "924d2c1463d9a7cdf4b89f9f751b08f6204062f8",
+        "artifacts/api-server/src/routes/rentABuddy.ts": "5ed1b013750ed73abb41d4a00817f6f45138b6e3",
         "artifacts/api-server/src/routes/wall.ts": "13d2470945b7ed26d999370e094d6ee50df3277d",
         "artifacts/api-server/src/services/media/MediaProjectionService.ts": "15fe308905177027b8d83f9b798cc1221cca4684",
         "artifacts/api-server/src/services/wall/ContextThreadService.ts": "6fb7a17dd13b7ce0dc15713c9a6a9d25fac24f89",
@@ -10316,7 +10321,8 @@
       "review20270101Combined": "Joined the December 30 integration reviews and the December 31 source census. The dated review at the end of the census records the updated counts. Device and provider tests remain separate.",
       "reviewDec31BackgroundUpload": "5185532c70. The layout edit only explains postcard recovery. It leaves Wall loading, ranking, audience checks and place signals unchanged.",
       "review20270101UploadJoin": "Join of f0949bc778 and 450c6aedca. Both sides were reviewed before; the joined files were read against both: the upload side changes only the comment on MediaUploadResumeSetup, in the layout of the redesign. No verdict or count changes.",
-      "review20270101JoinRepairs": "The Buddy search has a suggestion mode for the city page; the Wall does not use it. The comment about the upload switch in the root layout changes."
+      "review20270101JoinRepairs": "The Buddy search has a suggestion mode for the city page; the Wall does not use it. The comment about the upload switch in the root layout changes.",
+      "review20270101OwnerAnswerRefund": "2027-01-01: the sentence about cancelling on the card of a booking says what the owner decided (OD-PAY-5: a full refund before the service begins) and no longer names a fee. rentABuddy.ts changed in an import and in that one field. No read, rule or amount changed. NO ROW MOVES."
     },
     {
       "review20261223Chat15Circles": "Highlight reply replay distinguishes old replies from removals. It does not restore deleted text or certify delivery on another device.",
@@ -11668,7 +11674,7 @@
         "artifacts/api-server/src/routes/hiddenGems.ts": "e3097fb7a0c02b9f0488927c2a3ed68449cbdf12",
         "artifacts/api-server/src/routes/layoverCrewLocation.ts": "b12f4b3d8d3155225a4b8343da12e27343f5f191",
         "artifacts/api-server/src/routes/postcards.ts": "f5e3c5eb0362704d083bc5b525d96eba0024fae0",
-        "artifacts/api-server/src/routes/rentABuddy.ts": "924d2c1463d9a7cdf4b89f9f751b08f6204062f8",
+        "artifacts/api-server/src/routes/rentABuddy.ts": "5ed1b013750ed73abb41d4a00817f6f45138b6e3",
         "artifacts/api-server/src/services/airport/LayoverConnectionDetection.ts": "102c1004567d0023eab3d08405152f4b93b43251",
         "artifacts/api-server/src/services/airport/LayoverDepartureFlight.ts": "1308ec6a511ace9bce0f802a4343ac921d8cabcf",
         "artifacts/api-server/src/services/airport/LayoverExperienceService.ts": "47e773ec14b8df370e491ac4fd12ab54b79a6e3c",
@@ -11956,7 +11962,8 @@
       "review20270101c1b0070906joined": "The viewer\u2019s dismissed place can have linked entries in picks, the registry and map data. The combined route and Compass checks now exercise those links.",
       "review20270101d8df80e3c1reason": "2027-01-01, what was sent away in Compass stays away in Discovery. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The lists and the counts now also leave out what the reader sent away for good in Compass, and say so when that list could not be read. The sentence on the gate of the serve paths rests on layoverGatedPlaces. It was not changed, it has the same calls, and it still comes after the dismissals and before the page is cut, so a layover judges the places that are left. The counts still do not apply a layover, as before. NO ROW MOVES.\n\n2027-01-01, the repairs after the review of the Compass dismissals. routes/discovery.ts was read again from the version reviewed above to the version pinned here. What was sent away is now found by the links between the rows of one place (lib/discoverySentAway.ts), and GET /discovery and the list of travelers' picks say so when a sign-in could not be checked. The sentence on the gate of the serve paths rests on layoverGatedPlaces. It was not changed, it has the same calls, and it still comes after the dismissals and before the page is cut. NO ROW MOVES. 2027-01-01, the question from the map: GET /compass/recommendations reads the question when it comes from the map, and every other request there takes the path it took; only its text no longer calls an ordinary place a hidden gem. The lines that this census cites in the file are unchanged and stand where they stood. No verdict moves.\n\n2027-01-01, what was sent away is gone from the lists of trends and from the map too. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The function that reads what the reader sent away moved to lib/lastingDismissals.ts, with the same lists and the same names for what could not be read, and a list that hangs now ends after four seconds. The sentence on the gate of the serve paths rests on layoverGatedPlaces. It was not changed, it has the same calls, and it still comes after the dismissals and before the page is cut. NO ROW MOVES.",
       "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test.",
-      "review20270101JoinRepairs": "The notification stream ends without a refusal when only its token ran out. The Buddy search has a suggestion mode for the city page. Two Layover tests look for the words that the page shows today. No Layover rule changes."
+      "review20270101JoinRepairs": "The notification stream ends without a refusal when only its token ran out. The Buddy search has a suggestion mode for the city page. Two Layover tests look for the words that the page shows today. No Layover rule changes.",
+      "review20270101OwnerAnswerRefund": "2027-01-01: the sentence about cancelling on the card of a booking says what the owner decided (OD-PAY-5: a full refund before the service begins) and no longer names a fee. rentABuddy.ts changed in an import and in that one field. No read, rule or amount changed. NO ROW MOVES."
     }
   ],
   "retired": [
