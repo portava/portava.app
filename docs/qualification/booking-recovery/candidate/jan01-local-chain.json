@@ -1,0 +1,232 @@
+{
+  "applied": [
+    {
+      "filename": "4435_trail_pair_recovery.sql",
+      "checksum": "beddaa223967a6588177f966cad563ca0b58f504b79ed35109a72e6877937b9b"
+    },
+    {
+      "filename": "4436_booking_checkout_recovery.sql",
+      "checksum": "1b7fa5fb81fc003e0012e20cf9ddb6292d0c1c7a745a4153a2a514a64a6432cd"
+    },
+    {
+      "filename": "4440_trip_leave.sql",
+      "checksum": "f0e393f7881b04efc829eea90dc90e3d0ea5ff32fd70b45b0afd402e49c2bb1e"
+    },
+    {
+      "filename": "4441_trip_departure_notices.sql",
+      "checksum": "fe9f267633c5dde7d7710fcf476c09a92cc922b3e0bce9bdef6ec58e44cb83e7"
+    },
+    {
+      "filename": "4442_trip_return_chat_recovery.sql",
+      "checksum": "ae9114e65fab7be0a1c73dd95fdbea5f12464ba38f0a6e86ed671c6c663d2a14"
+    },
+    {
+      "filename": "4443_trip_removed_chat_return.sql",
+      "checksum": "bc98f4741f4c36d315ecc4e577131224d0e4c96b31fe2dde2f50e3ddcc0ba96c"
+    },
+    {
+      "filename": "4450_safe_return_share_end_time.sql",
+      "checksum": "19dfa98f00552f60d0f6b5fbe9c87b24ed04c49f65f9100c633f6a3659105bbc"
+    },
+    {
+      "filename": "4451_safe_return_one_share_per_contact.sql",
+      "checksum": "7e722bc8b69c1b74314e2f606839111a5373284a94ead965b64671004eb738db"
+    },
+    {
+      "filename": "4452_safe_return_share_receipt.sql",
+      "checksum": "b5541503ab1e7e9be8435cb39a29d99da299b00e0a890e554e26cb65f784929a"
+    },
+    {
+      "filename": "4453_telegraph_card_once_in_a_plan.sql",
+      "checksum": "b0e4ecc8040aa4777da95b8e98e51e9ddbaa89293008603fa98245a999dcd2df"
+    },
+    {
+      "filename": "4454_telegraph_card_once_in_a_poll.sql",
+      "checksum": "4d737485dff2dbaf715fa9eab4db8db76dd0978b4d32596ccbdd72e9bc5c2e8e"
+    },
+    {
+      "filename": "4455_release_interrupted_account_deletion.sql",
+      "checksum": "5b0b8dae7555306ec43b157143daadb39be108c8b8a54c56d87641d73c85e44a"
+    },
+    {
+      "filename": "4460_trail_departure_after_lost_dispute.sql",
+      "checksum": "785e8f7d9dca4402731df42e4a9469369ae12ac24866085f39441428d6e37985"
+    },
+    {
+      "filename": "4461_event_community_assignment.sql",
+      "checksum": "a6f60cbf1ff1d11d3ec059e68cbd90027a70aa45712fd0367b5c46cdb21eb414"
+    },
+    {
+      "filename": "4462_layover_server_return_reminders.sql",
+      "checksum": "812c4e4547061ba1eac43f3979d55cf2910177e040eed1e411166b8acfc0d15c"
+    },
+    {
+      "filename": "4463_passport_stamp_styles.sql",
+      "checksum": "ab597571c7c6fc469ad7f9146e1a42a1148c05c8a288a0e953228d2a8b4c09a2"
+    },
+    {
+      "filename": "4464_stamp_print_editions.sql",
+      "checksum": "471610fd0ba729b7fa0bd41d1213f5ababd7b0e4183cb56249d7db97bad1f376"
+    },
+    {
+      "filename": "4465_passport_stamp_styles_service_permissions.sql",
+      "checksum": "73e122cf173575353d0e8ab4fc067a28f39cd6f36a203c497cf6f544fd30498b"
+    },
+    {
+      "filename": "4466_discovery_osm_catalog.sql",
+      "checksum": "25ea36829360aa400931b3de33bff857e0301019ef85790405823846f97d22a5"
+    },
+    {
+      "filename": "4467_rab_one_change_decision.sql",
+      "checksum": "d0488b9d6c4a7c1756c6b2f33d468db603e78d1341e4a2966e367b8b75028d1f"
+    },
+    {
+      "filename": "4468_rab_exact_slots_only.sql",
+      "checksum": "83f5305089a6b5538d07dd522d6f30607cbfe077355998ce5bc79a776fae86dd"
+    },
+    {
+      "filename": "4469_friend_request_decisions.sql",
+      "checksum": "a1a9c24c849fb3c273bc97b11715f6cc601605f4b4e8897444fb3110f90e1a16"
+    },
+    {
+      "filename": "4470_meetup_confirm_and_invite_link.sql",
+      "checksum": "b721f8902ad6b2f10a984b8f0cf9c57b8bfc30565d2f0ffe419bbca66b539b33"
+    },
+    {
+      "filename": "4471_trip_proposal_expiry.sql",
+      "checksum": "30e83368aa6f42efe3986a5aafb0c6e598a8abb98a1f02231a3f36602fb324c1"
+    },
+    {
+      "filename": "4472_rab_review_one_release_rule.sql",
+      "checksum": "757034cff36f203f6cdb8e207063644bb043de72622784314744c0467d945ca2"
+    },
+    {
+      "filename": "4473_trip_places_under_the_lock.sql",
+      "checksum": "81af728c505e88c6cc970fccf4ea582b80dcbaa4d22e8b59b462d1f9dd16695f"
+    },
+    {
+      "filename": "4474_trip_proposal_finished_plan.sql",
+      "checksum": "09770d9dd590d0f249f06a47267def49ca6f6ca7422b4b964296bbff7de723b8"
+    },
+    {
+      "filename": "4475_memory_highlight_story_decisions.sql",
+      "checksum": "ca7043f5bea74c01cdbf16bbeb5050ab95a987e78d7421668298b20adc0dd76b"
+    },
+    {
+      "filename": "4476_telegraph_repeats_and_group_host.sql",
+      "checksum": "243e05fc81e816bec15a88b3f45d0215d8854b633122a78ac416cd7ab173b7e2"
+    },
+    {
+      "filename": "4477_layover_decisions.sql",
+      "checksum": "31c51494eb48fbaa4e43ca78c5dcca53382f077ef42c890fb8e7a9ebdd99bfc1"
+    },
+    {
+      "filename": "4478_layover_crew_decisions.sql",
+      "checksum": "59d7b119ec911b4399ab7c282c3d2b4d9d2c023c696a5b0f3e111dcdcb29c562"
+    },
+    {
+      "filename": "4479_circle_follow_trust_decisions.sql",
+      "checksum": "837d1c3df014d894c396420251da673d2b8604d728fea2d3590d08b20596c9a5"
+    },
+    {
+      "filename": "4480_event_and_meetup_decisions.sql",
+      "checksum": "4d9a7a9f6ab827e2efe71e23545f3588626a525e677b3bccb8d68ffd8c198bf1"
+    },
+    {
+      "filename": "4481_moments_and_photo_sources.sql",
+      "checksum": "599991a29fd03e0486e3e743ac88c53403a563095e2e9bc269c91b112f839b81"
+    },
+    {
+      "filename": "4482_city_restriction_identity.sql",
+      "checksum": "cea739ebb26dbe58d48e18891891a7488ecfbe6f95830001bf89402dbfca6595"
+    },
+    {
+      "filename": "4483_rab_tip_once.sql",
+      "checksum": "3f508b309fb9b06ec9fb540a3d2a952b98318ec18a0cabc98683d23700f69aec"
+    },
+    {
+      "filename": "4484_newer_choice_stands.sql",
+      "checksum": "bf5fdcc1b2501b5355d12c8d3a88849124deb67d85451079067fd6935d7f8fd7"
+    },
+    {
+      "filename": "4485_rab_application_decision.sql",
+      "checksum": "c1e3214061461cce1fe0f4668359964de2ec81ba730176890595fe41df246483"
+    },
+    {
+      "filename": "4486_trip_removal_like_leaving.sql",
+      "checksum": "0a045b0339a6c1696210b7e705096f28b9cc1794f59104e585dce240c6a4279b"
+    },
+    {
+      "filename": "4487_invite_places_freed.sql",
+      "checksum": "d020cdc1f2321f5882c9b8ecde2edb2a20b5498572bb75597ac758dc605fa442"
+    },
+    {
+      "filename": "4488_trip_copy_each_place_once.sql",
+      "checksum": "cbc7a8b7c50f69ab5adcca9d6f4efaac5667ed636788ce86c9c4a344a5b3ab88"
+    },
+    {
+      "filename": "4490_layover_departure_with_its_report.sql",
+      "checksum": "6f45a3e6cc1f17fd0d4978d92b38693e83dba167b62873e6c3c6d7cb1b65c640"
+    },
+    {
+      "filename": "4491_rab_confirmed_tax.sql",
+      "checksum": "d6cfaa18e49967feb4bc04c8f181078ed794668433b78d5e4bf2f39fa1c03022"
+    },
+    {
+      "filename": "4492_rab_booking_change_amounts.sql",
+      "checksum": "76e548b6f8ad9caeea4ab96d951b91ddeaa275778a83455910dc1a0647e91fbb"
+    },
+    {
+      "filename": "4493_rank_events_behavior_observations.sql",
+      "checksum": "8752b7d887bba02eda6329e33ba599145b4b271bee641c479ca9659de8100705"
+    },
+    {
+      "filename": "4494_coalesce_canonical_discovery_ticks.sql",
+      "checksum": "7a560c1b35247a394c5702627de957f2b26cc5cbf5a6ecf3113609d88e6a2b17"
+    },
+    {
+      "filename": "4495_discovery_event_range.sql",
+      "checksum": "589562db8266c20604f932bee50720efd4d81726e555f874a2ee16aac7c5f101"
+    },
+    {
+      "filename": "4496_optimize_discovery_context_and_window_joins.sql",
+      "checksum": "07fadd98dddb163de40b6c6696193d1e98329f617796ee04891db3dae681ff9c"
+    },
+    {
+      "filename": "4497_exclude_graph_ranker_telemetry.sql",
+      "checksum": "903530ba3bd8aead445080c9018e4035edb94bd5d6255171978af38ae35d8136"
+    },
+    {
+      "filename": "4498_localize_momentum_index_writes.sql",
+      "checksum": "3d817641b1f38b442a778deb391db8af4b61260aaf0be8743c81fc563d2ba741"
+    },
+    {
+      "filename": "4499_telegraph_host_eligibility.sql",
+      "checksum": "7e8d92e5ac892fbe2cd17617c6a6929d83b05f2336f9094e134365b3976d9845"
+    },
+    {
+      "filename": "4500_private_gem_plan_items.sql",
+      "checksum": "9487ee688f378b1d7a294f72b447518f30dca8ebfcccde4409c1b25c92cb39fd"
+    },
+    {
+      "filename": "4501_location_off_time.sql",
+      "checksum": "9e828c46fe357019b555bdb89433754a5fb72c08e15b366c05932c58be697ab7"
+    },
+    {
+      "filename": "4505_safe_return_cancel_deadline.sql",
+      "checksum": "1ada366044adf2b5104d1ba7890b109bef61c5e46a0695d825d84e72d9790fd1"
+    }
+  ],
+  "servers": [
+    {
+      "server": "16.15 (Homebrew)",
+      "reversed": 2,
+      "retryPending": 0
+    },
+    {
+      "server": "17.11 (Homebrew)",
+      "reversed": 2,
+      "retryPending": 0
+    }
+  ]
+}
