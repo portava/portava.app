@@ -55,7 +55,9 @@ jest.mock('../../src/hooks/useBottomInset', () => ({ usePlainBottomInset: () => 
 // NOTE: intentional stub — not under test here.
 jest.mock('../../src/components/ui/AppHeader', () => ({ AppHeader: () => null }));
 // NOTE: intentional stub — not under test here.
-jest.mock('../../src/components/circle/CircleMemberRow', () => ({ CircleMemberRow: () => null }));
+jest.mock('../../src/components/circle/CircleMemberRow', () => ({
+  CircleMemberRow: ({ member }: { member: { statusLabel: string } }) => <mockNative.Text>{member.statusLabel}</mockNative.Text>,
+}));
 // NOTE: a marker for the card: it tells which meeting point this screen hands to it.
 jest.mock('../../src/components/circle/MeetingPointCard', () => ({
   MeetingPointCard: ({ meetingPoint }: { meetingPoint: { venueLabel: string } | null }) => <mockNative.Text>{`Point: ${meetingPoint?.venueLabel ?? 'none'}`}</mockNative.Text>,
@@ -548,4 +550,22 @@ describe('the meeting point of this circle', () => {
     expect(mockCircle.getMeetingPoint).toHaveBeenLastCalledWith('trip', contextId);
     expect(await screen.findByText('Point: none')).toBeTruthy();
   });
+});
+
+it('expires a visible circle status and asks for a new check-in without sending one', async () => {
+  jest.useFakeTimers();
+  try {
+    const expiresAt = new Date(Date.now() + 60_000).toISOString();
+    mockCircle.getMyPresence.mockResolvedValue({ ok: true, data: { statusLabel: 'My status', expiresAt } });
+    mockCircle.getCircleMembers.mockResolvedValue({ ok: true, data: { members: [
+      { userId: 'peer', statusLabel: 'Peer status', expiresAt },
+    ] } });
+    await render(<CirclePresence />);
+    expect(screen.getByText('My status')).toBeTruthy();
+    expect(screen.getByText('Peer status')).toBeTruthy();
+    await act(async () => { jest.advanceTimersByTime(60_000); });
+    expect(screen.queryByText(/My status|Peer status/)).toBeNull();
+    expect(screen.getByText('Share your status? Choose a check-in below.')).toBeTruthy();
+    expect(mockCircle.postCheckIn).not.toHaveBeenCalled();
+  } finally { jest.useRealTimers(); }
 });

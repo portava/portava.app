@@ -15,6 +15,7 @@
  * returns 403.
  */
 
+import { circlePresenceExpired, UNDATED_PRESENCE_MS, withoutEndedPlace } from "../lib/circlePresenceExpiry.js";
 import { Router } from "express";
 import { z } from "zod";
 import { requireUser, sendError, safeSecretEquals, type ApiErrorCode } from "../lib/http.js";
@@ -1026,7 +1027,7 @@ router.get("/circle/contexts/:type/:id/my-presence", async (req, res) => {
   // no foreign-visibility filtering needed for the self-view).
   const { data: presenceData, error: presenceError } = await sc
     .from("circle_presence")
-    .select("id, status, status_label, approximate_label, venue_label, checked_in, updated_at, is_stale, expires_at")
+    .select("id, status, status_label, approximate_label, venue_label, checked_in, last_seen_at, updated_at, is_stale, expires_at")
     .eq("user_id", user.id)
     .eq("context_type", type)
     .eq("context_id", id)
@@ -1039,9 +1040,8 @@ router.get("/circle/contexts/:type/:id/my-presence", async (req, res) => {
   }
 
   const presence = presenceData as any;
-  const isExpired =
-    presence?.expires_at && new Date(presence.expires_at) <= new Date();
-  const effectivePresence = !presence || isExpired ? null : presence;
+  const isExpired = presence && circlePresenceExpired(presence);
+  const effectivePresence = !presence || isExpired ? null : withoutEndedPlace(presence);
   const isStale = Boolean(effectivePresence?.is_stale);
 
   // Viewer always sees their own row without foreign-visibility filtering.
@@ -1102,15 +1102,22 @@ router.post("/circle/contexts/:type/:id/presence", async (req, res) => {
   if (!memberOk) { sendError(res, "forbidden", "Not a member of this context"); return; }
 
   const ends = await presenceEnd(sc, type as ContextType, id);
+  if (!ends.expires_at) { sendError(res, "db_error", "Could not check the end of this context"); return; }
+  if (ends.undated && parsed.data.status === undefined) {
+    sendError(res, "invalid_payload", "Choose a status to share for the next 24 hours");
+    return;
+  }
   const upsertPayload: Record<string, unknown> = {
     user_id:      user.id,
     context_type: type,
     context_id:   id,
+    // Renewing a status never republishes a previous location by omission.
+    ...(ends.undated ? { status_label: null, approximate_label: null, venue_label: null, checked_in: false } : {}),
+    expires_at:   ends.expires_at,
     last_seen_at: new Date().toISOString(),
     updated_at:   new Date().toISOString(),
     is_stale:     false,
   };
-  if (ends.expires_at !== undefined)              upsertPayload["expires_at"]        = ends.expires_at;
   if (parsed.data.status !== undefined)           upsertPayload["status"]            = parsed.data.status;
   if (parsed.data.statusLabel !== undefined)      upsertPayload["status_label"]      = parsed.data.statusLabel;
   if (parsed.data.approximateLabel !== undefined) upsertPayload["approximate_label"] = parsed.data.approximateLabel;
@@ -1135,13 +1142,13 @@ router.post("/circle/contexts/:type/:id/presence", async (req, res) => {
           resolveActorName(sc, user.id),
           resolveContextTitle(sc, type as ContextType, id),
           sc.from("circle_presence")
-            .select("user_id")
+            .select("user_id, expires_at, last_seen_at, updated_at")
             .eq("context_type", type)
             .eq("context_id", id)
             .eq("status", "active")
             .neq("user_id", user.id),
         ]);
-        const otherActive = (otherActiveRes.data ?? []) as any[];
+        const otherActive = ((otherActiveRes.data ?? []) as any[]).filter(row => !circlePresenceExpired(row));
         if (otherActive.length === 0) {
           // Caller is the first one sharing — notify all other members.
           const recipients = memberIds.filter((m) => m !== user.id);
@@ -1223,11 +1230,14 @@ router.post("/circle/contexts/:type/:id/check-in", async (req, res) => {
   // failure is stated instead -- ERROR log plus `presenceUpdated` in the body,
   // the same shape routes/blocks.ts uses for its `cleanup` residue.
   const ends = await presenceEnd(sc, type as ContextType, id);
+  if (!ends.expires_at) { sendError(res, "db_error", "Could not check the end of this context"); return; }
   const presence: Record<string, unknown> = {
     user_id:          user.id,
     context_type:     type,
     context_id:       id,
     status:           parsed.data.checkinType,
+    status_label:     null,
+    expires_at:       ends.expires_at,
     venue_label:      parsed.data.venueLabel        ?? null,
     approximate_label: parsed.data.approximateLabel ?? null,
     checked_in:       true,
@@ -1235,7 +1245,6 @@ router.post("/circle/contexts/:type/:id/check-in", async (req, res) => {
     updated_at:       new Date().toISOString(),
     is_stale:         false,
   };
-  if (ends.expires_at !== undefined) presence["expires_at"] = ends.expires_at;
   const [checkinResult, presenceResult] = await Promise.all([
     sc.from("circle_checkins").insert(checkinPayload).select("id, checkin_type, created_at").maybeSingle(),
     // Update presence snapshot
@@ -1651,20 +1660,26 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
     }
   }
 
-  // Update presence with needs_help=true (upsert). It ends with the trip or event, and has no end when that is over already:
-  // whoever asked for help keeps seeing that they did. The call does not wait long to learn when.
-  const ends = await needHelpWithin(needHelpDeadline(NEED_HELP_CONFIRM.waitMs), presenceEnd(sc, type as ContextType, id)).catch((): { expires_at?: string | null } => ({}));
+  // Update presence with needs_help=true (upsert). It ends with the trip or event, and has no end when that is over already,
+  // has no date or cannot be read: whoever asked for help keeps seeing that they did. A place whose own time was over does
+  // not come back with the call. The call does not wait long for either, and goes on when one of them fails.
+  const waits = needHelpDeadline(NEED_HELP_CONFIRM.waitMs);
+  const [ends] = await Promise.all([
+    needHelpWithin(waits, presenceEnd(sc, type as ContextType, id)).catch((): PresenceEnd => ({})),
+    needHelpWithin(waits, sc.from("circle_presence").update({ status_label: null, approximate_label: null, venue_label: null, checked_in: false })
+      .eq("user_id", user.id).eq("context_type", type).eq("context_id", id).or(sharingIsOver(new Date()))).catch(() => null),
+  ]);
   const presence: Record<string, unknown> = {
     user_id:      user.id,
     context_type: type,
     context_id:   id,
     status:       "needs_help",
     needs_help:   true,
+    expires_at:   ends.expires_at && !ends.undated && !isOver(ends) ? ends.expires_at : null,
     last_seen_at: new Date().toISOString(),
     updated_at:   new Date().toISOString(),
     is_stale:     false,
   };
-  if (ends.expires_at !== undefined) presence["expires_at"] = isOver(ends) ? null : ends.expires_at;
   const { error: presenceErr } = await sc
     .from("circle_presence")
     .upsert(presence, { onConflict: "user_id,context_type,context_id" });
@@ -1852,7 +1867,7 @@ router.get("/circle/compass-suggestions", async (req, res) => {
 
           // Caller's own active presence row
           sc.from("circle_presence")
-            .select("status, is_stale")
+            .select("status, is_stale, last_seen_at, updated_at, expires_at")
             .eq("user_id", user.id)
             .eq("context_type", ct)
             .eq("context_id", context_id)
@@ -1860,7 +1875,7 @@ router.get("/circle/compass-suggestions", async (req, res) => {
 
           // All non-stale active presence rows for this context (any member)
           sc.from("circle_presence")
-            .select("user_id, status, is_stale")
+            .select("user_id, status, is_stale, last_seen_at, updated_at, expires_at")
             .eq("context_type", ct)
             .eq("context_id", context_id)
             .eq("status", "active"),
@@ -1877,9 +1892,9 @@ router.get("/circle/compass-suggestions", async (req, res) => {
         ]);
 
         const callerPresence  = callerPresenceRes.data as any;
-        const allActive       = ((allPresenceRes.data ?? []) as any[]).filter((r) => !r.is_stale);
+        const allActive       = ((allPresenceRes.data ?? []) as any[]).filter((r) => !r.is_stale && !circlePresenceExpired(r));
         const othersActive    = await whoIsSeenThere(sc, user.id, allActive.map((r) => r.user_id).filter((other) => other !== user.id), ct, context_id); // as in the list of who is there
-        const callerIsSharing = callerPresence && callerPresence.status === "active" && !callerPresence.is_stale;
+        const callerIsSharing = callerPresence && callerPresence.status === "active" && !callerPresence.is_stale && !circlePresenceExpired(callerPresence);
 
         // Card: circle_active — caller is sharing and others are too.
         // Does NOT early-return — set_meeting_point can co-exist for the same context.
@@ -2178,25 +2193,15 @@ router.post("/circle/internal/cleanup-presence", async (req, res) => {
     markedStale = staleIds.length;
   }
 
-  // 2. Delete hard-expired presence rows
-  const { data: expiredRows } = await sc
-    .from("circle_presence")
-    .select("id, expires_at, user_id, context_type, context_id")
-    .not("expires_at", "is", null);
-
-  const expired = ((expiredRows ?? []) as any[])
-    .filter((r) => r.expires_at && new Date(r.expires_at as string) <= now);
-  const expiredIds = expired.map((r) => r.id as string);
-
-  let deleted = 0;
-  if (expiredIds.length > 0) {
-    const { error: expireDelErr } = await sc.from("circle_presence").delete().in("id", expiredIds);
-    if (expireDelErr) { sendError(res, "db_error", expireDelErr.message); return; }
-    deleted = expiredIds.length;
-    // Owner decision A: the store's copy of each expired row goes with it.
-    for (const r of expired) {
-      revokeCirclePresence(String(r.user_id ?? ""), String(r.context_type ?? ""), String(r.context_id ?? ""));
-    }
+  // 2. Delete what is over at the moment of the write: a new check-in can reuse the same row meanwhile. A row without an
+  //    end is over a day after it was shared, and a call for help without an end is not (lib/circlePresenceExpiry.ts).
+  const { data: expiredRows, error: expireDelErr } = await sc.from("circle_presence").delete()
+    .or(sharingIsOver(now, "status.neq.needs_help,"))
+    .select("user_id, context_type, context_id");
+  if (expireDelErr) { sendError(res, "db_error", expireDelErr.message); return; }
+  const deleted = expiredRows?.length ?? 0;
+  for (const r of (expiredRows ?? []) as any[]) {
+    revokeCirclePresence(String(r.user_id ?? ""), String(r.context_type ?? ""), String(r.context_id ?? ""));
   }
 
   // 3. Trip-ended expiry — trips ended more than 24h ago
@@ -2357,19 +2362,24 @@ const NEED_HELP_MESSAGE: Readonly<Record<NeedHelpHostAlert, string>> = {
   unreachable: "Your request for help is saved, but your host can't receive alerts right now. Please contact them directly.",
 };
 
-/** When a presence in this context stops being shown: a while after the trip or event. Empty when it cannot be read, so that an end that is known stays. */
-async function presenceEnd(sc: any, type: ContextType, id: string): Promise<{ expires_at?: string | null }> {
+type PresenceEnd = { expires_at?: string; undated?: boolean };
+/** When a presence in this context stops being shown: a while after the trip or event, or a day from now when that has no end. Empty when it cannot be read: then nothing new is shared. */
+async function presenceEnd(sc: any, type: ContextType, id: string): Promise<PresenceEnd> {
   const { data, error } = type === "trip" ? await sc.from("trips").select("end_date").eq("id", id).maybeSingle() : await sc.from("events").select("ends_at").eq("id", id).maybeSingle();
   if (error || !data) return {};
   const at = type === "trip" ? data.end_date && `${data.end_date}T23:59:59Z` : data.ends_at;
-  if (!at) return { expires_at: null };
+  if (at == null) return { expires_at: new Date(Date.now() + UNDATED_PRESENCE_MS).toISOString(), undated: true };
   const end = new Date(at);
   if (Number.isNaN(end.getTime())) return {};
   end.setUTCHours(end.getUTCHours() + (type === "trip" ? TRIP_PRESENCE_TTL_HOURS : EVENT_PRESENCE_TTL_HOURS));
   return { expires_at: end.toISOString() };
 }
 
-const isOver = (ends: { expires_at?: string | null }): boolean => !!ends.expires_at && Date.parse(ends.expires_at) <= Date.now();
+/** As a PostgREST filter: the rows whose end has passed, and those without an end that were shared a day ago or longer. */
+const sharingIsOver = (now: Date, also = ""): string =>
+  `expires_at.lte.${now.toISOString()},and(expires_at.is.null,${also}last_seen_at.lte.${new Date(now.getTime() - UNDATED_PRESENCE_MS).toISOString()})`;
+
+const isOver = (ends: PresenceEnd): boolean => !!ends.expires_at && Date.parse(ends.expires_at) <= Date.now();
 
 const MEETING_POINT_CHANGED = "The meeting point was changed just now, so this was not saved. Take a look at it first.";
 const MEETING_POINT_COLUMNS = "id, venue_label, approximate_label, description, created_at, updated_at";

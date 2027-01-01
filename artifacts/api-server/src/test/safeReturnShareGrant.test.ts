@@ -130,6 +130,16 @@ describe("who may open a live share", () => {
     });
   }
 
+  it("a suspension closes the traveler's area until the suspension expires", async () => {
+    const restriction = { user_id: SHARER, state: "suspended", expires_at: iso(T0 + MINUTE) };
+    store.rows("user_account_states").push(restriction);
+    assertWithheld(await app.view());
+    clock.set(T0 + MINUTE);
+    assert.equal((await app.view()).body.share.approximateArea, AREA);
+    theSession().closed_at = iso(T0 + MINUTE);
+    assertWithheld(await app.view());
+  });
+
   it("withdrawing the contact's permission refuses; granting it again restores", async () => {
     theContact().can_receive_live_location = false;
     const refused = await app.view();
@@ -352,6 +362,8 @@ describe("a grant that ends while the view is being read", () => {
     ["the session is cancelled", async () => assert.equal((await app.cancel()).status, 200)],
     ["the contact's permission is withdrawn", () => { theContact().can_receive_live_location = false; }],
     ["the contact is removed", () => store.deleteContact(CONTACT)],
+    ["the traveler is suspended", () => { store.rows("user_account_states").push({ user_id: SHARER, state: "suspended", expires_at: null }); }],
+    ["the recipient is suspended", () => { store.rows("user_account_states").push({ user_id: RECIPIENT, state: "suspended", expires_at: null }); }],
     ["the contact is reassigned", () => { theContact().contact_user_id = OTHER_CONTACT_USER; }],
   ];
 

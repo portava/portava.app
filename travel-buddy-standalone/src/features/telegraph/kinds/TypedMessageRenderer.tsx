@@ -1,3 +1,4 @@
+import { useDeadlineClock } from '../../../hooks/useDeadlineClock.ts';
 import { ProviderGifMedia } from '../gifs/ProviderGifMedia.tsx';
 import { refPlaysAsVideo } from '../../../lib/media/videoPosterRef.ts';
 import { ContentMedia } from '../../../components/ui/ContentMedia.tsx';
@@ -113,13 +114,7 @@ export function TypedMessageRenderer({
 
   switch (envelope.kind as EnvelopeKind) {
     case 'LOCATION':
-      return (
-        <MessageTicket mine={mine} testID="telegraph-kind-location" kind="Location" KindIcon={MapPin} title={p.label}
-          // §4.3: the precision the SENDER chose is shown, not inferred.
-          facts={[p.approximateLabel, precisionWord(p.precision)]} caption={p.caption}
-          action={locationDestination(p) ? { label: 'Directions', Icon: Navigation, accessibilityLabel: `Directions to ${p.label}`, onPress: () => openMapsNavigation(locationDestination(p)!), testID: 'telegraph-kind-location-directions' } : null}
-        />
-      );
+      return <LocationMessage payload={p} mine={mine} />;
 
     case 'ACTION':
       return (
@@ -219,6 +214,25 @@ export function TypedMessageRenderer({
   }
 }
 
+/** A share with an end that has passed, or that cannot be read, is over. One without an end is a place somebody sent, and stays. */
+export function locationEnded(expiresAt: unknown, now: number): boolean {
+  return expiresAt != null && !(typeof expiresAt === 'string' && Date.parse(expiresAt) > now);
+}
+
+function LocationMessage({ payload: p, mine }: { payload: Record<string, any>; mine: boolean }) {
+  const now = useDeadlineClock([typeof p.expiresAt === 'string' ? p.expiresAt : null]);
+  if (locationEnded(p.expiresAt, now)) return <TicketNote mine={mine} dashed text="Location shared, ended" testID="telegraph-kind-location" />;
+  // Asked again when it is pressed: the press can arrive after the end.
+  const directions = () => { const destination = locationDestination(p); if (destination) void openMapsNavigation(destination); };
+  return (
+    <MessageTicket mine={mine} testID="telegraph-kind-location" kind="Location" KindIcon={MapPin} title={p.label}
+      // §4.3: the precision the SENDER chose is shown, not inferred.
+      facts={[p.approximateLabel, precisionWord(p.precision)]} caption={p.caption}
+      action={locationDestination(p, now) ? { label: 'Directions', Icon: Navigation, accessibilityLabel: `Directions to ${p.label}`, onPress: directions, testID: 'telegraph-kind-location-directions' } : null}
+    />
+  );
+}
+
 /**
  * §8.1 / §1.3 Act — a LOCATION message becomes navigation.
  *
@@ -231,12 +245,8 @@ export function TypedMessageRenderer({
 export function locationDestination(p: unknown, nowMs: number = Date.now()): MapsPlace | null {
   const o = p !== null && typeof p === 'object' ? (p as Record<string, unknown>) : null;
   const label = typeof o?.label === 'string' ? o.label.trim() : '';
-  if (!label) return null;
-  // A scoped share that has ENDED is not sharing its coordinates any more: only
-  // the label is handed on (verifier, T6's gap).
-  const endsMs = typeof o?.expiresAt === 'string' ? Date.parse(o.expiresAt) : NaN;
-  const ended = Number.isFinite(endsMs) && endsMs <= nowMs;
-  const exact = !ended && o?.precision === 'exact' && typeof o.lat === 'number' && typeof o.lng === 'number'
+  if (!label || locationEnded(o?.expiresAt, nowMs)) return null;
+  const exact = o?.precision === 'exact' && typeof o.lat === 'number' && typeof o.lng === 'number'
     && Number.isFinite(o.lat) && Number.isFinite(o.lng);
   const area = typeof o?.approximateLabel === 'string' && o.approximateLabel.trim() ? o.approximateLabel.trim() : null;
   return exact

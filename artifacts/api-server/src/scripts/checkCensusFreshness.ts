@@ -2722,7 +2722,7 @@ const CENSUS_SCOPE: Record<string, string[]> = {
     // WIDENED 2026-10-10 by lane T-REL (§75): T219's live block scope suite.
     "artifacts/api-server/src/test/telegraphLiveBlockScope.test.ts",
     // WIDENED 2026-10-10 by lane T-REL (§76): PR-TREL-5 read-path helper and its suite.
-    "artifacts/api-server/src/services/telegraph/locationAcrossBlocks.ts",
+    "artifacts/api-server/src/services/telegraph/locationAcrossBlocks.ts", "artifacts/api-server/src/lib/circlePresenceExpiry.ts",
     "artifacts/api-server/src/test/telegraphLocationAcrossBlocks.test.ts",
     // WIDENED 2026-10-11 by lane tg-rides (§81.6): T107's request-identity migration and its real-database race suite.
     "artifacts/api-server/src/migrations/3748_telegraph_ride_proposal_identity_unique.sql",
@@ -3153,7 +3153,7 @@ const CENSUS_SCOPE: Record<string, string[]> = {
     // against `read`/`resolve`/`clear`, so a fifth caller — or a first reader —
     // must age this census. Two are already watched (mapAggregation,
     // locateFriendsSession); these are the other two.
-    "artifacts/api-server/src/lib/circleResponseShaper.ts",
+    "artifacts/api-server/src/lib/circleResponseShaper.ts", "artifacts/api-server/src/lib/circlePresenceExpiry.ts",
     "artifacts/api-server/src/domain/trips/services/TripCrewLocationService.ts",
     // Cited by §15.5 as NEW modules in other censuses' scopes — but they are
     // sensing subject matter (grounding envelope, session revocation reach,

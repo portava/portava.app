@@ -13,6 +13,7 @@
  *     status is still 'active' in the DB. A share without one is over (owner, 27 December 2026).
  *   - The recipient view never returns raw lat/lng; only approximate area is returned.
  */
+import { refusedOwners } from "../../lib/contentOwnerAccounts.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto"; import { logger as rootLogger } from "../../lib/logger"; import { migrationContracts } from "../../lib/capability/v2MigrationContracts.js";
 import { nameVisibilitySet, presentedName, resolveHandle } from "../../lib/publicIdentity.js";
@@ -312,7 +313,7 @@ type GrantRefusal = { error: "not_found" | "forbidden" | "expired" | "stopped" |
 /** The share with the session and the contact it depends on, read by ONE statement. */
 const GRANT_SELECT =
   "*, " +
-  "session:safe_return_sessions!safe_return_live_shares_session_id_fkey(user_id, status, live_share_enabled), " +
+  "session:safe_return_sessions!safe_return_live_shares_session_id_fkey(user_id, status, closed_at, live_share_enabled), " +
   "contact:safe_return_contacts!safe_return_live_shares_recipient_contact_id_fkey(session_id, contact_user_id, can_receive_live_location)";
 
 /**
@@ -395,7 +396,7 @@ export async function readCurrentGrant(
 
   if (!session) return { error: "not_found" };
   if (session.user_id !== share.userId || session.live_share_enabled !== true) return { error: "forbidden" };
-  if (!sessionCarriesLiveShare(session.status)) return { error: "stopped" };
+  if (session.closed_at != null || !sessionCarriesLiveShare(session.status)) return { error: "stopped" };
 
   if (
     !contact ||
@@ -410,12 +411,19 @@ export async function readCurrentGrant(
   // on both passes, so one made while the area was being read counts. Answered
   // as any other refusal: the caller is not told that a block exists.
   if (callerUserId !== share.userId) {
-    const blocked = await fetchBlockedSet(db, share.userId);
-    if (!blocked) return { error: "unavailable" };
-    if (blocked.has(callerUserId)) return { error: "forbidden" };
+    // Bearer authentication only checks the caller. The traveler's suspension
+    // must also close this grant, including during an in-flight area read.
+    const [blocked, refused] = await Promise.all([
+      fetchBlockedSet(db, share.userId),
+      refusedOwners(db, null, [share.userId, callerUserId], logger, "Safe Return live share"),
+    ]);
+    if (!blocked || [...refused.values()].includes("owner_unreadable")) return { error: "unavailable" };
+    if (refused.size || blocked.has(callerUserId)) return { error: "forbidden" };
   }
 
-  return { share, nowMs };
+  const checkedAt = Date.now();
+  if (Date.parse(share.expiresAt) <= checkedAt) return { error: "expired" };
+  return { share, nowMs: checkedAt };
 }
 
 /**

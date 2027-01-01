@@ -29,6 +29,7 @@
  * again" instead of "you are not on this trip" now has something to read.
  */
 
+import { circlePresenceExpired, withoutEndedPlace } from "./circlePresenceExpiry.js";
 import { isKillSwitchEngaged } from "./featureFlags.js";
 import { isBlockedBetween } from "./blockGuard.js"; import { exclusions, isExcluded, readBlockExclusions } from "./exclusionSet.js"; import { whoMayHearOfEvent } from "./eventViewAccess.js"; import { retainedAccessOf } from "./tripRetainedRecordGuard.js"; import { askOwners } from "./contentOwnerAccounts.js";
 import { errorText, logger as rootLogger } from "./logger.js";
@@ -335,7 +336,7 @@ export async function canViewCirclePresence(
     };
 
     // Hard expiry
-    if (row.expires_at && new Date(row.expires_at) <= new Date()) {
+    if (circlePresenceExpired(row)) {
       return { allowed: false, reason: "presence_expired" };
     }
 
@@ -348,7 +349,7 @@ export async function canViewCirclePresence(
     return {
       allowed: true,
       isStale,
-      presenceRow: presenceRow as Record<string, any>,
+      presenceRow: withoutEndedPlace(presenceRow as Record<string, any>),
       visibilityMode: effectiveVisibilityMode,
     };
   }
@@ -646,7 +647,7 @@ export async function canBeSeenByViewersBatch(
       last_seen_at: string;
       stale_after_secs: number;
     };
-    if (row.expires_at && new Date(row.expires_at) <= new Date()) {
+    if (circlePresenceExpired(row)) {
       presenceExpired = true;
     } else {
       const staleThreshold = new Date(
@@ -686,7 +687,7 @@ export async function canBeSeenByViewersBatch(
     out.set(viewerId, {
       allowed: true,
       isStale,
-      presenceRow,
+      presenceRow: presenceRow && withoutEndedPlace(presenceRow),
       visibilityMode: effectiveVisibilityMode,
     });
   }
@@ -935,7 +936,7 @@ export async function canViewCirclePresenceBatch(
         last_seen_at: string;
         stale_after_secs: number;
       };
-      if (row.expires_at && new Date(row.expires_at) <= new Date()) {
+      if (circlePresenceExpired(row)) {
         out.set(targetUserId, { allowed: false, reason: "presence_expired" });
         continue;
       }
@@ -945,7 +946,7 @@ export async function canViewCirclePresenceBatch(
       out.set(targetUserId, {
         allowed: true,
         isStale: staleThreshold < new Date(),
-        presenceRow,
+        presenceRow: withoutEndedPlace(presenceRow),
         visibilityMode: effectiveVisibilityMode,
       });
       continue;

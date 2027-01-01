@@ -198,6 +198,20 @@ describe('a timed location in NOW, where a message has no menu', () => {
     }
   });
 
+  it('removes a visible fallback title and end action as its deadline passes', async () => {
+    jest.useFakeTimers();
+    try {
+      const location = item({ messageId: 'loc-1', senderId: ME, layer: 'NOW', kind: 'LOCATION', title: 'Pier 2',
+        nowReason: 'location_scope', expiresAt: inMinutes(1) });
+      await render(<SemanticLayersStrip threadId="t1" viewerId={ME} messages={[]} initialResponse={layers({ plan: [], now: [location] })} />);
+      expect(screen.getByText('Pier 2')).toBeTruthy();
+      await act(async () => { jest.advanceTimersByTime(60_000); });
+      expect(screen.queryByText('Pier 2')).toBeNull();
+      expect(screen.queryByTestId('telegraph-layer-end-loc-1')).toBeNull();
+      expect(screen.getByText('Location shared, ended')).toBeTruthy();
+    } finally { jest.useRealTimers(); }
+  });
+
   it('when that is not confirmed, the words name its end', async () => {
     await strip(place(ME, inMinutes(240)));
     mockDelete.mockResolvedValueOnce({ ok: false });

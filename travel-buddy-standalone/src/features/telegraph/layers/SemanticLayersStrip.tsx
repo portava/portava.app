@@ -37,11 +37,12 @@
  *
  * A failed layers read draws nothing and hides nothing.
  */
+import { useDeadlineClock } from '../../../hooks/useDeadlineClock.ts';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { makeStripLook, say } from '../ui/look.ts'; import { StripChip } from '../ui/StripChip.tsx';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
-import { TypedMessageRenderer, rendersTypedKind } from '../kinds/TypedMessageRenderer.tsx';
+import { TypedMessageRenderer, locationEnded, rendersTypedKind } from '../kinds/TypedMessageRenderer.tsx';
 import { acknowledgeAnnouncement, respondToAction } from '../coordination/coordinationApi.ts'; import { parseKindEnvelope, type RunningShare } from '../kinds/kindsApi.ts'; import { askToEndShare } from '../kinds/otherShares.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts'; import { senderLine } from '../../../lib/identityLine.ts';
 import {
   PANEL_DRAWN_KINDS,
@@ -144,6 +145,18 @@ export function SemanticLayersStrip({
   }, [initialResponse, load, refreshKey]);
 
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
+  // A place in NOW can outlive the page of messages that held it, and a new read can move only one of the two ends: both count.
+  const locationEnds = useMemo(() => {
+    const ends = new Map<string, (string | null | undefined)[]>();
+    for (const item of layers ? [...layers.now, ...layers.plan] : []) {
+      if (item.kind !== 'LOCATION' && item.nowReason !== 'location_scope') continue;
+      const m = byId.get(item.messageId);
+      const said = m && parseKindEnvelope(m.msgType ?? null, m.body ?? null)?.payload?.expiresAt;
+      ends.set(item.messageId, [item.expiresAt, said == null || typeof said === 'string' ? said : 'invalid']);
+    }
+    return ends;
+  }, [layers, byId]);
+  const clock = useDeadlineClock([...locationEnds.values()].flat());
   const layered = useMemo(() => layeredStreamIds(layers, new Set(byId.keys())), [layers, byId]);
   const layeredKey = [...layered].sort().join(',');
   const notifyRef = useRef(onLayeredIdsChange);
@@ -182,6 +195,13 @@ export function SemanticLayersStrip({
 
   const draw = (item: LayerItemView) => {
     const m = byId.get(item.messageId);
+    if (locationEnds.get(item.messageId)?.some((end) => locationEnded(end, clock)) || (item.nowReason === 'location_scope' && !m && !item.expiresAt)) {
+      return (
+        <View key={item.messageId} style={styles.row} testID={`telegraph-layer-item-${item.messageId}`}>
+          <Text style={styles.title}>Location shared, ended</Text>
+        </View>
+      );
+    }
     const mine = viewerId !== null && item.senderId === viewerId; const share = ownShare(item, m, mine), endIt = share && <EndIt share={share} styles={styles} ended={() => { onChanged?.(); if (initialResponse === null) void load(); }} />;
     // R2: a safety item says WHO — the stream it left is where that was said.
     const sender = item.nowReason === 'safety' ? (

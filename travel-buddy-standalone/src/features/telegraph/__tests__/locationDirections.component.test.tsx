@@ -4,7 +4,7 @@
  * app at the precision the SENDER chose, and posts nothing.
  */
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react-native';
+import { act, render, screen, fireEvent } from '@testing-library/react-native';
 
 // NOTE: intentional stub — kindsApi reaches lib/supabase, which builds a client
 // at import time. The renderer and the envelope parser are the real ones.
@@ -45,16 +45,40 @@ describe('a LOCATION message becomes navigation', () => {
     expect(locationDestination({ label: 'Pier 2', precision: 'area', lat: 16.06, lng: 108.24 })).toEqual({ name: 'Pier 2', city: null });
   });
 
-  it('T6 gap (verifier): an EXACT share that has ENDED hands on its label, not its coordinates', () => {
+  it('an expired EXACT share has no navigation destination', () => {
     const now = Date.parse('2026-10-05T20:00:00.000Z');
     expect(locationDestination({ label: 'Pier 2', precision: 'exact', lat: 16.06, lng: 108.24, expiresAt: '2026-10-05T19:00:00.000Z' }, now))
-      .toEqual({ name: 'Pier 2', city: null });
+      .toBeNull();
     expect(locationDestination({ label: 'Pier 2', precision: 'exact', lat: 16.06, lng: 108.24, expiresAt: '2026-10-05T21:00:00.000Z' }, now))
       .toEqual({ name: 'Pier 2', lat: 16.06, lng: 108.24 });
   });
 
   it('F9: only EXACT is exact — a VENUE share with coordinates hands on its label', () => {
     expect(locationDestination({ label: 'Cafe', precision: 'venue', lat: 1, lng: 2 })).toEqual({ name: 'Cafe', city: null });
+  });
+
+  it.each(['area', 'venue', 'exact'])('withdraws %s places on screen at the cutoff and rejects a queued press', async precision => {
+    jest.useFakeTimers();
+    try {
+      const payload = { label: 'Pier 2', approximateLabel: 'Harbor', caption: 'Wharf', precision, lat: 1, lng: 2,
+        expiresAt: new Date(Date.now() + 1000).toISOString() };
+      await render(<TypedMessageRenderer msgType="location" body={env(payload)} mine={false} />);
+      expect(screen.getByText('Pier 2')).toBeTruthy();
+      const button = screen.getByTestId('telegraph-kind-location-directions');
+      // Move the clock without dispatching the timer. A press can be queued
+      // when the visible button is already past its deadline.
+      const before = Date.now();
+      jest.setSystemTime(before + 1000);
+      await fireEvent.press(button);
+      expect(mockedMaps).not.toHaveBeenCalled();
+      jest.setSystemTime(before);
+      await act(async () => { jest.advanceTimersByTime(1000); });
+      expect(screen.getByText('Location shared, ended')).toBeTruthy();
+      expect(screen.queryByText(/Pier 2|Wharf|Harbor|Directions/)).toBeNull();
+      expect(screen.queryByTestId('telegraph-kind-location-directions')).toBeNull();
+      expect(mockedMaps).not.toHaveBeenCalled();
+      expect(locationDestination({ ...payload, expiresAt: 'invalid' })).toBeNull();
+    } finally { jest.useRealTimers(); }
   });
 
   it('no usable label, no Directions', async () => {

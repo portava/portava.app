@@ -28,6 +28,7 @@
  * never selected and never returned — `routes/circle.ts:1-14` states that rule
  * and this route obeys it.
  */
+import { circlePresenceExpired, circlePresenceExpiresAt } from "../lib/circlePresenceExpiry.js";
 import { Router } from "express";
 import type { SupabaseClient } from "@supabase/supabase-js"; import { threadBelongsTo } from "../services/telegraph/threadBelongsTo.js"; import { planTimesById } from "../server/trips/planItemTimes.js"; import { nextShown, storedMs, type ItemTime } from "../domain/trips/services/PlanItemTime.js";
 import { isAcceptedTripMember, isLiveTripMember, requireUser, sendError } from "../lib/http.js"; import { confirmedOnTripNow } from "../services/telegraph/onTripNow.js";
@@ -216,6 +217,7 @@ interface HeaderParticipant {
     venue: string | null;
     checkedIn: boolean;
     stale: boolean;
+    expiresAt: string | null;
   } | null;
   /**
    * WHO this is, as the server presents a person to someone else (census-telegraph
@@ -372,7 +374,7 @@ router.get(
         const { data: presence, error: pErr } = await client
           .from("circle_presence")
           .select(
-            "user_id, status, status_label, approximate_label, venue_label, checked_in, is_stale",
+            "user_id, status, status_label, approximate_label, venue_label, checked_in, is_stale, expires_at, last_seen_at, updated_at",
           )
           .eq("context_type", contextType)
           .eq("context_id", contextId)
@@ -388,12 +390,13 @@ router.get(
             byUser.set(row.user_id as string, row);
           for (const p of participants) {
             const row = byUser.get(p.userId);
-            if (!row || row.status === "paused") continue; // whoever is paused has stopped sharing
+            if (!row || row.status === "paused" || circlePresenceExpired(row)) continue; // whoever is paused has stopped sharing
             p.safePresence = {
               label: row.status_label ?? row.approximate_label ?? null,
               venue: row.venue_label ?? null,
               checkedIn: Boolean(row.checked_in),
               stale: Boolean(row.is_stale),
+              expiresAt: circlePresenceExpiresAt(row),
             };
           }
         }

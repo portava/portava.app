@@ -144,7 +144,7 @@ function makeBoundaryDb(opts: DbOpts = {}) {
     // user_friendships is keyed (user_a, user_b) with the ids sorted; OWNER
     // sorts before VIEWER.
     user_friendships: opts.friends ? [{ user_a: OWNER, user_b: VIEWER }] : [],
-    safe_return_sessions: opts.safetyLink ? [{ id: "sr-1", user_id: VIEWER }] : [],
+    safe_return_sessions: opts.safetyLink ? [{ id: "sr-1", user_id: VIEWER, status: "active", closed_at: null }] : [],
     safe_return_contacts: opts.safetyLink
       ? [{ id: "src-1", session_id: "sr-1", contact_user_id: OWNER }]
       : [],

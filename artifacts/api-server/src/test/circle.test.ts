@@ -809,9 +809,12 @@ describe("GET /circle/contexts/:type/:id/members — access guard", () => {
     assert.equal(member, undefined, "expired presence should not appear");
   });
 
-  it("the moment of the end counts as ended: in the circle, for each guard, and in the own view", async () => {
+  for (const legacy of [true, false]) it(`the moment of the end counts as ended in each guard and own view (legacy undated: ${legacy})`, async () => {
     const END = Date.now() + 60_000, sc = makeClient(VIEWER_ID);
-    state.circlePresence = state.circlePresence.map((p) => p.user_id === TARGET_ID ? { ...p, expires_at: new Date(END).toISOString() } : p);
+    state.circlePresence = state.circlePresence.map((p) => p.user_id === TARGET_ID ? {
+      ...p, expires_at: legacy ? null : new Date(END).toISOString(),
+      ...(legacy ? { last_seen_at: new Date(END - 86_400_000).toISOString() } : {}),
+    } : p);
     const allowed = async () => [
       (await canViewCirclePresence(sc as any, VIEWER_ID, TARGET_ID, "trip", TRIP_ID)).allowed,
       (await canViewCirclePresenceBatch(sc as any, VIEWER_ID, [TARGET_ID], "trip", TRIP_ID)).get(TARGET_ID)?.allowed,
@@ -1075,6 +1078,29 @@ describe("PATCH /circle/contexts/:type/:id/settings — precise_live rejected", 
 });
 
 describe("POST /circle/contexts/:type/:id/check-in", () => {
+  for (const type of ["trip", "event"] as const) it(`undated ${type} needs a new choice after one day`, async () => {
+    const id = type === "trip" ? TRIP_ID : EVENT_ID;
+    if (type === "trip") state.trips[id].end_date = null;
+    else state.events[id].ends_at = null;
+    const path = `/circle/contexts/${type}/${id}`;
+    const now = Date.now();
+    try {
+      mock.timers.enable({ apis: ["Date"], now });
+      const checkin = await req("POST", path + "/check-in", { checkinType: "arrived", venueLabel: "First place" });
+      assert.equal(checkin.status, 201);
+      const own = async () => (await req("GET", path + "/my-presence")).body;
+      assert.equal((await own()).expiresAt, new Date(now + 86_400_000).toISOString());
+      mock.timers.setTime(now + 86_400_000);
+      assert.equal((await own()).presenceAbsent, true);
+      assert.equal((await req("POST", path + "/presence", {})).status, 400);
+      assert.equal((await own()).presenceAbsent, true);
+      const fresh = await req("POST", path + "/presence", { status: "active" });
+      assert.equal(fresh.status, 200);
+      assert.equal(fresh.body.expiresAt, new Date(now + 2 * 86_400_000).toISOString());
+      assert.equal((await own()).venueLabel, null);
+    } finally { mock.timers.reset(); }
+  });
+
   it("creates check-in and updates presence", async () => {
     const r = await req("POST", `/circle/contexts/trip/${TRIP_ID}/check-in`, {
       checkinType: "arrived",

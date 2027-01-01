@@ -650,8 +650,19 @@ describe("GET /threads/:threadId/conversation-header", () => {
     assert.equal(p.safePresence.label, "At the bar");
     assert.equal(p.safePresence.venue, "Bar Bien");
     assert.equal(p.safePresence.checkedIn, true);
+    assert.equal(p.safePresence.expiresAt, new Date(Date.parse(minutes(-5)) + 86_400_000).toISOString());
     assert.equal(JSON.stringify(r.body).includes("needs_help"), false);
     assert.equal(JSON.stringify(r.body).includes("needsHelp"), false);
+  });
+
+  it("a legacy status older than a day leaves no place in a header even after an unrelated update", async () => {
+    const row = useState({ windowsFlag: false, bobPresenceConsent: true })._db.circle_presence![0]!;
+    row.last_seen_at = days(-2);
+    row.updated_at = minutes(-1);
+    const r = await get(`/threads/${THREAD_T}/conversation-header`, ALICE);
+    assert.equal(r.status, 200);
+    assert.equal(r.body.participants[0].safePresence, null);
+    assert.equal(JSON.stringify(r.body).includes("Bar Bien"), false);
   });
 
   it("somebody who is paused has stopped sharing: no presence, no place", async () => {
