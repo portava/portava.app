@@ -728,7 +728,7 @@ export function _resetDiscoveryClientCache(): void {
 
 /**
  * Synchronous cache read — returns a fresh descriptive page for this query or `null` when there is no cached entry.  Use this to paint content
- * immediately before firing a fresh network request.
+ * immediately before firing a fresh network request. `anyAge`: also a page past its four minutes, for who reads again in the background.
  */
 export function getCachedDiscoveryPlaces(
   destination: string,
@@ -736,9 +736,9 @@ export function getCachedDiscoveryPlaces(
   radiusKm: number,
   page = 1,
   intentMode?: DiscoveryIntentMode | null,
-  options?: PageOptions,
+  options?: PageOptions, anyAge = false,
 ): DiscoveryResult | null {
-  return _liveCacheEntry(_discoveryCacheKey(destination, category, radiusKm, page, intentMode, options))?.data ?? null;
+  return _liveCacheEntry(_discoveryCacheKey(destination, category, radiusKm, page, intentMode, options), anyAge)?.data ?? null;
 }
 
 /**
@@ -861,10 +861,10 @@ export async function getDiscoveryPlaces(
     // while this was in flight (a block or dismissal the page may predate).
     const key = _discoveryCacheKey(destination, category, filters.radiusKm, page, filters.intentMode,
       { ...filters, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng, userLat, userLng });
-    const noStore = walk && (res.headers?.get?.('Cache-Control') ?? '').split(',').some(value => // asked of a walk only: every signed-in answer says no-store, to caches on the way; this one is the viewer's own memory
-      ['no-store', 'no-cache'].includes(value.trim().toLowerCase().split('=')[0]));
+    // `Cache-Control` is not asked: every signed-in answer and every walk says no-store, to caches on the way, and this one is the
+    // viewer's own memory. Without the first page of a walk, opening a category took its places out of the sections of For You.
     if (isCurrentDiscoveryScope(lease.scope)) _CLIENT_CACHE.delete(key);
-    if ((!walk || page === 1) && !noStore && !filters.openNow && !refusedEverything(refusal) && isCurrentDiscoveryScope(lease.scope)) {
+    if ((!walk || page === 1) && !filters.openNow && !refusedEverything(refusal) && isCurrentDiscoveryScope(lease.scope)) {
       if (_CLIENT_CACHE.size >= 64) _CLIENT_CACHE.delete(_CLIENT_CACHE.keys().next().value!);
       const descriptive = { ...data, places: data.places.map(place => ({
         ...place, isOpenNow: null, rating: null, avgRating: null,
@@ -1486,11 +1486,11 @@ export function _discoveryClientCacheSizeForTests(): number {
   return _CLIENT_CACHE.size;
 }
 
-/** A cached page, only if it was written in the CURRENT scope; anything else is dropped on sight. */
-function _liveCacheEntry(key: string): { data: DiscoveryResult; at: number; scope: DiscoveryScope } | undefined {
+/** A cached page, only if it was written in the CURRENT scope; anything else is dropped on sight. An old one is held back unless `anyAge`. */
+function _liveCacheEntry(key: string, anyAge = false): { data: DiscoveryResult; at: number; scope: DiscoveryScope } | undefined {
   const entry = _CLIENT_CACHE.get(key);
   if (!entry) return undefined;
-  if (isCurrentDiscoveryScope(entry.scope) && Date.now() - entry.at < CLIENT_CACHE_TTL) return entry;
+  if (isCurrentDiscoveryScope(entry.scope)) return anyAge || Date.now() - entry.at < CLIENT_CACHE_TTL ? entry : undefined;
   _CLIENT_CACHE.delete(key);
   return undefined;
 }

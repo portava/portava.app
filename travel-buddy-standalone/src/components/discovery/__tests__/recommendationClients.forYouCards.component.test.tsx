@@ -26,7 +26,10 @@ jest.mock('../../../services/discovery', () => ({
 // NOTE: intentionally exhaustive — the real module imports Supabase.
 jest.mock('../../../services/compass', () => ({
   postCompassFrontloadEvent: jest.fn(async () => undefined), postCompassContext: jest.fn(async () => undefined),
-  fetchCompassSettings: jest.fn(async () => ({})), fetchCompassPreferences: jest.fn(async () => ({})),
+  fetchCompassSettings: jest.fn(async () => ({})), fetchCompassPreferences: jest.fn(async () => ({})), patchCompassPreferences: jest.fn(async () => ({ ok: true })),
+}));
+jest.mock('../../../services/messagingOwnerRequest.ts', () => ({
+  ...jest.requireActual('../../../services/messagingOwnerRequest.ts'), captureMessagingOwnerRequest: () => ({ ownerId: 'traveler-a', sessionId: 's', isCurrent: () => true, invalidate() {} }),
 }));
 // NOTE: intentional stub — the account is a precondition here.
 jest.mock('../../../context/SessionContext', () => ({ useSession: () => ({ isAuthed: true, userId: 'traveler-a' }) }));
@@ -38,8 +41,10 @@ const mockFeed = jest.fn();
 // NOTE: intentionally exhaustive — the real hook opens the Compass transport.
 jest.mock('../../../hooks/compass/useCompassFeed', () => ({ useCompassFeed: () => mockFeed() }));
 // NOTE: intentionally exhaustive — the real hook fetches community posts.
+const mockNobody = { gems: [], picks: [], places: [] as object[], loading: false, refused: false };
+const mockCommunity = { now: mockNobody };
 jest.mock('../../../hooks/useCommunityDiscovery', () => ({
-  useCommunityDiscovery: () => ({ gems: [], picks: [], places: [], loading: false, refused: false }),
+  useCommunityDiscovery: () => mockCommunity.now,
 }));
 // NOTE: the card and the sheet expose only their add control.
 jest.mock('../PlaceCard', () => {
@@ -53,10 +58,11 @@ jest.mock('../PlaceDetailSheet', () => ({
   PlaceDetailSheet: ({ visible, place, onAddToPlan }: any) => visible && place
     ? require('react').createElement(require('react-native').Pressable, { testID: 'sheet-add', onPress: () => onAddToPlan(place) }) : null,
 }));
+const mockSelect: { current?: (place: object) => void } = {};
 // NOTE: the map hands back the pin it was given, as the real one does.
 jest.mock('../DiscoveryMapView', () => ({
-  DiscoveryMapView: ({ places, onSelectPlace }: any) => require('react').createElement(require('react-native').Pressable,
-    { testID: 'first-pin', onPress: () => onSelectPlace(places[0]) }),
+  DiscoveryMapView: ({ places, onSelectPlace }: any) => (mockSelect.current = onSelectPlace, places).filter((place: any) => place.lat != null).map((place: any, n: number) => require('react').createElement(require('react-native').Pressable,
+    { key: place.id, testID: n === 0 ? 'first-pin' : 'pin:' + place.id, accessibilityLabel: 'pin ' + place.name, onPress: () => onSelectPlace(place) })),
 }));
 const mockMenus = new Map<string, any>();
 const mockLeaving: { id?: string; using?: (id: string) => void } = {};
@@ -98,6 +104,7 @@ jest.mock('../PlaceSkeleton', () => ({ PlaceSkeletonList: Null }));
 jest.mock('../../DiscoveryWall', () => ({ HiddenGemsSection: Null, TravelerPicksSection: Null, prefillSavedPlaceIds: jest.fn() }));
 
 import { ForYouTab } from '../ForYouTab.tsx';
+import { _resetHiddenChoices, hideChoice } from '../../../services/hiddenChoices.ts';
 import { moveAccessibilityFocusTo } from '../../../platform/input-assistance/components/a11yFocus.ts';
 
 const EVENT_ID = '00000000-0000-4000-8000-00000000000e';
@@ -168,6 +175,133 @@ it.each([
   expect(Boolean(screen.queryByTestId('sheet-add'))).toBe(!route);
   push.mockRestore();
   await view.unmount();
+});
+
+describe('the places of the list on the map, with Compass picks on the page', () => {
+  const pick = { id: 'noodles', type: 'place', category: 'cafe', title: 'Compass noodles', data: {} };
+  const picks = (...items: object[]) => ({ compassEnabled: true, refresh: jest.fn(), data: { sections: [{ name: 'for_you', items }], safeItems: [] } });
+  const onMap = () => <ForYouTab destination="Cebu" onAddToPlan={jest.fn()} viewMode="map" />; // a new one each time, or React draws nothing
+  let reader = 0;
+  beforeEach(() => { mockFeed.mockReturnValue(picks(pick)); setDiscoveryViewerFromSession(`map-reader-${++reader}`); }); // what was sent away is kept for each account
+  afterEach(() => { mockCommunity.now = mockNobody; });
+  const pins = () => screen.queryAllByLabelText(/^pin /).map(pin => pin.props.accessibilityLabel);
+
+  it('opens as what it is: a place of the list with its exposure, a pick of Compass without one', async () => {
+    const { view, onAddToPlan } = await mount({ viewMode: 'map' });
+    await act(async () => {});
+    expect(pins()).toEqual(['pin noodles', 'pin bakery']);
+    await fireEvent.press(screen.getByLabelText('pin bakery'));
+    await tap('sheet-add');
+    expect(onAddToPlan).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'bakery', recommendationId: exposure('B'), rankSurface: 'discovery' }));
+    await fireEvent.press(screen.getByLabelText('pin noodles'));
+    await tap('sheet-add');
+    expect(onAddToPlan).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'noodles', rankSurface: null }));
+    await view.unmount();
+  });
+
+  it('does not bring back on the map what was hidden in the list', async () => {
+    const { view } = await mount();
+    await screen.findByText('card:Compass noodles');
+    await act(async () => mockMenus.get('noodles').onDismiss());
+    await view.rerender(onMap());
+    expect(pins()).toEqual(['pin bakery']);
+    await view.unmount();
+  });
+
+  it.each([['its own row', 'db/' + GEM_ID, {}], ['a row of the map data', 'way/7', { canonicalPlaceId: GEM_ID }]])('nor when Compass names the same place in its own way (%s)', async (_which, id, more) => {
+    mockFeed.mockReturnValue(picks({ ...pick, id: 'place:' + GEM_ID }));
+    mockRead.mockResolvedValue({ ok: true, data: page({ ...row(id, exposure('N')), ...more }, row('bakery', exposure('B'))) });
+    const { view } = await mount();
+    await screen.findByText('card:Compass noodles');
+    await act(async () => mockMenus.get('place:' + GEM_ID).onDismiss());
+    await view.rerender(onMap());
+    expect(pins()).toEqual(['pin bakery']);
+    await view.unmount();
+  });
+
+  it('nor after Compass answered again without it, nor after the tab was left, but for another account', async () => {
+    mockFeed.mockReturnValue(picks({ ...pick, id: 'place:' + GEM_ID }));
+    mockRead.mockResolvedValue({ ok: true, data: page(row('db/' + GEM_ID, exposure('N')), { ...row('way/7', exposure('W')), canonicalPlaceId: GEM_ID } as never, row('bakery', exposure('B'))) });
+    const { view } = await mount();
+    await screen.findByText('card:Compass noodles');
+    const menu = mockMenus.get('place:' + GEM_ID);
+    await act(async () => menu.onDismiss());
+    mockFeed.mockReturnValue(picks({ ...pick, id: 'elsewhere' })); // the list of places is not told by Compass
+    await view.rerender(onMap());
+    expect(pins()).toEqual(['pin bakery']);
+    await view.unmount();
+    const again = await mount({ viewMode: 'map' });
+    await act(async () => {});
+    expect(pins()).toEqual(['pin bakery']);
+    mockFeed.mockReturnValue({ data: null, compassEnabled: true, refresh: jest.fn() }); // no answer is no offer
+    await again.view.rerender(onMap());
+    expect(pins()).toEqual(['pin bakery']);
+    mockFeed.mockReturnValue(picks({ ...pick, id: 'place:' + GEM_ID })); // Compass offers it again: it was for now only, or never saved
+    await again.view.rerender(onMap());
+    expect(pins()).toEqual(['pin db/' + GEM_ID, 'pin bakery']);
+    mockFeed.mockReturnValue(picks({ ...pick, id: 'elsewhere' }));
+    await again.view.unmount();
+    menu.onRestore('Could not save it'); // the answer of the server came late: nothing was sent away
+    const restored = await mount({ viewMode: 'map' });
+    await act(async () => {});
+    expect(pins()).toEqual(['pin db/' + GEM_ID, 'pin bakery']);
+    await restored.view.unmount();
+    menu.onDismiss();
+    setDiscoveryViewerFromSession('somebody-else');
+    const other = await mount({ viewMode: 'map' });
+    await act(async () => {});
+    expect(pins()).toEqual(['pin db/' + GEM_ID, 'pin bakery']);
+    await other.view.unmount();
+  });
+
+  it('draws a place once that travelers gave too, and takes both copies away', async () => {
+    mockFeed.mockReturnValue(picks({ ...pick, id: 'place:' + GEM_ID }));
+    mockCommunity.now = { ...mockNobody, places: [row('comm/' + GEM_ID, exposure('C')), row('comm/terrace', exposure('T'))] };
+    mockRead.mockResolvedValue({ ok: true, data: page(row('db/' + GEM_ID, exposure('N')), row('bakery', exposure('B'))) });
+    const { view } = await mount({ viewMode: 'map' });
+    await act(async () => {});
+    expect(pins()).toEqual(['pin db/' + GEM_ID, 'pin bakery', 'pin comm/terrace']);
+    await view.rerender(<ForYouTab destination="Cebu" onAddToPlan={jest.fn()} />);
+    await act(async () => mockMenus.get('place:' + GEM_ID).onDismiss());
+    await view.rerender(onMap());
+    expect(pins()).toEqual(['pin bakery', 'pin comm/terrace']);
+    await view.unmount();
+  });
+
+  it('nor a place that was hidden before the picks came, or one of a hidden kind', async () => {
+    mockFeed.mockReturnValue({ data: null, compassEnabled: false, refresh: jest.fn() });
+    mockRead.mockResolvedValue({ ok: true, data: page(row('noodles', exposure('N')), row('bakery', exposure('B')), { ...row('late bar', exposure('L')), category: 'nightlife' }) });
+    const { view } = await mount();
+    await screen.findByText('card:bakery');
+    await act(async () => mockMenus.get('bakery').onDismiss());
+    mockFeed.mockReturnValue(picks({ ...pick, id: 'elsewhere' }));
+    await view.rerender(onMap());
+    expect(pins()).toEqual(['pin noodles', 'pin late bar']);
+    await act(async () => { await hideChoice('category', 'nightlife'); });
+    expect(pins()).toEqual(['pin noodles']);
+    mockFeed.mockReturnValue(picks({ ...pick, category: 'nightlife' })); // Compass says that the noodles are a bar
+    await view.rerender(<ForYouTab destination="Cebu" onAddToPlan={jest.fn()} viewMode="map" />);
+    expect(pins()).toEqual([]);
+    _resetHiddenChoices();
+    await view.unmount();
+  });
+
+  it('does not open a pick that Compass has replaced since the pin was drawn', async () => {
+    const push = jest.spyOn(router, 'push').mockImplementation(() => {});
+    mockFeed.mockReturnValue(picks(pick, { ...pick, id: EVENT_ID, type: 'event' }));
+    const { view } = await mount({ viewMode: 'map' });
+    await act(async () => {});
+    const late = mockSelect.current!;
+    mockFeed.mockReturnValue(picks({ ...pick, id: 'elsewhere' }));
+    await view.rerender(onMap());
+    await act(async () => { late({ ...row('noodles', exposure('N')) }); late({ ...row(EVENT_ID, exposure('E')) }); });
+    expect(screen.queryByTestId('sheet-add')).toBeNull();
+    expect(push).not.toHaveBeenCalled(); // an event has a page of its own
+    await act(async () => late({ ...row('bakery', exposure('B')) })); // a place of the list does not depend on the picks
+    expect(screen.getByTestId('sheet-add')).toBeTruthy();
+    push.mockRestore();
+    await view.unmount();
+  });
 });
 
 describe('hiding a place painted from the cache', () => {

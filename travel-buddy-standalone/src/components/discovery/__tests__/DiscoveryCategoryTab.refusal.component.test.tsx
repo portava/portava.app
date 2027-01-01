@@ -205,6 +205,19 @@ describe('DiscoveryCategoryTab — a partial answer is not a complete one (§80)
     expect(screen.getByText('Try again')).toBeTruthy();
   });
 
+  it.each([
+    ['refused', { places: [], total: 0, refusal: UPSTREAM_REFUSAL }, [['places']]],
+    ['not answered', null, [['places']]], // its page may have left the memory before this read
+    ['CONTROL: partial', { places: [MOCK_PLACE], total: 1, refusal: PARTIAL_REFUSAL }, []], // it stays in the memory and says so itself
+    ['CONTROL: whole', { places: [MOCK_PLACE], total: 1 }, []],
+  ])('tells the screen about a category whose first page was %s', async (_how, data, told) => {
+    mockGetDiscoveryPlaces.mockResolvedValue(data ? { ok: true, data: { destination: 'Paris', cached: false, ...data } } : { ok: false, error: 'Offline' });
+    const onShort = jest.fn();
+    await render(<DiscoveryCategoryTab category="places" destination="Paris" onSelectPlace={jest.fn()} onAddToPlan={jest.fn()} onShort={onShort} />);
+    await act(async () => {});
+    expect(onShort.mock.calls).toEqual(told);
+  });
+
   it('CONTROL: a complete answer states no incomplete line', async () => {
     await renderTab();
     await waitFor(() => expect(mockGetDiscoveryPlaces).toHaveBeenCalled());

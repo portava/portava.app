@@ -83,7 +83,7 @@ const TABS: HubTab[] = [
   { key: 'transport',  label: 'Transport' },
 ];
 
-const VALID_CATEGORY_KEYS = TABS.map((t) => t.key);
+const VALID_CATEGORY_KEYS = TABS.map((t) => t.key); /** From this age on the pages behind the numbers are read again for the sections of the city, in the background. */ const CITY_PAGES_MS = 4 * 60_000; type TabCounts = Partial<Record<DiscoveryCategory, number>>; /** A number that did not come this time stays as it was; another question starts without any. */ const withNewer = (last: TabCounts, newer: TabCounts): TabCounts => ({ ...last, ...Object.fromEntries(Object.entries(newer).filter(([, count]) => count !== undefined)) });
 
 // ── Context modes ─────────────────────────────────────────────────────────────
 
@@ -442,8 +442,8 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
   const [communityRefreshKey, setCommunityRefreshKey] = useState(0);
   const [categoryCounts, setCategoryCounts] = useState<Partial<Record<DiscoveryCategory, number>>>({});
   const [countsLoading, setCountsLoading] = useState(false);
-  const countsMissing = useRef(false); const [cityRound, setCityRound] = useState<{ short: readonly string[]; counting: boolean }>({ short: [], counting: true }); // the last round left a tab without its count: the next change of tab asks again. What the city sections are told about that round: the categories that did not come whole, kept until the next one
-  const [recount, setRecount] = useState(0); // of its own, so that the open list keeps its filters and its places
+  const countsMissing = useRef(false); const [cityRound, setCityRound] = useState<{ short: readonly string[]; counting: boolean }>({ short: [], counting: true }); // the last round left a tab without its count: the next change of tab asks again. What the city sections are told about that round: the categories that did not come whole, kept until the next one; a list that was refused adds its own
+  const [recount, setRecount] = useState(0); const counted = useRef<{ question: readonly unknown[]; at: number }>({ question: [], at: 0 }); const wantsRound = useCallback((forCity: boolean) => countsMissing.current || (forCity && Date.now() - counted.current.at > CITY_PAGES_MS), []); const askRound = useCallback(() => { counted.current.at = Date.now(); countsMissing.current = false; setRecount((n) => n + 1); }, []); /* asked for counts as begun, so that two who ask at once get one round */ const noteShort = useCallback((category: DiscoveryCategory) => setCityRound((last) => ({ ...last, short: [...last.short, category] })), []); // of its own, so that the open list keeps its filters and its places
   // Count of featured posts fetched on mount — shown in the banner subtitle.
   // Null means loading/unavailable; falls back to the static subtitle.
   const [featuredCount, setFeaturedCount] = useState<number | null>(null);
@@ -703,22 +703,22 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
   // countsLoading keeps the row without numbers until the first count arrives. A
   // tab not counted yet has no number, so none flickers "dimmed" in the meantime.
   useEffect(() => {
-    setCategoryCounts({}); setCityRound({ short: [], counting: true }); countsMissing.current = false;
-    if (!debouncedDestination.trim()) { setCountsLoading(false); return; }
-    setCountsLoading(true);
+    const question = [destination, destinationLat, destinationLng, debouncedDestination, debouncedDestLat, debouncedDestLng, activeFilters, contextMode, effectiveIntentMode, ageFilter, debouncedAgeRange, audienceEpoch]; const same = question.every((part, n) => Object.is(part, counted.current.question[n])); counted.current = { question, at: Date.now() }; // the same question once more: its last numbers stand until newer ones are there
+    if (!same) setCategoryCounts({}); setCityRound({ short: [], counting: true }); countsMissing.current = false;
+    if (!debouncedDestination.trim()) { setCountsLoading(false); return; } if (!same) setCountsLoading(true);
     // Another city was chosen and has not settled: nothing more is asked about the one before it.
     if (destination !== debouncedDestination || destinationLat !== debouncedDestLat || destinationLng !== debouncedDestLng) return;
     const asking = new AbortController(); const { signal } = asking;
     getDiscoveryCategoryCounts(debouncedDestination, effectiveIntentMode ? { ...activeFilters, intentMode: effectiveIntentMode } : activeFilters,
       contextMode, ageFilter, debouncedAgeRange.min, debouncedAgeRange.max, debouncedDestLat, debouncedDestLng, signal, (some) => {
-        if (!signal.aborted && ageDebounceRef.current === null) { setCategoryCounts(some); setCountsLoading(false); } // not while another age is being typed
-      }, (category) => { if (!signal.aborted) setCityRound((last) => ({ ...last, short: [...last.short, category] })); }).then((counts) => {
-      if (!signal.aborted) { setCategoryCounts(counts); setCityRound((last) => ({ ...last, counting: false })); setCountsLoading(false); countsMissing.current = TABS.some((tab) => tab.key !== 'for_you' && counts[tab.key] === undefined); }
+        if (!signal.aborted && ageDebounceRef.current === null) { setCategoryCounts((last) => withNewer(last, some)); setCountsLoading(false); } // not while another age is being typed
+      }, (category) => { if (!signal.aborted) noteShort(category); }).then((counts) => {
+      if (!signal.aborted) { setCategoryCounts((last) => withNewer(last, counts)); setCityRound((last) => ({ ...last, counting: false })); setCountsLoading(false); countsMissing.current = TABS.some((tab) => tab.key !== 'for_you' && counts[tab.key] === undefined); }
     }).catch(() => {
       if (!signal.aborted) { setCityRound({ short: TABS.map((tab) => tab.key), counting: false }); setCountsLoading(false); countsMissing.current = true; }
     });
     return () => asking.abort();
-  }, [destination, destinationLat, destinationLng, debouncedDestination, debouncedDestLat, debouncedDestLng, activeFilters, contextMode, effectiveIntentMode, ageFilter, debouncedAgeRange, audienceEpoch, recount]);
+  }, [destination, destinationLat, destinationLng, debouncedDestination, debouncedDestLat, debouncedDestLng, activeFilters, contextMode, effectiveIntentMode, ageFilter, debouncedAgeRange, audienceEpoch, recount, noteShort]);
 
   // Upgrade to the user's actual trip destination once trips load.
   // Only overrides if the user hasn't set a location yet.
@@ -764,10 +764,10 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
       setActiveTab(cat);
       const sortBy = hasCachedSortForCategory(cat) ? getCachedSortForCategory(cat) : null;
       // The count and place queries depend on filter identity.
-      if (countsMissing.current) setRecount((n) => n + 1);
+      if (wantsRound(cat === 'for_you')) askRound();
       setActiveFilters(prev => (prev.sortBy ?? null) === (sortBy ?? null) ? prev : { ...prev, sortBy });
     }
-  }, [params.category]);
+  }, [params.category, wantsRound, askRound]);
 
   // Switching tabs resets view mode to list. The FROM tab's sort is saved to
   // per-category storage, then the TO tab's last-used sort is restored (null
@@ -779,7 +779,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
     const savedSort = getCachedSortForCategory(key);
     // The same sort is the same question: a new object here would count every category again at each change of tab.
     // That is wanted only after a round that left a tab without its count.
-    if (key !== activeTab && countsMissing.current) setRecount((n) => n + 1);
+    if (key !== activeTab && wantsRound(key === 'for_you')) askRound();
     setActiveFilters((prev) => (prev.sortBy ?? null) === (savedSort ?? null) ? prev : { ...prev, sortBy: savedSort });
   };
 
@@ -801,7 +801,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
   const boardCounts = useMemo(() => (countsLoading ? {} : categoryCounts), [countsLoading, categoryCounts]);
   // The question of the counts above, word for word: their answers are the places that the city sections know.
   const cityPages = useMemo(() => ({
-    radiusKm: activeFilters.radiusKm, ...cityRound, again: () => setRecount((n) => n + 1),
+    radiusKm: activeFilters.radiusKm, ...cityRound, again: (onlyIfOld: boolean) => { if (!onlyIfOld || wantsRound(true)) askRound(); },
     options: { ...activeFilters, contextMode, ageFilter, customMinAge: debouncedAgeRange.min, customMaxAge: debouncedAgeRange.max, lat: debouncedDestLat, lng: debouncedDestLng },
   }), [activeFilters, contextMode, ageFilter, debouncedAgeRange, debouncedDestLat, debouncedDestLng, categoryCounts, cityRound]); // eslint-disable-line react-hooks/exhaustive-deps -- a count that arrived is a page that can be read
 
@@ -1184,7 +1184,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
           <SectionErrorBoundary label={`DiscoveryCategoryTab-${activeTab}`} top={chromeHeight}>
             <DiscoveryCategoryTab
               key={`${audienceEpoch}-${activeTab}-${destination}-${contextMode}-${effectiveIntentMode ?? ''}-${activeFilters.sortBy ?? ''}`}
-              category={activeTab}
+              category={activeTab} onShort={noteShort}
               destination={destination}
               onSelectPlace={handleSelectPlace} openPlaceId={detailVisible ? selectedPlace?.id : null}
               onAddToPlan={handleAddToPlanFromPlace}

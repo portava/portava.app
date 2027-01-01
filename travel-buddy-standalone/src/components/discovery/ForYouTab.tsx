@@ -41,7 +41,7 @@ import { CompassPicksSection } from '../compass/CompassPicksSection.tsx';
 import { CompassTravelerRow } from '../compass/CompassTravelerRow.tsx';
 import { CompassOnboardingCard } from '../compass/CompassOnboardingCard.tsx'; import { DiscoveryOutputKindsRail } from './DiscoveryOutputKindsRail.tsx';  // census-discovery §94 (DC-01): the three output kinds, behind the server's own FALSE flag
 import { SectionErrorBoundary } from './SectionErrorBoundary.tsx';
-import { eachPlaceOnce } from './city/cityPlaces.ts';
+import { bareId, eachPlaceOnce } from './city/cityPlaces.ts';
 import { createScrollTrack, NearScreen } from './city/NearScreen.tsx';
 import { CityNeighborhoods } from './city/CityNeighborhoods.tsx';
 import { CityOpenNow } from './city/CityOpenNow.tsx';
@@ -55,8 +55,8 @@ import { DiscoveryEventPostsRail } from './DiscoveryEventPostsRail.tsx'; import 
 
 /** The question under which the numbers of the tabs were counted. Its answers hold places of every category. */
 export interface CityPages {
-  radiusKm: number; /** The categories whose page the last round could not read whole. It stays after such a page has left the cache. */ short?: readonly string[]; /** That round still goes on. */ counting?: boolean;
-  options: NonNullable<Parameters<typeof getCachedDiscoveryPlaces>[5]>; /** Asks for every page once more. */ again?: () => void;
+  radiusKm: number; /** The categories whose page the last round could not read whole. It counts while the cache holds no page of it, or an old one without the places that somebody gave. */ short?: readonly string[]; /** That round still goes on. */ counting?: boolean;
+  options: NonNullable<Parameters<typeof getCachedDiscoveryPlaces>[5]>; /** Asks for every page once more, or only when the last round is old. */ again?: (onlyIfOld: boolean) => void;
 }
 
 /** An event names its hall as the part of the city, so events do not tell what the parts are. */
@@ -182,7 +182,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
 
   // A corrected recommendation can share its predecessor's entity ID.
   const mark = (item: ForYouItem, action: 'dismiss' | 'restore' | 'more') => {
-    if (item.kind === 'compass' && !page.current()) return;
+    if (item.kind === 'compass' && action === 'restore') sendAway(item.place.id, false); if (item.kind === 'compass' && !page.current()) return; if (item.kind === 'compass' && action === 'dismiss') sendAway(item.place.id, true);
     const write = action === 'more' ? setMore : setDismissed;
     write(previous => {
       const next = new Set([...previous].filter(key => typeof key === 'string' || rows.includes(key)));
@@ -257,13 +257,13 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
 
   // The city sections: every place that this page and its numbers have loaded, once each. No read of their own.
   const [withdrawn, setWithdrawn] = useState<ReadonlySet<string>>(new Set());
-  const { cityPlaces, pagesShort } = useMemo(() => {
+  const { cityPlaces, pagesShort, leftOut } = useMemo(() => {
     const pages = cityPages && destination
-      ? CITY_PAGES.map(category => getCachedDiscoveryPlaces(destination, category, cityPages.radiusKm, 1, intentMode, cityPages.options)) : [];
+      ? CITY_PAGES.map(category => pageOfAnyAge(anyAge => getCachedDiscoveryPlaces(destination, category, cityPages.radiusKm, 1, intentMode, cityPages.options, anyAge))) : [];
     const areas = new Map(community.gems.map(gem => [`comm/${gem.id}`, gem.neighborhood]));
     const given = community.places.map(place => ({ ...place, neighborhood: areas.get(place.id) || null }));
-    return { cityPlaces: eachPlaceOnce(baseline.map(row => row.place), pages.flatMap(page => page?.places ?? []), given).filter(place => !isWithdrawn(place, withdrawn)), pagesShort: pages.some(page => isPartial(page?.refusal)) || CITY_PAGES.some(category => !!cityPages?.short?.includes(category)) };
-  }, [baseline, cityPages, community, destination, intentMode, withdrawn]); const cityPartial = pagesShort || osmPartial || baselineSource === 'refused' || placesError !== null || community.incomplete || community.refused; // DV-83: one of the lists behind the city sections did not come whole
+    return { cityPlaces: eachPlaceOnce(baseline.map(row => row.place), pages.flatMap(page => page?.places ?? []), given).filter(place => !isWithdrawn(place, withdrawn)), pagesShort: pages.some(page => isPartial(page?.refusal)) || CITY_PAGES.some((category, n) => (!pages[n] || pages[n].leftOut) && !!cityPages?.short?.includes(category)), leftOut: pages.some(page => page?.leftOut) };
+  }, [baseline, cityPages, community, destination, intentMode, withdrawn]); const cityPartial = pagesShort || osmPartial || baselineSource === 'refused' || placesError !== null || community.incomplete || community.refused; useEffect(() => { if (leftOut) cityPages?.again?.(true); }, [leftOut]); // eslint-disable-line react-hooks/exhaustive-deps -- asked once, not after each answer: the round of a guest reads no page. DV-83 (cityPartial): one of the lists behind the city sections did not come whole
   useGivenPlaceRecheck(cards, destination ?? null, [...baseline.map(row => row.place), ...communityRead.gems, ...communityRead.picks, ...cityPlaces], (ids) => {
     setItems(prev => prev.filter(row => !isWithdrawn(row.place, ids))); withdrawCommunityCards(ids);
     setWithdrawn(last => new Set([...last, ...ids]));
@@ -279,13 +279,13 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   const [track] = useState(createScrollTrack);
   const follow = useCallback((y: number) => { track.moved(); onListScroll?.(y); }, [track, onListScroll]);
 
-  // All OSM/Compass items + community places unified for DiscoveryMapView.
+  // All OSM/Compass items + community places unified for DiscoveryMapView. A Compass pick has no position, so the places of the list stand beside the picks, each once; what was sent away or hidden stays away.
   const mapPlaces = useMemo<DiscoveryPlace[]>(() => {
-    const osmPlaces = items.map((i) => i.place);
+    const offered = new Set(items.flatMap(row => row.kind === 'compass' ? [bareId(row.place.id)] : [])), away = new Set([...[...sentAway()].filter(id => !offered.has(id)), ...[...dismissed].flatMap(key => typeof key === 'string' ? [bareId(key)] : []), ...rows.filter(row => !items.includes(row)).map(row => bareId(row.place.id))]); const listedPlaces = baseline.filter(row => !isHiddenCard(hidden, fromPlace(row.place))).map(row => row.place);
     // Community places already in DiscoveryPlace shape; DiscoveryMapView
     // filters out those without lat/lng so nulls are safe.
-    return [...osmPlaces, ...community.places];
-  }, [items, community.places]);
+    return [...items.filter(row => row.kind === 'compass').map(row => row.place), ...eachPlaceOnce(listedPlaces, community.places).filter(place => !away.has(bareId(place.id)) && !away.has(place.canonicalPlaceId ?? ''))];
+  }, [rows, items, baseline, dismissed, hidden, community.places]);
 
   // Monotonically-increasing counter so stale async callbacks from an old
   // load() call can detect they've been superseded and bail out safely.
@@ -365,11 +365,11 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
     void load(cachedResult !== null);
     return () => { loadIdRef.current += 1; pageRequest.current?.abort(); };
   }, [load, forYouPde, scopeRevision]); // eslint-disable-line react-hooks/exhaustive-deps
-  useReadOnReturn(() => { void load(true, baseline.filter(row => nobodyGave(row.place))); }, personalized.length === 0, [lat, lng, nearestUserLat, nearestUserLng].some((at) => at != null));  // while Compass's list is the one on the screen, it asks for itself (useCompassFeed)
+  useReadOnReturn(() => { void load(true, baseline.filter(row => nobodyGave(row.place))); }, personalized.length === 0 || viewMode === 'map', [lat, lng, nearestUserLat, nearestUserLng].some((at) => at != null)); useReadOnReturn(() => cityPages?.again?.(true), true, [lat, lng].some((at) => at != null)); // while Compass's list is the one on the screen, it asks for itself (useCompassFeed); the map draws the places of the list too
   const handleRefresh = () => {
     setRefreshing(true); setRailRefreshKey((k) => k + 1);  // census-discovery §94.10: a pull asks the Live-from-events rail again, as its refused copy promises
     load(true);
-    compass.refresh?.(); if (pagesShort) cityPages?.again?.(); // whole pages are not counted again for a pull
+    compass.refresh?.(); cityPages?.again?.(!pagesShort); // whole pages are counted again for a pull only when they are old
     onRefresh?.();
   };
 
@@ -381,16 +381,16 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
         <CardsInViewContext.Provider value={cards}><DiscoveryMapView
           key={destination}
           places={mapPlaces}
-          placesLoading={(loading && source !== 'compass') || community.loading}
+          placesLoading={loading || community.loading}
           placesError={placesError ?? (baselineSource === 'refused' || community.refused ? 'Places did not load' : null)}
           placesPartial={osmPartial || community.incomplete || community.refused}
           onRetryPlaces={handleRefresh}
           onSelectPlace={(p) => {
-            if (source === 'compass' && !page.current()) return;
             // Strip "comm/" prefix so PlaceDetailSheet uses the bare UUID
             // for save/bookmark calls — the prefix only exists for map rendering.
             const id = p.id.startsWith('comm/') ? p.id.slice(5) : p.id;
             const match = id === p.id ? items.find(item => item.place.id === id) : undefined;
+            if (match?.kind === 'compass' && !page.current()) return;
             if (!match || !openOwnPage(match)) setDetail(match ?? { kind: 'osm', place: id === p.id ? p : { ...p, id } });
           }}
           fallbackLat={lat}
@@ -827,4 +827,25 @@ function withoutHidden(community: Community, hidden: HiddenSets): Community {
 function hideableOf(card: ForYouItem | null, community: Community): HideableCard | undefined {
   if (card?.kind !== 'osm') return card ? fromCompass(card.item) : undefined;
   return [...community.gems, ...community.picks].find((one) => one.id === card.place.id)?.hideable ?? fromPlace(card.place);
+}
+
+/** The picks of Compass that this account sent away since the app started. Only Compass is told, and the list of places does
+ *  not ask it, so the map leaves them out by itself, also after the tab was left, until Compass offers one again. */
+let gone: { viewer: unknown; ids: ReadonlySet<string> } = { viewer: undefined, ids: new Set() };
+function sentAway(): ReadonlySet<string> {
+  return gone.viewer === currentDiscoveryScope().viewer ? gone.ids : new Set();
+}
+function sendAway(id: string, away: boolean): void {
+  const ids = new Set(sentAway());
+  if (away) ids.add(bareId(id)); else ids.delete(bareId(id));
+  gone = { viewer: currentDiscoveryScope().viewer, ids };
+}
+
+/** A counted page for the sections of the city. Past its four minutes it still tells of places that nobody gave. Whoever
+ *  gave one may have been blocked since, so those wait for the next round, and `leftOut` says that there are some. */
+function pageOfAnyAge(read: (anyAge: boolean) => ReturnType<typeof getCachedDiscoveryPlaces>) {
+  const fresh = read(false), page = fresh ?? read(true);
+  if (!page) return null;
+  const places = fresh ? page.places : page.places.filter(nobodyGave);
+  return { ...page, places, leftOut: places.length < page.places.length };
 }
