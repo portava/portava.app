@@ -54,7 +54,7 @@ import { requireUser, sendError, requireUserFromToken, getGatedUser, isAccountGa
 import { logger as rootLogger } from "../lib/logger.js"; import { sessionIdFromAccessToken } from "../lib/deviceRevocation.js"; import { presentedDeviceId } from "../lib/preciseLocationDevice.js";
 import {
   subscribe,
-  registerTerminator, PendingStreamWrite,
+  registerTerminator, PendingStreamWrite, PRESENCE_CLASS_EVENTS,
   publishToThread,
   type TelegraphEvent,
 } from "../lib/telegraphEvents";
@@ -312,9 +312,9 @@ router.get("/telegraph/stream", async (req, res) => {
    * through application state a client has to remember to keep.
    */
   let cleanedUp = false;
-  const frame = (id: string | null, event: string, data: unknown, atOnce = false): Promise<boolean> => {
+  const frame = (id: string | null, event: string, data: unknown, atOnce = false, signal = false): Promise<boolean> => {
     const wire = `${id ? `id: ${id}\n` : ""}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-    if (!atOnce) return delivery.enqueue(wire); // true once it is on the socket
+    if (!atOnce) return delivery.enqueue(wire, signal); // true once it is on the socket
     try { if (!closed()) res.write(wire); } catch { /* the socket is closing; the cleanup handlers will run */ }
     return Promise.resolve(true);
   };
@@ -326,7 +326,7 @@ router.get("/telegraph/stream", async (req, res) => {
   });
   const connectedAt = new Date().toISOString();
   void frame(connectedAt, "connected", { userId, ts: connectedAt }, true); // admission was checked just now, and this tells of nothing
-  const send = (evt: TelegraphEvent) => new PendingStreamWrite(frame(evt.ts ?? null, evt.type, evt));
+  const send = (evt: TelegraphEvent) => new PendingStreamWrite(frame(evt.ts ?? null, evt.type, evt, false, PRESENCE_CLASS_EVENTS.has(evt.type)));
 
   const unsubscribe = subscribe(userId, send);
 
