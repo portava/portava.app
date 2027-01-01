@@ -2,7 +2,7 @@
 
 > [Story recovery 4410, 2026-12-22](../qualification/story-recovery/apply-4410.md) — Story sharing adds service-only publication receipts, retry and cancellation RPCs, and encrypted per-account native recovery. Historical scores are unchanged.
 
-> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [completion-work-20261105.md](../media/completion-work-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 415 built and correct, 30 built but wrong, 5 not built, 0 cannot be verified, of 450; see the last section.**
+> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [completion-work-20261105.md](../media/completion-work-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 414 built and correct, 36 built but wrong, 0 not built, 0 cannot be verified, of 450; see the last section.**
 | Field | Value |
 | --- | --- |
 | **Spec** | `docs/specs/Portava_Media_Engineering_Architecture_and_Design_Spec.txt` |
@@ -18463,18 +18463,37 @@ After the upload parts have been removed, a repeated finish can reconstruct the 
 
 The profile cleanup path reads the current avatar and cover before deciding whether a file can go. Memory recovery checks the owner. The postcard editor can recover an attempted note while the saved value stays the same. Each concerns the owner’s existing content and leaves the audience rules in force. See `artifacts/api-server/src/routes/profile.ts:1937#select("avatar_url, cover_photo_url")` and `artifacts/api-server/src/services/passport/PassportMemoryService.ts:130#if (earlier)`.
 
-## Review of the changed files (2026-12-31): statements that are out of date — NO ROW MOVES
+## Review of the changed files (2026-12-31): ONE ROW MOVES — MD86 `C` → `W`
 
 Two hundred and forty-eight counted files changed, most of them with the December 2026 redesign. Each was read from its last reviewed version to today and compared with the rows that rest on it.
-No verdict and no count changes. The earlier text stays as it was written; the sentences below replace it where they differ. Everything was judged from the code. The contrast test was run on 2026-12-31 and passes, 19 of 19. Nothing was run on a device or on a hosted database for this review.
+One verdict changes, MD86. The earlier text stays as it was written; the sentences below replace it where they differ. Everything was judged from the code. The contrast test was run on 2026-12-31 and passes, 19 of 19. Nothing was run on a device or on a hosted database for this review.
 
-**Headline unchanged: 450 = 415 C / 30 W / 5 N / 0 ?.**
+### Headline, restated from the rows
+
+| bucket | §56.7 | 2026-12-31 |
+|---|---:|---:|
+| BUILT-AND-CORRECT | 415 | **414** |
+| BUILT-BUT-WRONG | 35 | **36** |
+| NOT-BUILT | 0 | **0** |
+| CANNOT-VERIFY | 0 | **0** |
+
+414 + 36 + 0 + 0 = 450. CONSTRUCTED 450 / 450 = 100.0 %, unchanged. CORRECT 414 / 450 = 92.0 %.
+The headlines in sections 57 and 58 (lines 18164 and 18336) say 30 `W` and 5 `N`. That was the count before section 53 moved five rows from `N` to `W`, and this review had first repeated it. The rows give the numbers above.
+
+### The row that moves
+
+It was added by a second check on the same day.
+
+| id | was | now | why |
+|---|---|---|---|
+| MD86 | C | **W** | The specification draws the view of a place with "Getting busier" and an arrow, and with a part "What's changing" that holds a curve of the activity. Neither is there. The app sets every trend to steady, because the server does not claim one (`travel-buddy-standalone/src/features/media/services/mediaProjection.ts:577#trend: 'steady',`), and the page of a place shows no trend and no part about what is changing (`travel-buddy-standalone/src/features/media/screens/MediaPlacesScreen.tsx:332#function PlacePicture({`). The rest of the row is built: when the picture was last updated, how strong it is, the perspectives and contributors, the groups and the two actions. This is older than the redesign. **What turns it back:** a trend that rests on evidence and a part about what is changing, or the owner takes both out of the requirement. |
 
 ### Rows whose reason is out of date, and which keep their verdict
 
 - MD285 (line 795, C). A video that fails once says "Video unavailable" at once, and its source is tried again each time somebody comes back to it or its address changes (`travel-buddy-standalone/src/components/media/WatchVideoCell.tsx:112#if (isViewable) setFailed(NOTHING_FAILED);`). It no longer stops for good.
 - MD407 (line 980, C). Media freshness still cannot be "live". The grid has one mark that does not come from it: a small dot that pulses beside the number of events that are on now (`travel-buddy-standalone/src/components/media/roamWeave.ts:86#live: true`, `travel-buddy-standalone/src/components/media/RoamNowLine.tsx:22#{live ? <LiveDot /> : null}`). It follows the times that the hosts gave, and an event without an end counts as on for one hour. It says nothing about a photo or a video.
 - MD415 (line 3345, C). The coloured outline is drawn in every state. The glow beside it is set in the styles, but the card cuts off what lies outside its edge (`travel-buddy-standalone/src/features/media/components/HiddenGemCard.tsx:103#overflow: 'hidden', backgroundColor: '#15201C', elevation: 2 },`), and on an iPhone a shadow lies there. The requirement is a glow or an outline, so the row holds.
+- MD414 (line 992, C). The button that adds a gem still carries the gem icon. On the cards of the gems page the small diamond is rarer since the redesign: with a photo only the wide card draws it, and a tile draws it only when it has no photo (`travel-buddy-standalone/src/features/media/components/HiddenGemCard.tsx:77#{variant === 'row' && gem.imageUrl ?`). The row holds, by less than before.
 - MD403 (lines 11366, 11379, 11114, 11231 and 8293, W). Measured again with the redesign: the five sheets hold 168 pairs (136 asserted, 32 decorative), what they open holds 97 (88 asserted, 7 of them over the picked photo, 9 decorative), and the whole file holds 992 pairs, 929 asserted and passing, 63 decorative, none pinned (`travel-buddy-standalone/src/features/media/__tests__/mediaContrast.test.ts:897#test('every solid-ground and fallback pair meets WCAG AA`). The lists of visible changes in §31.13.15, §33.5 and §33.13.5 show the screens before the redesign. The owner's review on a device has to look at today's screens instead, for example at the header of the Media tab, which is clear over one shade and reads "Roam" in Watch and Gems.
 - MD412 and MD424 (lines 11703, 11916, 11918 and 11945, W). Compass is a white rounded button with its name and leads the rail on ordinary screens. On very low screens, or with phone text larger than 1.3 times, it leads the row of the place instead, and Stamp is then the first control of the rail, without a count (`travel-buddy-standalone/src/components/media/roamBars.ts:123#export function railPlan(`). The signed-in check should include one such phone.
 - MD162 (line 16872, W). The counts of the crowd-flow card are still read only when a served flow could be paired. The NOW page and the list of Places also read the same route once for their pictures, with the name of the city only (`travel-buddy-standalone/src/features/media/hooks/useNowCovers.ts:31#void fetchMediaMap({ city, signal: controller.signal })`).

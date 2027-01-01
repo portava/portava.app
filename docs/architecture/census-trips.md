@@ -1,5 +1,5 @@
 # Portava Trips v4 — Requirement Census
-> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [completion-work-20261105.md](../maps/completion-work-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 336 built and correct, 113 built but wrong, 2 not built, 0 cannot be verified, of 451; see the last section.**
+> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [completion-work-20261105.md](../maps/completion-work-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 335 built and correct, 114 built but wrong, 2 not built, 0 cannot be verified, of 451; see the last section.**
 | Field | Value |
 | --- | --- |
 | **Spec** | `docs/specs/Portava_Trips_Development_Architecture_Spec_v4.txt` |
@@ -12077,18 +12077,27 @@ A concurrent addition can be recognized only through a plan item visible to the 
 
 The inventory records 32 files issuing kernel commands, 85 direct write paths and 113 service and library modules. The newly tracked database suites cover Buddy bookings and administration, events and meetups, layovers, chat decisions and the 4476 update. These tests exercise competing decisions and recovery. Their presence does not establish that every write uses the kernel or that a target database has applied the updates.
 
-## Review of the changed files (2026-12-31): statements that are out of date — NO ROW MOVES
+## Review of the changed files (2026-12-31): ONE ROW MOVES — TR316 `C` → `W`
 
 A hundred and sixty-nine counted files changed, most of them with the December 2026 redesign. Each was read from its last reviewed version to today and compared with the rows that rest on it.
-No verdict and no count changes. The earlier text stays as it was written; the sentences below replace it where they differ. Everything was judged from the code. Nothing was run on a device or on a hosted database for this review.
+One verdict changes, TR316. The earlier text stays as it was written; the sentences below replace it where they differ. Everything was judged from the code. Nothing was run on a device or on a hosted database for this review.
 
-### Headline, unchanged
+### Headline, restated from the rows
 
-451 = 336 C / 113 W / 2 N / 0 X. CONSTRUCTED 449 of 451 = 99.6 %, CORRECT 336 of 451 = 74.5 %.
+| bucket | before | 2026-12-31 |
+|---|---:|---:|
+| BUILT-AND-CORRECT | 336 | **335** |
+| BUILT-BUT-WRONG | 113 | **114** |
+| NOT-BUILT | 2 | **2** |
+| CANNOT-VERIFY | 0 | **0** |
 
-### One row whose reason is out of date, for the owner to confirm
+335 + 114 + 2 + 0 = 451. CONSTRUCTED 449 of 451 = 99.6 %, unchanged. CORRECT 335 of 451 = 74.3 %.
 
-- TR316 (line 1015). The row says "the default and only mode" and gives the order hero, Compass brief, Today, plans, posts. NORMAL is one of three modes now, and the server publishes what belongs to it (`artifacts/api-server/src/domain/trips/services/TripHealth.ts:181#NORMAL: ["discovery", "execution", "social"],`). The page is built of chapters, and their order follows the stage of the trip (`travel-buddy-standalone/src/components/trip/tripChapters.tsx:19#before: ['ready', 'today', 'plan', 'place', 'crew', 'money', 'memories', 'manage'],`, `travel-buddy-standalone/src/components/trip/tripChapters.tsx:20#during: ['today', 'plan', 'crew', 'place', 'ready', 'money', 'memories', 'manage'],`). The Compass brief stands in the chapter about the place, after the plan. It already stood after the plan before the redesign. TR316 stays C while "discovery / execution / social" is read as the list of what a calm trip may show: all three are there and nothing is held back. If the owner reads it as the order of the page, discovery has to come before the plan and the row is W.
+### The row that moves
+
+| id | was | now | why |
+|---|---|---|---|
+| TR316 | C | **W** | Section 17.2 gives NORMAL in the same form as the other two modes: what comes first, "discovery / execution / social". Line 1015 rested on "the default and only mode" and on a page of hero, Compass brief, Today, plans and posts. Both are gone. NORMAL is one of three modes, and the server publishes its list (`artifacts/api-server/src/domain/trips/services/TripHealth.ts:181#NORMAL: ["discovery", "execution", "social"],`), but no page applies it. The Today card returns nothing in this mode (`travel-buddy-standalone/src/features/trips/today/tripToday.ts:175#if (t.attention.mode === 'NORMAL') return null;`), and the chapters of the trip page follow the stage of the trip and put discovery after the plan (`travel-buddy-standalone/src/components/trip/tripChapters.tsx:19#before: ['ready', 'today', 'plan', 'place', 'crew', 'money', 'memories', 'manage'],`, `travel-buddy-standalone/src/components/trip/tripChapters.tsx:20#during: ['today', 'plan', 'crew', 'place', 'ready', 'money', 'memories', 'manage'],`). This census held TR317 at `W` for as long as no page applied its list, and moved it only when one did (lines 6190 and 6255). The same measure gives `W` here. The brief already stood after the plan before the redesign. **What turns it back:** the page puts discovery, execution and social in this order in a calm trip, or the owner reads the line as the list of what a calm trip may show; all three are on the page and nothing is held back. This review first kept the row at `C` with that question; a second check on the same day changed it. |
 
 ### Statements that are out of date, verdicts unmoved
 

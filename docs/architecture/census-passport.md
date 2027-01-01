@@ -1,5 +1,5 @@
 # Portava Passport — Requirement Census
-> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [launch-completion-20261105.md](../trust/launch-completion-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 163 built and correct, 5 built but wrong, 0 not built, 1 cannot be verified, of 169; see the last section.**
+> **2026-11-05 release status:** The grades and percentages below are historical, not a newly measured current architecture percentage. PR822 changes are recorded in [launch-completion-20261105.md](../trust/launch-completion-20261105.md); named-path reconciliation preserves the prior grades without certifying the new release against every requirement. **Current count since 2026-12-31: 162 built and correct, 6 built but wrong, 0 not built, 1 cannot be verified, of 169; see the last section.**
 | Field | Value |
 | --- | --- |
 | **Spec** | `docs/specs/Portava_Passport_Engineering_Architecture_and_Design_Spec.txt` (§1–35), `.docx` original authoritative |
@@ -3105,19 +3105,20 @@ A public Buddy profile now checks account limits and the expiry of immediate ava
 
 A memory retry checks the owner before returning an existing ID. For a nonrepeatable stamp the award engine checks whether the same source already holds it. An unreadable answer leaves the existing award record in place. Neither operation expands the audience for a profile. See `artifacts/api-server/src/services/passport/PassportMemoryService.ts:130#if (earlier)` and `artifacts/api-server/src/services/passport/StampAwardEngine.ts:510#const held = await holdsStampFrom`.
 
-## Review of the changed files (2026-12-31): TWO ROWS MOVE — P130 and P131 `C` → `W`; P129 stays `C`, decided by the owner
+## Review of the changed files (2026-12-31): THREE ROWS MOVE — P17, P130 and P131 `C` → `W`; P129 stays `C`, decided by the owner
 
 Fifty-one counted files changed with the December 2026 redesign. Each was read from its last reviewed version to today and compared with the rows that rest on it.
 The earlier text stays as it was written; the sentences below replace it where they differ. Everything was judged from the code. Nothing was run on a device or on a hosted database for this review.
 
 ### Rows that move
 
-The specification gives each colour a role. The palette decision of 2026-09-14 replaced the purple, navy and indigo of those sentences. It did not touch gold or green.
+The specification gives each colour a role. The palette decision of 2026-09-14 replaced the purple, navy and indigo of those sentences. It did not touch gold or green. P17 has nothing to do with colour; it was added by a second check on the same day.
 
 | id | was | now | why |
 |---|---|---|---|
-| P130 | C | **W** | The clause wants gold for "premium/earned travel identity and collectible stamps". The gold of the Passport palette is still defined, and nothing reads it (`travel-buddy-standalone/src/theme/passportTokens.ts:17#gold:`). The frame of the portrait is orange (`travel-buddy-standalone/src/components/passport/PassportPortrait.tsx:89#frameNew: { borderColor: brand.orange }`), an earned stamp without a picture stands on orange (`travel-buddy-standalone/src/components/passport/StampPlate.tsx:15#backgroundColor: place ? brand.ink : brand.orange`), and its rarity is an orange word (`travel-buddy-standalone/src/components/stamps/StampPage.tsx:184#color: brand.accent`). What is left is the amber of a legendary stamp on the share card and in the "stamp earned" notice, and a yellow ink in some drawn city stamps, which marks nothing as earned. **What turns it back:** gold marks earned stamps or a premium identity again, or the owner decides that orange takes its place. |
-| P131 | C | **W** | The clause names two things: verification and positive trust states. The first holds: the verified mark of a stamp and of a credential is green. The second does not. The Trust page now says so itself: green "is only for what was verified" (`travel-buddy-standalone/src/features/passport/TrustScreen.tsx:21#Green`). Before the redesign the green shield of the summary, the word of a standing and the ticks of what trust unlocks were green. Today the shield is gone, a standing that was worked out is a pill of ink (`travel-buddy-standalone/src/features/passport/TrustScreen.tsx:422#pillOn: { backgroundColor: brand.ink }`) and the ticks are orange (`travel-buddy-standalone/src/features/passport/TrustScreen.tsx:182#<Check size={22} color={brand.strong}`). Only a full factor in the sheet that explains the score is still green. **What turns it back:** green on these states, or the owner decides that green is for verification only. |
+| P17 | C | **W** | The sentence asks for countries, cities, stamps and trips on the home page of the Passport. The owner sees all four. Somebody else sees four other numbers: postcards, countries, cities and followers (`travel-buddy-standalone/app/passport/[username].tsx:409#const visitorStats = [`), and the card draws those in place of its own (`travel-buddy-standalone/src/components/passport/PassportIdentityCard.tsx:244#const stats = overrideStats ?? ownStats;`). Stamps and trips are missing there, although the server sends both to a visitor too (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:368#export interface TravelStats {`) and the picture in the specification shows the stamps beside "Make a Plan" and "Message", the actions of a visitor. This is older than the redesign. **What turns it back:** the Passport of another person shows stamps and trips as well, or the owner decides that postcards and followers stand in their place. |
+| P130 | C | **W** | The clause wants gold for "premium/earned travel identity and collectible stamps". The gold of the Passport palette is still defined, and nothing reads it (`travel-buddy-standalone/src/theme/passportTokens.ts:17#gold:`). An earned stamp without a picture is a plate, of ink for a place and of orange for anything else (`travel-buddy-standalone/src/components/passport/StampPlate.tsx:15#backgroundColor: place ? brand.ink : brand.orange`), and its rarity is an orange word (`travel-buddy-standalone/src/components/stamps/StampPage.tsx:184#color: brand.accent`). Gold is left in the frame that the server draws into the generated picture of an epic or a legendary stamp, in the amber of a legendary stamp on the share card and in the "stamp earned" notice, in the shield of official accounts, which is not something a traveler earns, and in a yellow ink of some drawn city stamps, which marks nothing as earned. The orange frame around a portrait says that a highlight is open and has nothing to do with this row. **What turns it back:** gold marks earned stamps or a premium identity again, or the owner decides that orange takes its place. |
+| P131 | C | **W** | The clause names two things: verification and positive trust states. The first holds in part: the verified mark of a stamp and of a credential is green, while the two marks of a verified person beside the name are ink and orange (`travel-buddy-standalone/src/components/ui/VerifiedStamp.tsx:43#<Circle cx={15} cy={15} r={10.4} fill={brand.orange} />`). The second does not. The Trust page now says so itself: green "is only for what was verified" (`travel-buddy-standalone/src/features/passport/TrustScreen.tsx:21#Green`). Before the redesign the green shield of the summary, the word of a standing and the ticks of what trust unlocks were green. Today the shield is gone, a standing that was worked out is a pill of ink (`travel-buddy-standalone/src/features/passport/TrustScreen.tsx:422#pillOn: { backgroundColor: brand.ink }`) and the ticks are orange (`travel-buddy-standalone/src/features/passport/TrustScreen.tsx:182#<Check size={22} color={brand.strong}`). Only a full factor in the sheet that explains the score is still green. **What turns it back:** green on these states, or the owner decides that green is for verification only. |
 
 ### P129, decided by the owner on 2026-12-31: vermilion
 
@@ -3127,7 +3128,7 @@ The owner was asked which red is the accent of the Passport from now on, with ve
 |---|---|---|---|
 | P129 | C | **C** | The clause gives one colour one role, and the owner has named the colour: vermilion `#FF4D2E` (`travel-buddy-standalone/src/theme/tokens.ts:12#signal: '#FF4D2E'`). It is what the Passport draws, for example the ticket on the identity card (`travel-buddy-standalone/src/components/passport/PassportIdentityCard.tsx:595#backgroundColor: brand.orange }`). A test holds the value and its use there (`travel-buddy-standalone/src/components/passport/__tests__/PassportRatifiedIdentity.decision.component.test.ts:155#describe('P129 — vermilion is the Passport identity accent`). This replaces the seal red of lines 435 and 1242. **What turns this red:** the identity card loses the vermilion, or the owner names another colour. |
 
-The answer names the accent and nothing else. P130 (gold) and P131 (green) stay `W` and wait for the owner. Whether the light orange ground of the identity page goes further than an accent should was not asked; P129 does not depend on it.
+The answer names the accent and nothing else. P130 (gold) and P131 (green) are `W` and wait for the owner. Whether the light orange ground of the identity page goes further than an accent should was not asked; P129 does not depend on it.
 
 What follows is the evidence as it was listed before the decision.
 
@@ -3153,19 +3154,19 @@ What follows is the evidence as it was listed before the decision.
 
 ### Headline, restated from the rows
 
-**169 requirements · 163 BUILT-AND-CORRECT · 5 BUILT-BUT-WRONG · 0 NOT-BUILT · 1 CANNOT-VERIFY.**
-163 + 5 + 0 + 1 = 169. CONSTRUCTED 168 / 169 = 99.4 %, unchanged. CORRECT 163 / 169 = 96.4 %. P129 is counted as `C`, by the decision of the owner.
+**169 requirements · 162 BUILT-AND-CORRECT · 6 BUILT-BUT-WRONG · 0 NOT-BUILT · 1 CANNOT-VERIFY.**
+162 + 6 + 0 + 1 = 169. CONSTRUCTED 168 / 169 = 99.4 %, unchanged. CORRECT 162 / 169 = 95.9 %. P129 is counted as `C`, by the decision of the owner.
 
 | bucket | §37.4 | 2026-12-31 |
 |---|---:|---:|
-| BUILT-AND-CORRECT | 165 | **163** |
-| BUILT-BUT-WRONG | 3 | **5** |
+| BUILT-AND-CORRECT | 165 | **162** |
+| BUILT-BUT-WRONG | 3 | **6** |
 | NOT-BUILT | 0 | **0** |
 | CANNOT-VERIFY | 1 | **1** |
 
 ### Statements that are out of date, verdicts unmoved
 
-- Line 205. On the owner's Passport the band shows all five things. On another person's Passport it shows what the two share and the featured journey, and the travel story above it shows the recent stamps, the next trip and the memories (`travel-buddy-standalone/app/passport/[username].tsx:546#<PassportStory`). P19 stays C.
+- Line 205. On the owner's Passport the band shows four of the five things. It leaves out what two people share, because there is no second person (`travel-buddy-standalone/src/components/passport/PassportHomePreviews.tsx:264#const showSharedContext = !isOwner;`). On another person's Passport it shows what the two share and the featured journey, and the travel story above it shows the recent stamps, the next trip and the memories (`travel-buddy-standalone/app/passport/[username].tsx:546#<PassportStory`). P19 stays C.
 - Line 303. A stamp without a picture and without a city print is a plate with its name, in ink for a place and in orange for everything else (`travel-buddy-standalone/src/components/passport/PassportStampCollection.tsx:120#<StampPlate label={stamp.label}`). There is no colour for each kind any more. P67 stays C.
 - Line 305. Nothing reads the gold values, and the portrait has no gold ring. The requirement says that metallic accents *may* mark earned states, so their absence does not break it. A rarity mark exists as a word. P69 stays C.
 - Line 459. Two places on the public Passport ask whether the viewer is signed in: the menu with Report and Block, and now the number of followers, which opens the list (`travel-buddy-standalone/app/passport/[username].tsx:413#onPress: isAuthed ? () => router.push(`). Neither is one of the actions that the server decides. P138 stays C.
