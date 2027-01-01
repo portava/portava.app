@@ -8552,7 +8552,7 @@
         "artifacts/api-server/src/lib/mapTravelers.ts": "116632ba1e801f68a9a4e2c680f38b372caadc76",
         "artifacts/api-server/src/routes/mapProjection.ts": "fee70d1bca406db673c2c53c1d40b2fe412d9880",
         "artifacts/api-server/src/test/mapProjectionLayers.test.ts": "04def2a9378b801436f02bc43846c8d2f948908a",
-        "travel-buddy-standalone/app/map/__tests__/longPressDispatch.component.test.tsx": "e63206350595cd3fc75ad1ea4303c60a88ef969b",
+        "travel-buddy-standalone/app/map/__tests__/longPressDispatch.component.test.tsx": "8cb45a7b0f4fc1c11b64cd2d8c46ab3cc354ac53",
         "travel-buddy-standalone/app/map/__tests__/mapActionDispatch.component.test.tsx": "b7e5709f13b30b0c6da9e654a76375cf95f16f1e",
         "travel-buddy-standalone/app/map/__tests__/noticesBelowHeader.component.test.tsx": "f1a4b8e546520c1cbe3f283b9dd4de0cf992f5d2",
         "travel-buddy-standalone/app/map/__tests__/projectedPlaces.component.test.tsx": "01ba0e5dfc0a297431e19f8358897bb5bc62ea2f",
@@ -8649,7 +8649,8 @@
       "review20270101bf080467fbjoined": "Compass dismissals now reach Discovery lists and counts, with viewer-specific regression coverage.",
       "review202701010c95751dcbreason": "2027-01-01, the answer of Compass on the map: the question bar asks for 20 results, the most that the server gives, and every drawn result opens with the actions of a pick, an event without Save. Read against M34, M80, M103 and the rows that cite index.tsx and AskCompassBar.tsx; the last section of the census says what is still missing. No verdict moves. compassMapModel.test.ts has one new test, which holds a later result to what a pick offers. routes/compass.ts is watched here from now on, for GET /compass/recommendations alone: its limits and its unused question are what the last section states.",
       "review202701010c95751dcbjoined": "Compass map search answers and opens the result, with coverage for the map, keyboard and list.",
-      "review20270101CompassRoute": "The joined route carries the live read time, refreshes live claims before Ask and strips markup from action labels. Its recommendations handler matches the map review and still returns city results without using the query words."
+      "review20270101CompassRoute": "The joined route carries the live read time, refreshes live claims before Ask and strips markup from action labels. Its recommendations handler matches the map review and still returns city results without using the query words.",
+      "review20270101MapTest": "The long-press fixture is checked against the interaction object, whose actions are required when the object is present. No menu, event, map behavior or expectation changed."
     },
     {
       "census": "census-input-intelligence.md",
