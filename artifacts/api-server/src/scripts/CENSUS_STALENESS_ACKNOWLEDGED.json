@@ -1258,7 +1258,7 @@
         "artifacts/api-server/src/routes/mapProjection.ts": "77a54352bac8af7dd0d2579fe37ca388da3843db",
         "artifacts/api-server/src/routes/mapSearch.ts": "0ff5e194f711de419af5c012f852e11f62d5361d",
         "artifacts/api-server/src/routes/mediaFeed.ts": "b70584ab79b24a133cd2b4eadf9ba08a2a9a6a0a",
-        "artifacts/api-server/src/routes/postcards.ts": "f5e3c5eb0362704d083bc5b525d96eba0024fae0",
+        "artifacts/api-server/src/routes/postcards.ts": "0548502d0c1ea8b12e3bd7b4fc63f10cf8c6d64c",
         "artifacts/api-server/src/routes/trips-expansion.ts": "7b85fce7cb4842b51d8801629e398c13ad2e2f5b",
         "artifacts/api-server/src/routes/wishlist.ts": "26cc8596c3a1d4a76bdb48dab5c131782111fd9d",
         "artifacts/api-server/src/scripts/checkCensusFreshness.ts": "924af73281c1459dae9c4abbef7de537400bfb1a",
@@ -1574,7 +1574,8 @@
       "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test.",
       "review20261231MediaScope": "91ca5b7f3f. The shared freshness script adds the native postcard draft helper and its regression tests to the media scope. The Discovery scope, freshness rules and verdicts are unchanged.",
       "review20270101UploadJoin": "Join of f0949bc778 and 450c6aedca. Both sides were reviewed before; the joined files were read against both: the scope list takes the two native draft files into Media only. No verdict or count changes. The ledger was built again; only one line number in it moved.",
-      "review20270101JoinRepairs": "Suggestions report an unread Rent a Buddy switch and unread Buddy accounts instead of only leaving the Buddies out; nobody more is offered. The city page asks the Buddy search for suggestions, so who switched recommendations off is not shown there. B03 and the launch leg stay as written."
+      "review20270101JoinRepairs": "Suggestions report an unread Rent a Buddy switch and unread Buddy accounts instead of only leaving the Buddies out; nobody more is offered. The city page asks the Buddy search for suggestions, so who switched recommendations off is not shown there. B03 and the launch leg stay as written.",
+      "review20270101Device347": "routes/postcards.ts: a reservation that names the saved upload job gives the same slot on a repeat and renews it, and an unreadable count of slots refuses the reservation. Completion, publication, withdrawal and every read of a postcard are unchanged. NO ROW MOVES."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -4585,7 +4586,7 @@
         "travel-buddy-standalone/src/features/media/services/viewRequest.ts": "6ce4cefa9b0f8e2d0e301f298092587eae0cbdd9",
         "travel-buddy-standalone/src/features/media/types/viewRequest.ts": "4c5d9698c9ce2417cc5ab6af6646aa1897ec3e8b",
         "travel-buddy-standalone/src/components/media/__tests__/MediaMoreMenu.refusal.component.test.tsx": "da08c9c624ea3f6018ef3f66d520b5522cbd3077",
-        "artifacts/api-server/src/test/postcards.test.ts": "eed1e90349e1fc39651846fefe5bbb077376830f",
+        "artifacts/api-server/src/test/postcards.test.ts": "221656cfaf1138617133bb1a930fe45ab5f41478",
         "travel-buddy-standalone/src/components/media/__tests__/WatchRadialMenu.focus.component.test.tsx": "c06b9e0eb48b6dd3b37a0748b61886d20199fbd3",
         "travel-buddy-standalone/app/destinations/[city].tsx": "ef1c991462287bf79857293f43cfed5738f898eb",
         "travel-buddy-standalone/src/services/media/__tests__/storyForeground.component.test.ts": "d2d3e8ec7b291ddd0d6d3db20e8475691f3dbb3e",
@@ -4605,7 +4606,7 @@
         "travel-buddy-standalone/src/services/media/__tests__/mediaUploadTransport.test.ts": "2d74c08e65e8d27c5e106db83c9e91b43494f7d0",
         "travel-buddy-standalone/src/services/media/androidBackgroundUpload.ts": "577f41242f4a8c15f4ef5e9a4c8bc773c182bff7",
         "travel-buddy-standalone/src/services/media/postcardUploadDevice.ts": "06af76a02456af9fcd7179a0c6d1aa956adcdec7",
-        "travel-buddy-standalone/src/services/media/postcardUploadPipeline.ts": "f107dc35cb90b5c3549c15e74e6aafd3a17f9aa3",
+        "travel-buddy-standalone/src/services/media/postcardUploadPipeline.ts": "b784f6bd1b5d82857a0b5dbde22439fce6378d9d",
         "travel-buddy-standalone/src/services/media/resumableUpload.ts": "f7dfef404263b1fa8441c2f66b7bc4366d2280f4",
         "travel-buddy-standalone/src/services/messaging.ts": "fe1397efa7bea09a672c481e04238a223095b01e",
         "travel-buddy-standalone/src/components/media/GridTile.tsx": "27c623eaa7c65645591d1fda1b273a698a2ce51c",
@@ -4694,7 +4695,7 @@
         "travel-buddy-standalone/src/features/media/__tests__/experienceSources.accountChange.component.test.tsx": "49984e0c7405722905943c4ae6ff392396bc0a28",
         "travel-buddy-standalone/src/features/media/__tests__/mediaProjection.test.ts": "916dcda2d917ceac5f1aa6c1fc10e0cbd364d2ec",
         "travel-buddy-standalone/src/services/media/__tests__/fixtures/uploadPhone.mjs": "0feaf1d7bd775069810eb341380611767f3efcac",
-        "travel-buddy-standalone/src/services/media/__tests__/postcardSinglePutRecovery.test.ts": "16723087c3e493ae3395bde59f474febcabaff32",
+        "travel-buddy-standalone/src/services/media/__tests__/postcardSinglePutRecovery.test.ts": "ea7f3eaa8e55ba770d6ca29fc907ce0de749d8da",
         "travel-buddy-standalone/src/services/media/__tests__/postcardUploadDevice.test.ts": "af7f03b877161f3e9d257a70006b7bc5a532590d",
         "travel-buddy-standalone/src/services/media/__tests__/postcardUploadReconnect.test.ts": "580b6d45ed9b87a5659f02dc8c7a99aed4b24325",
         "artifacts/api-server/scripts/required-ci-test-registration.mjs": "698a12aa6b6f241c895dcce33dea34dd2e98b53d",
@@ -4716,7 +4717,7 @@
         "artifacts/api-server/src/routes/mediaFile.ts": "26468197eb81fe3d44cdd0413f8d3e8e45b72a61",
         "artifacts/api-server/src/routes/memories.ts": "2e83634c24e26699cefb1e7f29a255b67195d7f2",
         "artifacts/api-server/src/routes/passport.ts": "41814a995b22f297156dda0364433b714083df95",
-        "artifacts/api-server/src/routes/postcards.ts": "f5e3c5eb0362704d083bc5b525d96eba0024fae0",
+        "artifacts/api-server/src/routes/postcards.ts": "0548502d0c1ea8b12e3bd7b4fc63f10cf8c6d64c",
         "artifacts/api-server/src/routes/posts.ts": "5a8d12206175a5bce53af45ae583f9413fe26185",
         "artifacts/api-server/src/routes/profile.ts": "8ef283e1de388955d005b428971d516317857ffb",
         "artifacts/api-server/src/routes/reports.ts": "7361dced1ed4bc161bc7bb2951c0b2b84c4011fb",
@@ -5236,7 +5237,8 @@
       "review20270101IosExpiredBatch": "ecb5da5ea7. MD284 stays W. The new test forces HTTP 400 on every background PUT, checks a second session on the same slot, compares the staged bytes and checks cleanup and a single assembly. Production upload behavior is unchanged.",
       "review20261231IosPostcardRecovery": "d201f0c05e. Native drafts resolve generated filenames under the current account after an iOS container move. The composer retains the resolved file for publication. The iPhone 13 Pro resumed a private JPEG after an interruption and in-place update, sending only the two missing parts. MD281 stays C and MD284 stays W pending the wider video and device matrix.",
       "review20270101UploadJoin": "Join of f0949bc778 and 450c6aedca. Both sides were reviewed before; the joined files were read against both: the stand-in phone offers the sign-in helper of one side and the native upload bridge of the other; the upload side changes only the comment on MediaUploadResumeSetup, in the layout of the redesign; the upload side changes one comment and keeps a moved native draft as the durable reference, in the redesigned composer; the previews of a browser keep the original one. No verdict or count changes.",
-      "review20270101JoinRepairs": "Resumable parts and OS background transfer ship off again, by the owner\u2019s answer of 27 December; the tests switch them on for their own cases. \u00a737, the activation notes and the review of 31 December say so. MD282 and MD284 stay W. The Media preferences test looks for today\u2019s empty heading."
+      "review20270101JoinRepairs": "Resumable parts and OS background transfer ship off again, by the owner\u2019s answer of 27 December; the tests switch them on for their own cases. \u00a737, the activation notes and the review of 31 December say so. MD282 and MD284 stay W. The Media preferences test looks for today\u2019s empty heading.",
+      "review20270101Device347": "routes/postcards.ts, postcardUploadPipeline.ts and their tests: a saved upload names its job when it reserves. A repeat after a lost answer or an expired URL gets its own slot back instead of a second one, also as the tenth picture; a repeat with another size, of a finished or of a removed slot is refused. An unreadable count of slots refuses the reservation. Line 18443 says it. Background uploads stay off. NO ROW MOVES."
     },
     {
       "census": "census-sensing.md",
@@ -7940,7 +7942,8 @@
         "travel-buddy-standalone/src/features/trips/timeline/TripTimelineConflictsCard.tsx": "11f428f358a655e38ff1308dfab5cbaa8e599f9d",
         "travel-buddy-standalone/src/features/trips/today/TripTodayCard.tsx": "e4df41493b3a36055d929cfa220316ee8ae8e482",
         "artifacts/api-server/src/test/db/fixtures/trailOpenBuddyDisputeProposal.sql": "5d3f97cbcb15f3db2d39213675ec20e28f531523",
-        "artifacts/api-server/src/test/db/fixtures/trailOpenBuddyDisputeRollbackProposal.sql": "208d855e3d54d67145567dfaa3ebdbe7ddd1c5ca"
+        "artifacts/api-server/src/test/db/fixtures/trailOpenBuddyDisputeRollbackProposal.sql": "208d855e3d54d67145567dfaa3ebdbe7ddd1c5ca",
+        "artifacts/api-server/src/test/db/postcardCaptureUpload.db.test.ts": "2e5249bce2535e3ccc03ab021895ce2341259b8c"
       },
       "review20261216ChatSuggestions": "TR5 and shared-plan authority. Trip context still comes from the Trips projection. Add-to-plan rechecks the accepted role, actual trip and existing restrictions before the unchanged kernel and legacy writes. No new payment, command or trip writer. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
@@ -8255,7 +8258,8 @@
       "review20270101RefundClock": "The duplicate payment fixture checks that the simulated provider reached the next second before reporting a later outcome. The transfer, refund and balance assertions are unchanged.",
       "review20270101d8df80e3c1reason": "2027-01-01, the question from the map: GET /compass/recommendations reads the question when it comes from the map, and every other request there takes the path it took; only its text no longer calls an ordinary place a hidden gem. The lines that this census cites in the file are unchanged and stand where they stood. No verdict moves.",
       "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test.",
-      "review20270101JoinRepairs": "The script for chat starts has its warning about an earlier server back, without a change of a statement. Deleted cards in a chat say that they were deleted. Two database suites now also cover notification streams across two servers and eight check-ins at once."
+      "review20270101JoinRepairs": "The script for chat starts has its warning about an earlier server back, without a change of a statement. Deleted cards in a chat say that they were deleted. Two database suites now also cover notification streams across two servers and eight check-ins at once.",
+      "review20270101Device347": "routes/postcards.ts: a reservation that names the saved upload job gives the same slot on a repeat and renews it, and an unreadable count of slots refuses the reservation. Completion, publication, withdrawal and every read of a postcard are unchanged. NO ROW MOVES."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -9891,7 +9895,7 @@
         "artifacts/api-server/src/lib/stateMachines/registry.ts": "b1ace53357b2928fd480dff0508172f32584892c",
         "artifacts/api-server/src/routes/posts.ts": "5a8d12206175a5bce53af45ae583f9413fe26185",
         "artifacts/api-server/src/lib/gateAge.ts": "1ec46240a93a23dfdb0f37ab06f7be13c089c0dc",
-        "artifacts/api-server/src/routes/postcards.ts": "f5e3c5eb0362704d083bc5b525d96eba0024fae0",
+        "artifacts/api-server/src/routes/postcards.ts": "0548502d0c1ea8b12e3bd7b4fc63f10cf8c6d64c",
         "travel-buddy-standalone/src/services/adminUsers.ts": "b41097b34a10aba6c41f38ad49915b595986ee8b",
         "artifacts/api-server/src/lib/trustMaintenanceScheduler.ts": "9d9a96bd42206a623bfa7e27c97489cef13a525d",
         "artifacts/api-server/src/test/adminListHonesty.test.ts": "991804c6098ff6cb48b9a5fa76d9c6f6244d20f4",
@@ -10028,7 +10032,8 @@
       "review20270101c1b0070906joined": "The viewer\u2019s dismissed place can have linked entries in picks, the registry and map data. The combined route and Compass checks now exercise those links.",
       "review20270101d8df80e3c1reason": "2027-01-01, what was sent away in Compass stays away in Discovery. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The lists and the counts now also leave out what the reader sent away for good in Compass, and say so when that list could not be read. What this census says of the file was checked in both versions: no date_of_birth and no loadTravelerIdentity in either, the same two calls of auth.getUser, and the same trust gate at line 3199. The new read is keyed to the signed-in reader, and one person's list changes nobody else's answer, which a test holds. NO ROW MOVES.\n\n2027-01-01, the repairs after the review of the Compass dismissals. routes/discovery.ts was read again from the version reviewed above to the version pinned here. What was sent away is now found by the links between the rows of one place (lib/discoverySentAway.ts), and GET /discovery and the list of travelers' picks say so when a sign-in could not be checked. What this census says of the file was checked in both versions: no date_of_birth and no loadTravelerIdentity in either, the same two calls of auth.getUser, the same four of getGatedUser, the same use of lib/gateAge.ts, and the same trust gate at line 3199. No gate became weaker. NO ROW MOVES. 2027-01-01, the question from the map: GET /compass/recommendations reads the question when it comes from the map, and every other request there takes the path it took; only its text no longer calls an ordinary place a hidden gem. The lines that this census cites in the file are unchanged and stand where they stood. No verdict moves.\n\n2027-01-01, what was sent away is gone from the lists of trends and from the map too. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The function that reads what the reader sent away moved to lib/lastingDismissals.ts, with the same lists and the same names for what could not be read, and a list that hangs now ends after four seconds. What this census says of the file was checked in both versions: no date_of_birth and no loadTravelerIdentity in either, the same two calls of auth.getUser, the same four of getGatedUser, the same use of lib/gateAge.ts, and the same trust gate at line 3199. NO ROW MOVES.",
       "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test.",
-      "review20270101JoinRepairs": "The Buddy search has a suggestion mode that leaves out more people and answers 503 on unread state. Every other answer of the search is the same. No trust rule changes."
+      "review20270101JoinRepairs": "The Buddy search has a suggestion mode that leaves out more people and answers 503 on unread state. Every other answer of the search is the same. No trust rule changes.",
+      "review20270101Device347": "routes/postcards.ts: a reservation that names the saved upload job gives the same slot on a repeat and renews it, and an unreadable count of slots refuses the reservation. Completion, publication, withdrawal and every read of a postcard are unchanged. NO ROW MOVES."
     },
     {
       "census": "census-wall.md",
@@ -10237,7 +10242,7 @@
         "artifacts/api-server/src/lib/inputAssistance/gateway.ts": "2e61cb2f276965ea69c2b226d536745f3fb06f3a",
         "artifacts/api-server/src/lib/media/mediaProjection.ts": "edfbb170fb71fe498292dd04fa38d85b465adba7",
         "artifacts/api-server/src/routes/mediaFeed.ts": "b70584ab79b24a133cd2b4eadf9ba08a2a9a6a0a",
-        "artifacts/api-server/src/routes/postcards.ts": "f5e3c5eb0362704d083bc5b525d96eba0024fae0",
+        "artifacts/api-server/src/routes/postcards.ts": "0548502d0c1ea8b12e3bd7b4fc63f10cf8c6d64c",
         "artifacts/api-server/src/routes/posts.ts": "5a8d12206175a5bce53af45ae583f9413fe26185",
         "artifacts/api-server/src/routes/rentABuddy.ts": "924d2c1463d9a7cdf4b89f9f751b08f6204062f8",
         "artifacts/api-server/src/routes/wall.ts": "13d2470945b7ed26d999370e094d6ee50df3277d",
@@ -10316,7 +10321,8 @@
       "review20270101Combined": "Joined the December 30 integration reviews and the December 31 source census. The dated review at the end of the census records the updated counts. Device and provider tests remain separate.",
       "reviewDec31BackgroundUpload": "5185532c70. The layout edit only explains postcard recovery. It leaves Wall loading, ranking, audience checks and place signals unchanged.",
       "review20270101UploadJoin": "Join of f0949bc778 and 450c6aedca. Both sides were reviewed before; the joined files were read against both: the upload side changes only the comment on MediaUploadResumeSetup, in the layout of the redesign. No verdict or count changes.",
-      "review20270101JoinRepairs": "The Buddy search has a suggestion mode for the city page; the Wall does not use it. The comment about the upload switch in the root layout changes."
+      "review20270101JoinRepairs": "The Buddy search has a suggestion mode for the city page; the Wall does not use it. The comment about the upload switch in the root layout changes.",
+      "review20270101Device347": "routes/postcards.ts: a reservation that names the saved upload job gives the same slot on a repeat and renews it, and an unreadable count of slots refuses the reservation. Completion, publication, withdrawal and every read of a postcard are unchanged. NO ROW MOVES."
     },
     {
       "review20261223Chat15Circles": "Highlight reply replay distinguishes old replies from removals. It does not restore deleted text or certify delivery on another device.",
@@ -11667,7 +11673,7 @@
         "artifacts/api-server/src/routes/airport.ts": "7f3559c7ea2173527d7535db839b042c5601b943",
         "artifacts/api-server/src/routes/hiddenGems.ts": "e3097fb7a0c02b9f0488927c2a3ed68449cbdf12",
         "artifacts/api-server/src/routes/layoverCrewLocation.ts": "b12f4b3d8d3155225a4b8343da12e27343f5f191",
-        "artifacts/api-server/src/routes/postcards.ts": "f5e3c5eb0362704d083bc5b525d96eba0024fae0",
+        "artifacts/api-server/src/routes/postcards.ts": "0548502d0c1ea8b12e3bd7b4fc63f10cf8c6d64c",
         "artifacts/api-server/src/routes/rentABuddy.ts": "924d2c1463d9a7cdf4b89f9f751b08f6204062f8",
         "artifacts/api-server/src/services/airport/LayoverConnectionDetection.ts": "102c1004567d0023eab3d08405152f4b93b43251",
         "artifacts/api-server/src/services/airport/LayoverDepartureFlight.ts": "1308ec6a511ace9bce0f802a4343ac921d8cabcf",
@@ -11958,7 +11964,8 @@
       "review20270101d8df80e3c1reason": "2027-01-01, what was sent away in Compass stays away in Discovery. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The lists and the counts now also leave out what the reader sent away for good in Compass, and say so when that list could not be read. The sentence on the gate of the serve paths rests on layoverGatedPlaces. It was not changed, it has the same calls, and it still comes after the dismissals and before the page is cut, so a layover judges the places that are left. The counts still do not apply a layover, as before. NO ROW MOVES.\n\n2027-01-01, the repairs after the review of the Compass dismissals. routes/discovery.ts was read again from the version reviewed above to the version pinned here. What was sent away is now found by the links between the rows of one place (lib/discoverySentAway.ts), and GET /discovery and the list of travelers' picks say so when a sign-in could not be checked. The sentence on the gate of the serve paths rests on layoverGatedPlaces. It was not changed, it has the same calls, and it still comes after the dismissals and before the page is cut. NO ROW MOVES. 2027-01-01, the question from the map: GET /compass/recommendations reads the question when it comes from the map, and every other request there takes the path it took; only its text no longer calls an ordinary place a hidden gem. The lines that this census cites in the file are unchanged and stand where they stood. No verdict moves.\n\n2027-01-01, what was sent away is gone from the lists of trends and from the map too. routes/discovery.ts was read again from the version reviewed above to the version pinned here. The function that reads what the reader sent away moved to lib/lastingDismissals.ts, with the same lists and the same names for what could not be read, and a list that hangs now ends after four seconds. The sentence on the gate of the serve paths rests on layoverGatedPlaces. It was not changed, it has the same calls, and it still comes after the dismissals and before the page is cut. NO ROW MOVES.",
       "review20270101d8df80e3c1joined": "The joined search follows Claude\u2019s map and trends dismissal rules. It retains the read-time check on live claims, the viewer-specific preview tests, and the optional interaction type in the map test.",
       "review20270101JoinRepairs": "The notification stream ends without a refusal when only its token ran out. The Buddy search has a suggestion mode for the city page. Two Layover tests look for the words that the page shows today. No Layover rule changes.",
-      "review20270101Device278": "LocationContext.tsx: \"Not Now\" on the location sheet is kept for thirty days for the account on this phone, and a feature that needs the location may ask earlier. L164 rests on Layover never reaching this prompt and on the read-only context; both are unchanged. NO ROW MOVES."
+      "review20270101Device278": "LocationContext.tsx: \"Not Now\" on the location sheet is kept for thirty days for the account on this phone, and a feature that needs the location may ask earlier. L164 rests on Layover never reaching this prompt and on the read-only context; both are unchanged. NO ROW MOVES.",
+      "review20270101Device347": "routes/postcards.ts: a reservation that names the saved upload job gives the same slot on a repeat and renews it, and an unreadable count of slots refuses the reservation. Completion, publication, withdrawal and every read of a postcard are unchanged. NO ROW MOVES."
     }
   ],
   "retired": [

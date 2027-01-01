@@ -17,7 +17,7 @@ import { mediaAccountAllowsAccess } from "../lib/mediaAccess.js";
  *  - TODO: server-side thumbnail generation (currently the client uploads a thumbnail frame).
  */
 import { Router, type Request, type Response as ExpressResponse } from 'express';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { requireUser, sendError, safeSecretEquals, tripExists, isAcceptedTripMember } from '../lib/http.js'; import { refuseRetainedTripWrite } from '../lib/tripRetainedRecordGuard.js'; import { isAdmin } from '../lib/requireAdmin.js';
 import { getServiceClient } from '../lib/supabase.js';
@@ -442,7 +442,18 @@ async function createPostcard(req: Request, res: ExpressResponse) {
  * post_media row (status=pending) and returning a signed Supabase Storage URL.
  * Storage path: post-media/{userId}/{postId}/{mediaId}.{ext}
  */
+// A job represents one asset. The existing media PK serializes competing inserts.
+// Scope its UUID to the owner and postcard so an input cannot select another row.
+function slotId(owner: string, post: string, operation: string): string {
+  const bytes = createHash('sha256').update(['postcard-slot-v1', owner, post, operation].join(':').toLowerCase()).digest();
+  bytes[6] = (bytes[6]! & 0x0f) | 0x80; // UUIDv8, application-defined payload
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  return [bytes.subarray(0, 4), bytes.subarray(4, 6), bytes.subarray(6, 8),
+    bytes.subarray(8, 10), bytes.subarray(10, 16)].map(piece => piece.toString('hex')).join('-');
+}
+
 const uploadUrlSchema = z.object({
+  operationId: z.string().uuid().optional(),
   mimeType:      z.string(),
   fileSizeBytes: z.number().int().positive(),
 });
@@ -512,52 +523,51 @@ router.post('/postcards/:id/media/upload-url', async (req, res) => {
   if (!postRow) { sendError(res, 'not_found', 'Postcard not found'); return; }
   if ((postRow as any).author_id !== user.id) { sendError(res, 'forbidden', 'Not your postcard'); return; }
 
-  // Enforce max media per postcard
-  const countRes = await sc
-    .from('post_media')
-    .select('id', { count: 'exact', head: true })
-    .eq('post_id', postId)
-    .neq('processing_status', 'failed');
-  const existingCount = (countRes as any).count ?? 0;
-
-  if (existingCount >= MAX_MEDIA_PER_POSTCARD) {
-    sendError(res, 'invalid_payload', `Maximum ${MAX_MEDIA_PER_POSTCARD} media items per postcard`);
-    return;
-  }
-
-  // Reserve the ID and immutable locator in one write. Never mint upload
-  // authority for a slot whose final path was not durably recorded.
-  const mediaId = randomUUID();
+  const { operationId } = parsed.data;
+  const mediaId = operationId ? slotId(user.id, postId, operationId) : randomUUID();
   const storagePath = `${user.id}/${postId}/${mediaId}.${mimeInfo.ext}`;
-  const { data: mediaRow, error: mediaErr } = await sc
-    .from('post_media')
-    .insert({
-      id:                mediaId,
-      post_id:           postId,
-      user_id:           user.id,
-      media_type:        mimeInfo.mediaType,
-      storage_bucket:    STORAGE_BUCKET,
-      storage_path:      storagePath,
-      public_url:        '',
-      mime_type:         mimeType,
-      file_size_bytes:   fileSizeBytes,
-      processing_status: 'pending',
-      moderation_status: 'pending',
-      sort_order:        existingCount,
-    })
-    .select('id, storage_path')
-    .single();
-
-  if (mediaErr) {
-    req.log.error({ err: mediaErr }, 'postcards: failed to create post_media row');
-    sendError(res, "db_error", "We couldn't prepare your upload. Please try again.", { exposeDetail: true });
-    return;
+  const unavailable = () => sendError(res, "db_error", "We couldn't confirm your upload reservation. Please try again.", { exposeDetail: true });
+  const countRes = await sc.from('post_media').select('id', { count: 'exact', head: true })
+    .eq('post_id', postId).neq('processing_status', 'failed');
+  if (countRes.error || countRes.count == null) { unavailable(); return; }
+  const full = countRes.count >= MAX_MEDIA_PER_POSTCARD;
+  let replay = full;
+  if (!full) {
+    // Reserve the ID and immutable locator in one write. Never replace a row
+    // on conflict, even if the request was retried with different metadata.
+    const { data: mediaRow, error: mediaErr } = await sc.from('post_media')
+      .insert({
+        id: mediaId, post_id: postId, user_id: user.id, media_type: mimeInfo.mediaType,
+        storage_bucket: STORAGE_BUCKET, storage_path: storagePath, public_url: '',
+        mime_type: mimeType, file_size_bytes: fileSizeBytes, processing_status: 'pending',
+        moderation_status: 'pending', sort_order: countRes.count,
+      }).select('id, storage_path').single();
+    if (mediaErr?.code === '23505' && operationId) replay = true;
+    else if (mediaErr || !mediaRow || mediaRow.id !== mediaId || mediaRow.storage_path !== storagePath) {
+      req.log.error({ err: mediaErr }, 'postcards: reservation receipt unconfirmed');
+      unavailable(); return;
+    }
   }
 
-  if (!mediaRow || mediaRow.id !== mediaId || mediaRow.storage_path !== storagePath) {
-    req.log.error({ mediaId }, 'postcards: reservation receipt unconfirmed — refusing upload authority');
-    sendError(res, "db_error", "We couldn't confirm your upload reservation. Please try again.", { exposeDetail: true });
-    return;
+  if (replay) {
+    // A retry for the tenth item must still work after it took the last slot.
+    const prior = operationId ? await sc.from('post_media')
+      .select('id, post_id, user_id, storage_path, storage_bucket, media_type, mime_type, file_size_bytes, processing_status, moderation_status, deleted_at')
+      .eq('id', mediaId).eq('post_id', postId).eq('user_id', user.id).maybeSingle() : null;
+    if (prior?.error) { unavailable(); return; }
+    const row = prior?.data;
+    if (full && !row) {
+      sendError(res, 'invalid_payload', `Maximum ${MAX_MEDIA_PER_POSTCARD} media items per postcard`); return;
+    }
+    if (!row || row.id !== mediaId || row.post_id !== postId || row.user_id !== user.id ||
+        row.storage_path !== storagePath || row.storage_bucket !== STORAGE_BUCKET ||
+        row.media_type !== mimeInfo.mediaType || row.mime_type !== mimeType ||
+        Number(row.file_size_bytes) !== fileSizeBytes || row.deleted_at != null ||
+        row.processing_status !== 'pending' || row.moderation_status !== 'pending') {
+      sendError(res, 'conflict', 'This reservation is no longer available for this file.'); return;
+    }
+    // Revalidate the parent and renew the sweep clock before granting a new URL.
+    if (!(await renewPendingSlot(sc, mediaId)).ok) { unavailable(); return; }
   }
 
   // Generate signed upload URL
@@ -565,9 +575,11 @@ router.post('/postcards/:id/media/upload-url', async (req, res) => {
     .from(STORAGE_BUCKET)
     .createSignedUploadUrl(storagePath);
 
-  if (urlErr) {
+  if (urlErr || !urlData?.signedUrl) {
     req.log.error({ err: urlErr }, 'postcards: failed to create signed upload URL');
-    await sc
+    // A concurrent keyed retry may already be using the slot. Preserve it for
+    // retry or the normal pending-upload sweep if signing is unavailable.
+    if (!operationId) await sc
       .from('post_media')
       .update({ processing_status: 'failed' })
       .eq('id', mediaId)

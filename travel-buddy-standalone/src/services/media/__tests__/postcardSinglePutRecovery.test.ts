@@ -219,3 +219,22 @@ it('a cancel or a changed sign-in during the check is honoured', async () => {
     assert.deepEqual(w.log, ['put:m0:400', 'check:m0', ...(reason === 'cancel' ? ['discard'] : [])]);
   }
 });
+
+it('reuses the durable asset key after losing a reservation and when renewing a URL', async () => {
+  const keys: string[] = [];
+  const w = world({
+    reserveSlot: async (_post, params) => {
+      keys.push(params.operationId);
+      if (keys.length === 1) return { ok: false, retryable: true, message: 'lost response' };
+      return { ok: true, data: { mediaId: 'm1', uploadUrl: 'https://storage.test/m1' } };
+    },
+  });
+  const first = await runPostcardUpload(fresh(), w.deps);
+  assert.equal(first.stage, 'shell');
+  w.puts.push('lost', 403);
+  const resumed = await runPostcardUpload(JSON.parse(JSON.stringify(first)), w.deps);
+  assert.deepEqual(keys, ['job', 'job', 'job']);
+  assert.equal(resumed.stage, 'done');
+  assert.deepEqual([...w.stored], ['m1']);
+  assert.equal(w.log.filter(x => x === 'publish').length, 1);
+});
