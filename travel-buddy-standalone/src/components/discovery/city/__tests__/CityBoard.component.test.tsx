@@ -6,10 +6,15 @@
 import React from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import { CityBoard } from '../CityBoard.tsx';
+import { getDiscoveryCategoryCounts } from '../../../../services/discovery.ts';
 
 let mockFlags: Record<string, boolean>;
 // NOTE: intentionally exhaustive, the provider fetches the flags; each case sets its own.
 jest.mock('../../../../context/FeatureFlagsContext', () => ({ useFeatureFlags: () => ({ isEnabled: (key: string) => mockFlags[key] === true }) }));
+// NOTE: intentionally exhaustive, the counts service loads the Supabase client and never uses it here.
+jest.mock('../../../../lib/supabase', () => ({ supabase: {}, isSupabaseConfigured: false }));
+// NOTE: intentionally exhaustive, the token is all that the service reads from this module.
+jest.mock('../../../../services/apiToken', () => ({ freshToken: async () => 'tok-123' }));
 
 const onCategory = jest.fn(), onNavigate = jest.fn(), onLayover = jest.fn();
 const board = (counts: React.ComponentProps<typeof CityBoard>['counts'] = {}) => <CityBoard city="Tokyo" counts={counts} onCategory={onCategory} onNavigate={onNavigate} onLayover={onLayover} />;
@@ -24,6 +29,30 @@ it('shows the number of each category that was counted, and no number for one th
   for (const [tile, name] of [['nightlife', 'Go out'], ['activities', 'Parks and play'], ['transport', 'Get around']]) {
     expect(screen.getByTestId(`city-board-${tile}`).props.accessibilityLabel).toBe(name);
   }
+});
+
+it('says "None listed yet" only where every source answered', async () => {
+  const refusal = { class: 'upstream_unavailable', code: 'overpass_unavailable', route: 'GET /discovery', coverage: 'partial', failedSources: ['overpass'] };
+  const answers: Record<string, object> = { food: { total: 0, refusal }, nightlife: { total: 7, refusal }, beaches: { total: 0 } };
+  const realFetch = global.fetch, realBase = process.env.EXPO_PUBLIC_API_BASE_URL;
+  process.env.EXPO_PUBLIC_API_BASE_URL = 'http://api.test';
+  global.fetch = jest.fn(async (url: string) => {
+    const body = { places: [], ...(answers[new URL(url).searchParams.get('category') ?? ''] ?? { total: 3 }) };
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }) as unknown as typeof fetch;
+  try {
+    await render(board(await getDiscoveryCategoryCounts('Tokyo')));
+  } finally {
+    global.fetch = realFetch;
+    if (realBase === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL; else process.env.EXPO_PUBLIC_API_BASE_URL = realBase;
+  }
+  // A source failed and the others held nothing: the tile has its name and nothing else.
+  expect(screen.getByTestId('city-board-food').props.accessibilityLabel).toBe('Eat');
+  expect(within(screen.getByTestId('city-board-food')).queryByText('None listed yet')).toBeNull();
+  // A source failed and the others held places: these are real.
+  expect(within(screen.getByTestId('city-board-nightlife')).getByText('7 places')).toBeTruthy();
+  // Every source answered, and there is nothing.
+  expect(within(screen.getByTestId('city-board-beaches')).getByText('None listed yet')).toBeTruthy();
 });
 
 it('opens the tab of each category', async () => {

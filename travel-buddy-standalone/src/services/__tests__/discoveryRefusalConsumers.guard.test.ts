@@ -202,8 +202,8 @@ const CONSUMERS: Record<string, Consumer> = {
   'app/(tabs)/discovery.tsx': {
     uses: ['getDiscoveryCategoryCounts'],
     branches: ['const isEmpty = !countsLoading && count !== undefined && count === 0;'],
-    proofs: [{ file: 'src/services/__tests__/discovery.refusal.component.test.tsx', mentions: 'OMITS a refused category rather than reporting it as a real zero' }],
-    partial: 'n/a — a count badge, not a list: the service omits a failed category and the badge renders an absent key as no count',
+    proofs: [{ file: 'src/services/__tests__/discovery.refusal.component.test.tsx', mentions: 'OMITS a refused category rather than reporting it as a real zero' }, { file: 'src/components/discovery/city/__tests__/CityBoard.component.test.tsx', mentions: 'says "None listed yet" only where every source answered' }],
+    partial: 'n/a — a count on a tab and on a tile of the city board, not a list: the service omits a failed category and the 0 of a partial answer, and an absent key is rendered as no count',
     partialBranches: [],
   },
 };
