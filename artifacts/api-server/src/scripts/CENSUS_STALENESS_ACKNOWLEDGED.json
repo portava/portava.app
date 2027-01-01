@@ -7083,7 +7083,7 @@
         "artifacts/api-server/src/test/db/fixtures/rabDuplicateDecisionsProposal.sql": "0268f2a5b0de26acb06314aed39ae3da57c37f4c",
         "artifacts/api-server/src/test/db/fixtures/rabDuplicateDecisionsRollbackProposal.sql": "17af5fcff6ac9d93eeea867309894311a03b410a",
         "artifacts/api-server/src/test/db/rabChangeFinance.db.test.ts": "1fdd7fdc19ea7dd0422a32bd50ed443c66393caf",
-        "artifacts/api-server/src/test/db/rabDuplicateDecisions.db.test.ts": "823976016bbe190e63a2b4ad24f36c9912992ee8",
+        "artifacts/api-server/src/test/db/rabDuplicateDecisions.db.test.ts": "06fe3683624ac3a1a1a3646ac99bec9621869876",
         "artifacts/api-server/src/test/db/rabFinanceRollbackProposals.db.test.ts": "d33019d01e5499495233db82cf18c9cad41b4051",
         "artifacts/api-server/src/test/db/bookingSupplementaryCapture.db.test.ts": "81cbd97c5470e9fc1ed01d8dca1831ab6c1de5af",
         "artifacts/api-server/src/test/db/bookingCoordinatorCycle.db.test.ts": "ecf8bb1e1665985ef08304e7e8ad456cbeb62694",
@@ -8154,7 +8154,8 @@
       "review20270101hostedStructureChecks": "The integrated 4463 table must exist. The test checks all three columns and distinguishes the two unnumbered proposals from unavailable vector tables.",
       "review20270101RetiredNames": "The two numbered test fixture paths were removed. The same SQL is pinned under the two trailOpenBuddyDispute proposal fixture names. Reintroducing either old path must trigger review.",
       "review20270101201d0026c9reason": "\u2500\u2500 2027-01-01, overlapping pins \u2500\u2500 EntityMarkers.tsx, compared with 513afaa76a. Three things changed: the pin of a safety notice is drawn in front of the others, the question whether an entity is drawn as a pin moved to pinName.ts, where the map screen asks it too, and the file tells the screen which Buddies stand in one bubble. What is drawn of a given list is the same. The two functions that the census cites, the ring that says how old the position of a crew member is and the spoken name of that pin, are unchanged, and their lines did not move. On the map of a trip the pins are now judged against each other: one that overlaps another of higher rank gives way and keeps its card. A stop of the trip has no pin there and takes no room, and the marker of the viewer's own layover is not asked and stays. NO ROW MOVES.",
-      "review20270101201d0026c9joined": "The filtered map checks adjacent pins together and uses the same marker dimensions for the label and its press target."
+      "review20270101201d0026c9joined": "The filtered map checks adjacent pins together and uses the same marker dimensions for the label and its press target.",
+      "review20270101RefundClock": "The duplicate payment fixture checks that the simulated provider reached the next second before reporting a later outcome. The transfer, refund and balance assertions are unchanged."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",

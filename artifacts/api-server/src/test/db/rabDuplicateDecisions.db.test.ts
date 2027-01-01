@@ -39,6 +39,33 @@ type Json = Record<string, any>;
 const PROPOSAL = readFileSync(new URL("./fixtures/rabDuplicateDecisionsProposal.sql", import.meta.url), "utf8");
 const WHY = "Compared both charges at Stripe";
 
+// Stripe events use whole seconds. A failed refund wins a tie, so an early timer
+// callback cannot be taken as evidence that the next success is newer.
+async function nextProviderSecond(
+  now = Date.now,
+  sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+) {
+  const boundary = (Math.floor(now() / 1000) + 1) * 1000;
+  for (let wake = 0; wake < 5; wake++) {
+    const remaining = boundary - now();
+    if (remaining <= 0) return;
+    await sleep(remaining);
+  }
+  assert.ok(now() >= boundary, "Stripe simulator clock did not reach the next second");
+}
+
+it("the refund clock checks the provider second after an early wake-up", { skip: !HAVE_DB }, async () => {
+  let time = 1499;
+  const waits: number[] = [];
+  await nextProviderSecond(() => time, async (ms) => {
+    waits.push(ms);
+    time += waits.length === 1 ? ms - 1 : ms;
+  });
+  assert.deepEqual(waits, [501, 1]);
+  assert.equal(time, 2000);
+  await assert.rejects(nextProviderSecond(() => time, async () => {}), /clock did not reach/);
+});
+
 // Once on its own, and once with the five proposals of the capture and the price rules that are to be installed with it. Four of
 // those belong to other work and are not on this branch: without them the second round skips, and says so.
 const ALL = ["bookingMaterialChangeProposal", "bookingCaptureOutcomeProposal", "rabDuplicateDecisionsProposal", "rabChangeFinanceProposal", "bookingSupplementaryCaptureProposal", "bookingMaterialChangeFinanceLinkProposal"];
@@ -89,7 +116,12 @@ for (const all of [false, true]) describe(`Finance decides about a booking that 
   /** Finance decides that this refund is not repeated, and how much of it the traveller was paid outside Stripe. */
   const givenUp = async (refundId: string, outside: number, minor = 4400, after: unknown = null) => { const r = await w.one<Json>("SELECT public.rab_close_failed_refund($1,$2,$3,$4,$5,$6)", [fin, refundId, minor, outside, WHY, after]); assert.equal(r["refused"], undefined, JSON.stringify(r)); };
   /** Stripe reports in a later second that this refund was made after all, and the charge counts it again. */
-  const madeAfterAll = async (refundId: string) => { await new Promise((r) => setTimeout(r, 1001 - (Date.now() % 1000))); sim.control.settleRefund(await w.one<string>("SELECT refund_ref FROM public.rent_buddy_payment_refunds WHERE id=$1", [refundId]), "succeeded"); await deliver(); };
+  const madeAfterAll = async (refundId: string) => {
+    const ref = await w.one<string>("SELECT refund_ref FROM public.rent_buddy_payment_refunds WHERE id=$1", [refundId]);
+    await nextProviderSecond();
+    sim.control.settleRefund(ref, "succeeded");
+    await deliver();
+  };
   /** What Stripe was asked to pay this Buddy. */
   const asked = (b: Earned) => sim.requests.filter((r) => r.method === "POST" && r.path === "/v1/payouts" && r.headers["Stripe-Account"] === b.recipient).length;
   const TWICE = "booking_paid_twice";
@@ -987,7 +1019,7 @@ for (const all of [false, true]) describe(`Finance decides about a booking that 
     const all_ = (await refundsOf(b.payment)).at(-1)!;
     assert.deepEqual([sentRefunds() - sent, all_["minor"], await backWith(b.payment), await position(b, b.payment), await reported(b.payment, refund, all_["id"])], [1, 2200, { refunded: 3300, outside: 1100, left: 0 }, { owed: 0, unclear: 0 }, []], f.trouble());
     if (down) {
-      await new Promise((r) => setTimeout(r, 1001 - (Date.now() % 1000))); // in a later second than the refund, as the provider counts
+      await nextProviderSecond(); // in a later second than the refund, as the provider counts
       await settleRef(refund, "failed");
       await givenUp(refund, 1100, 1100, id);
       assert.equal((await f.transfer(refund, 1100, { ...same, afterDecisionId: id })).httpStatus, 200);
@@ -1037,11 +1069,11 @@ for (const all of [false, true]) describe(`Finance decides about a booking that 
     assert.equal((await f.settledMade(refund, 0, { closedBy: id })).httpStatus, 200);
     if (!how.startsWith("somebody")) return assert.deepEqual(await missing(), [{ owed: 0, unclear: 0 }, []]);
     assert.deepEqual(await missing(), [{ owed: 1100, unclear: 0 }, [["full_refund_incomplete", 1100]]]);
-    await new Promise((r) => setTimeout(r, 1001 - (Date.now() % 1000)));
+    await nextProviderSecond();
     sim.control.refundByHand(await w.one<string>("SELECT intent_ref FROM public.rent_buddy_booking_payments WHERE id=$1", [b.payment]), 300);
     await deliver();
     assert.deepEqual(await missing(), [{ owed: 800, unclear: 0 }, [["full_refund_incomplete", 800]]]);
-    await new Promise((r) => setTimeout(r, 1001 - (Date.now() % 1000)));
+    await nextProviderSecond();
     sim.control.nextRefundIs("pending");
     assert.equal((await supports(b, b.payment, 500, "next-part")).httpStatus, 202);
     await deliver();
