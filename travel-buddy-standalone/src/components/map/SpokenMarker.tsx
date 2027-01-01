@@ -36,10 +36,20 @@ export interface SpokenMarkerProps extends Pick<MarkerProps, 'lngLat' | 'offset'
   value?: string | null;
   /** The accessibilityState in it. Not handed to the library, whose `selected` prop selects the annotation. */
   selected?: boolean;
+  /** Drawn on top of every other marker, where two stand at one spot. */
+  front?: boolean;
 }
 
-export function SpokenMarker({ name, value, selected, lngLat, offset, children }: SpokenMarkerProps) {
+/**
+ * Above every other marker on both platforms. iOS stacks markers by 90 minus their latitude, so up to 180, unless a
+ * zIndex is given (MLRNPointAnnotation.m). Android takes it as the height of the view and has 0 for the others
+ * (MLRNMarkerView.kt). A touch follows it on neither of them, but the order in which the markers came to the map
+ * (UIKit's hit test; TouchTargetHelper of React Native). So what stands right behind has to go as well.
+ */
+const FRONT = { zIndex: 1000 };
+
+export function SpokenMarker({ name, value, selected, front, lngLat, offset, children }: SpokenMarkerProps) {
   if (!Marker) return null;
   const spoken = Platform.OS === 'ios' ? { title: name, snippet: [value, selected && 'selected'].filter(Boolean).join(', ') || undefined } : null;
-  return <Marker lngLat={lngLat} offset={offset} {...spoken}>{children}</Marker>;
+  return <Marker lngLat={lngLat} offset={offset} style={front ? FRONT : undefined} {...spoken}>{children}</Marker>;
 }

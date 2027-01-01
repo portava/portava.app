@@ -10,7 +10,7 @@ import { MAP_LAYER_CONFIG, type MapEntity } from '../../types/mapTypes.ts';
 import { objectOf, passportCardPayload } from '../../types/mapCardPayloads.ts';
 import { freshnessLabel } from '../../features/map/truth/liveTruth.ts';
 import { layoverMarker } from '../../features/trips/map/tripLayoverPoints.ts';
-import { mayRenderIdentity, precisionRank, type MapObjectKind } from '../../types/mapObjects.ts';
+import { mayRenderIdentity, precisionRank, type MapObject, type MapObjectKind } from '../../types/mapObjects.ts';
 import { standsForPeople } from '../../features/map/interaction/longPress.ts';
 
 const KIND_NAME: Partial<Record<MapObjectKind, string>> = {
@@ -70,3 +70,11 @@ export function routeStopPin(stop: { id: string; title: string; checkpointStatus
 /** What shares the `places` type and has a pin of its own in EntityMarkers.tsx. */
 const PLACE_PINS: readonly (MapObjectKind | undefined)[] = ['place', 'saved_place', 'memory', 'safety_notice'];
 const SEVERAL: Record<string, string | undefined> = { saved_place: 'Saved places', memory: 'Memories' } satisfies Partial<Record<MapObjectKind, string>>;
+
+/** Whether it is drawn as a pin now. What shares the `places` type was decided by the layers of section 16 before this, and a stamp has no switch. */
+export const hasPin = (entity: MapEntity, enabledLayers: readonly string[]): boolean =>
+  entityPinName(entity) !== null && (entity.type === 'places' || entity.type === 'stamps' || enabledLayers.includes(entity.type));
+
+/** The objects that stand on the map as a pin now, each with the id of its marker. A country of the Passport has no object. */
+export const pinObjects = (entities: readonly MapEntity[], enabledLayers: readonly string[]): MapObject[] =>
+  entities.flatMap((e) => (hasPin(e, enabledLayers) ? objectOf(e) ?? [] : []));

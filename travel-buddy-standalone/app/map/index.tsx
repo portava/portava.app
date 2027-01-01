@@ -47,9 +47,9 @@ import {
   loadEnabledLayers,
 } from '../../src/components/map/MapFilterSheet.tsx';
 import type { MapEntity, ToggleableEntityType, PassportCountryPayload } from '../../src/types/mapTypes.ts';
-import { objectOf, placeCardPayload } from '../../src/types/mapCardPayloads.ts';
+import { objectOf, placeCardPayload } from '../../src/types/mapCardPayloads.ts'; import { pinObjects } from '../../src/components/map/pinName.ts';
 import { MAP_LAYER_CONFIG, TOGGLEABLE_LAYERS, KIND_TO_ENTITY_TYPE, mapObjectsToEntities, compassQuestionAbout } from '../../src/types/mapTypes.ts';
-import { MapCarousel } from '../../src/components/map/MapCarousel.tsx'; import { placesOnMap } from '../../src/components/discovery/mapPlacesLine.ts'; import { isProjectedPlaceEntity } from '../../src/components/map/EntityMarkers.tsx'; import { LIVE_PULSE_HEIGHT, PIN_ACTIONS_HEIGHT, MAP_STATUS_ROOM, mapBottomLayout, shelfParts, TIME_MACHINE_HEIGHT } from '../../src/components/map/mapBottomLayout.ts'; import { fromMapObject, fromPlace, hiddenNow, leaveHidden, NOTHING_HIDDEN, savedChoices, useHiddenChoices, type HiddenSets } from '../../src/services/hiddenChoices.ts';
+import { MapCarousel } from '../../src/components/map/MapCarousel.tsx'; import { placesOnMap } from '../../src/components/discovery/mapPlacesLine.ts'; import { buddyBubbles, isProjectedPlaceEntity } from '../../src/components/map/EntityMarkers.tsx'; import { LIVE_PULSE_HEIGHT, PIN_ACTIONS_HEIGHT, MAP_STATUS_ROOM, mapBottomLayout, shelfParts, TIME_MACHINE_HEIGHT } from '../../src/components/map/mapBottomLayout.ts'; import { fromMapObject, fromPlace, hiddenNow, leaveHidden, NOTHING_HIDDEN, savedChoices, useHiddenChoices, type HiddenSets } from '../../src/services/hiddenChoices.ts';
 import type { MapCarouselRef } from '../../src/components/map/MapCarousel.tsx';
 import { MapStoreProvider, useMapStore, deriveMapCapabilities } from '../../src/stores/mapStore.tsx';
 import {
@@ -76,7 +76,7 @@ import { MapBottomActions } from '../../src/components/map/MapBottomActions.tsx'
 import { LivePulseCard } from '../../src/components/map/LivePulseCard.tsx';
 import { MapHeader, mapHeaderStackOffset } from '../../src/components/map/MapHeader.tsx';
 import { MapFilterChips, MAP_FILTER_CHIPS_HEIGHT } from '../../src/components/map/MapFilterChips.tsx';
-import { homeVisibleObjects, homeChipCounts } from '../../src/features/map/home/homeFilters.ts';
+import { homeVisibleObjects, homeChipCounts, matchesHomeFilter } from '../../src/features/map/home/homeFilters.ts';
 import { useLivePulse } from '../../src/hooks/useLivePulse.ts';
 import { OptimizeTodaySheet } from '../../src/components/map/OptimizeTodaySheet.tsx';
 import {
@@ -177,7 +177,7 @@ import {
   prepareForRender,
   zoomRenderBand,
   isKindVisibleAtBand,
-  compassRecommendationIdsOf,
+  compassRecommendationIdsOf, type ScreenViewport,
 } from '../../src/features/map/render/collision.ts';
 import { filterByLayers } from '../../src/features/map/layers/layerModel.ts';
 import { isZoneKind } from '../../src/features/map/render/zoneStyle.ts';
@@ -1446,7 +1446,7 @@ function FullScreenMapScreenInner() {
    * three to five best next moves". These are the picks as MapObjects, carrying
    * RENDERING_PRIORITY.compass_recommendation and the §6 star treatment.
    */
-  const [compassPicked, setCompassPickObjects] = useState<MapObject[] | null>(null); const compassPickObjects = useMemo(() => (compassPicked && compassFound && compassOverrideEntities && compassFound !== compassOverrideEntities ? compassPicked.filter((o) => compassOverrideEntities.some((e) => rawObjectId(e.id) === rawObjectId(o.id))) : compassPicked), [compassPicked, compassFound, compassOverrideEntities]);
+  const [compassPicked, setCompassPickObjects] = useState<MapObject[] | null>(null); const compassPickObjects = useMemo(() => /* no answer, no picks: coming back to the map ends the search */ (!compassPicked || !compassFound ? null : compassOverrideEntities && compassFound !== compassOverrideEntities ? compassPicked.filter((o) => compassOverrideEntities.some((e) => rawObjectId(e.id) === rawObjectId(o.id))) : compassPicked), [compassPicked, compassFound, compassOverrideEntities]);
 
   // ── Geocode-and-fly ──────────────────────────────────────────────────────────
   // Converts a free-text query to coordinates via Nominatim (free, no API key)
@@ -1674,7 +1674,7 @@ function FullScreenMapScreenInner() {
     return MAP_OBJECT_KINDS.filter((kind) => {
       if (named.has(KIND_TO_ENTITY_TYPE[kind])) return true;
       const layer = layerForKind(kind);
-      return !isAlwaysOnLayer(layer) && effectiveLayerPrefs[layer] === 'on';
+      return !isAlwaysOnLayer(layer) && (effectiveLayerPrefs[layer] === 'on' || (kind === 'saved_place' && effectiveLayerPrefs.relevant_places === 'on')); // else the ordinary pin stood there without the gold one that goes before it
     });
   }, [entityTypes, effectiveLayerPrefs]);
 
@@ -1696,14 +1696,14 @@ function FullScreenMapScreenInner() {
    * upstream of it — this base, the §16 hidden-id set and, decisively, the
    * ENTITY list the marker layer draws from — stayed pinned to the NOW map. So
    * scrubbing to Yesterday drew today's live markers (the entity ids were not
-   * in `pipelineJudgedIds`, so the "pass anything the pipeline never judged"
+   * among those it had judged, so the "pass anything it never judged"
    * escape hatch waved every one of them through) while the historical payload,
    * which has no entity at all, drew nothing. The user saw today and was told
    * it was yesterday.
    *
-   * Swapping it HERE means one base feeds §16 filtering, the entity list, §17
-   * band culling and §31 collision, so those five stages cannot disagree about
-   * which instant is on screen. An offset the producer had nothing for yields
+   * Swapping it HERE means one base feeds §16 filtering, the entity list and
+   * `objects`; §17 and §31 take the pins of that list (`pinSource`), so no two
+   * stages disagree about the instant on screen. An offset without data yields
    * an EMPTY base — the honest empty state — never a fallback to today.
    */
   const pipelineBase = atTemporalOffset
@@ -1716,9 +1716,9 @@ function FullScreenMapScreenInner() {
    * Deliberately a HIDDEN set rather than a kept set. `useMapEntities` builds
    * its entities from these very objects (`mapObjectsToEntities` preserves
    * `obj.id`), so the two lists match by id — but the entity list ALSO carries
-   * things the pipeline never evaluated: discovery places, passport stamps and
-   * raw Compass results, none of which have a MapObject here at all (the
-   * Compass PICKS are re-keyed to bare ids, so they do not match either).
+   * things that are not asked about here: discovery places and passport stamps,
+   * which have no MapObject at all, and Compass results, whose PICKS can stand
+   * here under an id of their own (`event:<id>` for the result `<id>`).
    * Filtering to a kept set would delete every one of those and blank passport
    * mode outright. An id is dropped only when the pipeline actually looked at
    * it and said no; everything else passes through untouched.
@@ -1935,11 +1935,11 @@ function FullScreenMapScreenInner() {
   // filter above — the markers need the same decision, and one screen must not
   // hold two answers to "is this layer on".
   //
-  // §17 is deliberately NOT applied here any more. It is applied once, inside
+  // §17 is deliberately NOT applied here any more. The pins get it inside
   // `prepareForRender` below, because that is where the "cull, but never to
   // empty" ruling can see whether culling a kind would leave it with nothing —
   // a question this stage cannot answer, since the answer depends on what
-  // survives collision. `objects` is then re-derived from the verdict.
+  // survives collision. `objects` keeps the same rule for the rest.
   const permittedObjects: MapObject[] = useMemo(() => {
     // §14 — while a Compass query is active the map shows the picks and nothing
     // else. That IS the mode: "reduces visual noise and highlights approximately
@@ -1991,6 +1991,33 @@ function FullScreenMapScreenInner() {
     return buildTemporalView(source, timeOffset);
   }, [atTemporalOffset, timeOffset, temporal.objects, compassPickObjects, defaultObjects]);
 
+  const viewport = useMemo<ScreenViewport>(
+    () => ({
+      zoom: activeZoom, width: windowWidth, height: windowHeight,
+      center: {
+        lat: liveCamera?.lat ?? cameraCenter?.lat ?? fallbackLat ?? 0,
+        lng: liveCamera?.lng ?? cameraCenter?.lng ?? fallbackLng ?? 0,
+      },
+    }),
+    [activeZoom, liveCamera, cameraCenter, fallbackLat, fallbackLng, windowWidth, windowHeight],
+  );
+  // What stands on the map as a pin. All of these are judged against each other
+  // below, and nothing else is, whatever the chip: a chip, and the map of a
+  // trip, narrow `permittedObjects` and not what is drawn. The viewer's layover
+  // is not among them (`layoverEntities`): its words have to be read.
+  // `entities` is a new list on every render; its sources are not.
+  const pinSource = atTemporalOffset
+    ? temporalEntities
+    : compassOverrideEntities ?? (mode === 'passport' ? passportEntities : defaultEntities);
+  const pins = useMemo(
+    () => pinObjects(pinSource, enabledLayers).filter((o) => !layerHiddenIds.has(o.id)),
+    [pinSource, enabledLayers, layerHiddenIds],
+  );
+  // The server rounds where a Buddy meets, so several stand on one point at every
+  // zoom: three or more stay one bubble with their number.
+  const bubbleOf = useMemo(() => buddyBubbles(pins, activeZoom), [pins, activeZoom]);
+  const answerOnMap = pinSource === compassOverrideEntities;
+
   // §31 — collision only among the point-shaped markers. `dropped` is surfaced
   // rather than swallowed: a hidden object the user cannot reach is a silent
   // truncation, and the count is what an "N more" affordance needs.
@@ -1998,68 +2025,59 @@ function FullScreenMapScreenInner() {
   // This is also where §17 band culling happens now, because only here is the
   // "cull, but never to empty" ruling decidable: `requestedKinds` lets the
   // resolver waive the band gate for a kind the user asked for when applying it
-  // would leave that kind with nothing on screen. Zones are excluded from the
-  // input as before, so a zone kind can never be waived — §17 keeps its full
-  // force over Levels 2-3, where the failure the ruling names (a marker layer
-  // that goes blank at the band boundary) does not exist.
+  // would leave that kind with nothing on screen. The input is pins alone, so no
+  // area is waived — §17 keeps its full force over Levels 2-3, where the failure
+  // the ruling names (a marker layer that goes blank at the band boundary) does
+  // not exist. An answer of Compass is drawn at every zoom.
   const renderResult = useMemo(
     () =>
       prepareForRender(
-        permittedObjects.filter((o) => !isZoneKind(o.kind)),
+        pins,
         {
-          viewport: {
-            zoom: activeZoom,
-            center: {
-              lat: liveCamera?.lat ?? cameraCenter?.lat ?? fallbackLat ?? 0,
-              lng: liveCamera?.lng ?? cameraCenter?.lng ?? fallbackLng ?? 0,
-            },
-            width: windowWidth,
-            height: windowHeight,
-          },
+          viewport,
           requestedKinds,
+          applyZoomBands: !answerOnMap,
+          bubbleOf,
+          // §3 — under Gems a gem must not give way to an ordinary place. For You
+          // asks for nothing in particular. The chips count the picks of an
+          // answer too, so they hold for its pins as well.
+          askedFor: homeFilter === 'for_you' ? undefined : (o) => matchesHomeFilter(o, homeFilter),
           promotion: {
             selectedId: machine.selection?.objectId ?? null,
             navigationTargetId: machine.navigation?.destinationObjectId ?? null,
             // §14/§31 — promoteAll recomputes renderingPriority from each
             // object's KIND, so the Compass rung the pick producer stamped is
-            // discarded unless the ids are named here. Without this the picks
-            // fall to their kind default and the "3-5 best next moves" lose
-            // collisions to ordinary events and live zones.
-            compassRecommendationIds: compassRecommendationIdsOf(permittedObjects),
+            // discarded unless the ids are named here, and the "3-5 best next
+            // moves" lose to ordinary events. A pick is one under every chip.
+            compassRecommendationIds: pinsOfPicks(pins, pipelineBase, answerOnMap),
           },
         },
       ),
     [
-      permittedObjects,
+      pins,
+      pipelineBase,
+      answerOnMap,
+      bubbleOf,
+      homeFilter,
       requestedKinds,
-      activeZoom,
-      liveCamera,
-      cameraCenter,
-      fallbackLat,
-      fallbackLng,
+      viewport,
       machine.selection?.objectId,
       machine.navigation,
-      windowWidth,
-      windowHeight,
     ],
   );
 
   /**
    * Everything §17 says is legible right now — the screen's own view of "what
-   * is on the map", kept in step with the resolver's.
-   *
-   * `bandWaivedKinds` is read back rather than recomputed so there is exactly
-   * one answer to "was this kind rescued". Without it a waived gem would be
-   * drawn as a pin (from `renderResult.kept`) and simultaneously be absent from
-   * `objects` — so `selectedObject` would resolve to null and tapping the pin
-   * the ruling exists to preserve would open nothing.
+   * is on the map" under the chosen chip. A requested kind is never culled to
+   * empty (see `requestedKinds`). Areas are not waived, and a Buddy has the kind
+   * of one: here it would get a circle around it.
    */
-  const objects: MapObject[] = useMemo(() => {
-    const waived = renderResult.bandWaivedKinds;
-    return permittedObjects.filter(
-      (o) => isKindVisibleAtBand(o.kind, zoomBand) || waived.includes(o.kind),
-    );
-  }, [permittedObjects, zoomBand, renderResult.bandWaivedKinds]);
+  const objects: MapObject[] = useMemo(
+    () => permittedObjects.filter(
+      (o) => isKindVisibleAtBand(o.kind, zoomBand) || (requestedKinds.includes(o.kind) && !isZoneKind(o.kind)),
+    ),
+    [permittedObjects, zoomBand, requestedKinds],
+  );
 
   // §5 levels 2-3: zones render beneath everything and skip collision.
   //
@@ -2084,28 +2102,18 @@ function FullScreenMapScreenInner() {
   );
 
   /**
-   * Every id the pipeline above had JURISDICTION over: its own input, minus the
-   * zone kinds it never judges. Anything outside this set has no `MapObject`
-   * projection at all — discovery place pins, passport stamps, raw Compass
-   * envelopes (the Compass PICKS are re-keyed to bare ids, so even those do not
-   * match) — so `renderResult` holds no verdict about it and it must pass
-   * through untouched. Filtering the markers to `kept` alone would delete every
-   * one of them and blank passport mode outright.
-   */
-  const pipelineJudgedIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const o of permittedObjects) if (!isZoneKind(o.kind)) ids.add(o.id);
-    return ids;
-  }, [permittedObjects]);
-
-  /**
-   * What the MARKER LAYER draws: the entities whose object survived §17 and
-   * §31, plus everything the pipeline never judged.
+   * What the MARKER LAYER draws: the pins that survived §17 and §31, plus
+   * everything that is no pin of this layer, which passes through untouched —
+   * discovery place pins, passport stamps, the viewer's own layover. Filtering
+   * the markers to `kept` alone would delete every one of them and blank
+   * passport mode outright.
    *
    * Until this landed the map was handed the raw `entities` array, so the whole
    * declutter stage was computed and thrown away — and the "+N more nearby"
    * chip counted markers that were still on screen, an affordance offering to
-   * reveal what was never hidden.
+   * reveal what was never hidden. Under every chip but For You that was still so
+   * for whatever the chip leaves out: nobody judged it, and it was drawn on top
+   * of its neighbours.
    *
    * Matched by id because `MapEntity` and `MapObject` are two envelopes over
    * the same object (`mapObjectToEntity` copies `obj.id` verbatim).
@@ -2115,10 +2123,11 @@ function FullScreenMapScreenInner() {
    * truncation", so a decluttered pin stays reachable as a card.
    */
   const renderedEntities = useMemo(() => {
-    if (pipelineJudgedIds.size === 0) return shownEntities;
+    if (pins.length === 0) return shownEntities;
+    const judged = new Set(pins.map((o) => o.id));
     const kept = new Set(renderResult.kept.map((o) => o.id));
-    return shownEntities.filter((e) => kept.has(e.id) || !pipelineJudgedIds.has(e.id));
-  }, [shownEntities, renderResult.kept, pipelineJudgedIds]);
+    return shownEntities.filter((e) => kept.has(e.id) || !judged.has(e.id));
+  }, [shownEntities, renderResult.kept, pins]);
 
   /**
    * The "+N more nearby" count — only markers that are genuinely not drawn.
@@ -2132,31 +2141,22 @@ function FullScreenMapScreenInner() {
    *     any waived kind and §31 has re-judged it. A pin the guard put back is
    *     not counted as hidden; one that then lost an overlap is.
    *
-   * The remaining gap is the other direction — counting an object that has no
-   * marker at all. `entities` is not always built from `pipelineBase`: in
-   * Compass mode the picks are the objects while the RESULTS are the entities,
-   * re-keyed to bare ids, so a §31 verdict on a pick reaches no marker. The
-   * chip promises "zoom in to see them", so an object with nothing to reveal
-   * must not be counted. Membership is checked against the full `entities`
-   * list, which is precisely "a marker for this object exists".
+   * The chip promises "zoom in to see them", so an object with nothing to reveal
+   * must not be counted. None is: the pass is given pins alone.
    *
    * Band drops are deliberately NOT counted. The chip is §31's affordance —
    * "N more nearby", i.e. behind this pin. A kind §17 has not introduced yet is
    * not nearby-and-hidden; it is not part of this altitude's vocabulary.
    */
-  const hiddenByCollision = useMemo(() => {
-    if (renderResult.collisionDroppedCount === 0) return 0;
-    const hasMarker = new Set(entities.map((e) => e.id));
-    return renderResult.dropped.filter(
-      (d) => d.reason === 'collision' && hasMarker.has(d.object.id),
-    ).length;
-  }, [renderResult, entities]);
+  const hiddenByCollision = renderResult.collisionDroppedCount;
 
   // ── §8 the selected MapObject, and its §30 overlays ─────────────────────────
-  const selectedObject = useMemo(
-    () => objects.find((o) => o.id === machine.selection?.objectId) ?? null,
-    [objects, machine.selection?.objectId],
-  );
+  // What the chip, the trip or the picks leave opens while its pin is drawn, also
+  // where `objects` leaves the kind to a closer zoom: a place Compass picked, a Buddy.
+  const selectedObject = useMemo(() => {
+    const isIt = (o: MapObject) => o.id === machine.selection?.objectId;
+    return objects.find(isIt) ?? (renderResult.kept.some(isIt) ? permittedObjects.find(isIt) : null) ?? null;
+  }, [objects, permittedObjects, renderResult.kept, machine.selection?.objectId]);
   useEffect(() => { if (machine.selection && !selectedObject) dispatchMapEvent({ type: 'CLEAR_SELECTION' }); }, [hiddenCards.category, hiddenCards.topic]); /* the card that was hidden does not open again by itself */ const [whyObject, setWhyObject] = useState<MapObject | null>(null);
   // §25 long-press. A press always has a point under it, so the target is a
   // union: an object when one is under the finger, a bare coordinate otherwise.
@@ -2199,14 +2199,14 @@ function FullScreenMapScreenInner() {
     if (userLat == null || userLng == null) return;
     const pick = detectArrivalPick(
       { lat: userLat, lng: userLng },
-      compassPickObjects,
+      compassPickObjects ?? compassPicked, // also of a search that ended when the traveler left the map
       arrivalPromptedIdsRef.current,
     );
     if (!pick) return;
     arrivalPromptedIdsRef.current.add(pick.id);
     setArrivalPromptId(pick.id);
     setContributeObject(pick);
-  }, [mode, userLat, userLng, compassPickObjects, contributeObject, contributionsEnabled]);
+  }, [mode, userLat, userLng, compassPickObjects, compassPicked, contributeObject, contributionsEnabled]);
 
   /**
    * §25 `report` on a person or a listing. Held as the OBJECT rather than a
@@ -2472,8 +2472,8 @@ function FullScreenMapScreenInner() {
    * turns the point into §25's union.
    *
    * WHAT IS PRESSABLE IS WHAT §31 SAYS IS DRAWN. `renderResult.kept` is the
-   * collision-resolved marker set — the same list this screen already counts
-   * `hiddenByCollision` against — and `zoneObjects` is Levels 2-3. Testing the
+   * collision-resolved marker set — the pins that are on the map, under every
+   * chip — and `zoneObjects` is Levels 2-3. Testing the
    * press against anything wider would let a finger land on an object the map
    * decided not to show, which is the §31 truncation problem in reverse.
    *
@@ -2484,13 +2484,13 @@ function FullScreenMapScreenInner() {
    */
   const handleMapLongPress = useCallback(
     (press: { lat: number; lng: number; screenX?: number; screenY?: number }) => {
-      const target = longPressTargetAt(
-        { markers: renderResult.kept, areas: zoneObjects },
+      const inBubble = buddyBubbles(renderResult.kept, activeZoom); const target = longPressTargetAt( // in a bubble they have no pin where they are
+        { markers: renderResult.kept.filter((pin) => !inBubble.has(pin.id)).map((pin) => (answerOnMap ? compassPickObjects?.find((o) => rawObjectId(o.id) === rawObjectId(pin.id)) : undefined) ?? pin), areas: zoneObjects },
         { lat: press.lat, lng: press.lng, zoom: activeZoom },
       );
       setLongPress({ target, anchor: press.screenX === undefined || press.screenY === undefined ? null : { x: press.screenX, y: press.screenY } });
     },
-    [renderResult.kept, zoneObjects, activeZoom],
+    [renderResult.kept, answerOnMap, compassPickObjects, zoneObjects, activeZoom],
   );
 
   /** Called when the user taps a marker on the map. */
@@ -3582,4 +3582,11 @@ function MapUnreadNotice({ failed, layers, layovers, onRetry, top }: {
       </Pressable>
     </View>
   );
+}
+
+/** Which pins are picks of Compass. A result of an answer and its pick can carry one id under two names: `x` and `event:x`. */
+function pinsOfPicks(pins: readonly MapObject[], objects: readonly MapObject[], answerOnMap: boolean): string[] {
+  const named = (id: string) => (answerOnMap ? rawObjectId(id) : id);
+  const picks = new Set(compassRecommendationIdsOf([...objects, ...pins]).map(named));
+  return pins.filter((o) => picks.has(named(o.id))).map((o) => o.id);
 }

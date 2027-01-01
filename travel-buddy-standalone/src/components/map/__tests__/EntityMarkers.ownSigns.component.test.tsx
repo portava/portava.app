@@ -7,14 +7,14 @@
  * no more than the server does: a memory comes as an area, so its pin has no point below it and no name.
  */
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
-import { EntityMapLayers, clusterEntities } from '../EntityMarkers.tsx';
+import { EntityMapLayers, buddyBubbles, clusterEntities } from '../EntityMarkers.tsx';
 import { LayersSheet } from '../LayersSheet.tsx';
 import { LEGEND_MEANINGS } from '../../../features/map/layers/layerModel.ts';
 import { centroidOf, type MapObject } from '../../../types/mapObjects.ts';
 import { mapObjectToEntity, type MapEntity, type ToggleableEntityType } from '../../../types/mapTypes.ts';
-import { meetingPointObject, memoryObject, placeObject, safetyNoticeObject, savedPlaceObject, tripObject } from '../../../__fixtures__/mapEntities.ts';
+import { buddyObject, meetingPointObject, memoryObject, placeObject, safetyNoticeObject, savedPlaceObject, tripObject } from '../../../__fixtures__/mapEntities.ts';
 
 // NOTE: intentional stub — CachedImage does disk I/O and native image decoding.
 jest.mock('../../CachedImage.tsx', () => ({ CachedImage: () => null }));
@@ -177,5 +177,53 @@ describe('a Passport stamp', () => {
     expect(screen.getByText('Saved / Memory')).toBeTruthy();
     expect(screen.getByText('Places you saved')).toBeTruthy(); // the switch of that layer leaves the stamps alone
     expect(screen.queryByText(/Passport/)).toBeNull();
+  });
+});
+
+describe('a safety notice stands in front', () => {
+  afterEach(() => { jest.restoreAllMocks(); });
+  const inFront = (testID: string) => screen.getAllByTestId(testID).map(({ props }) => (StyleSheet.flatten(props.style) as { zIndex?: number } | undefined)?.zIndex);
+
+  // iOS stacks the other markers by 90 minus their latitude, which is never more than 180; on Android they have no height.
+  it.each([['ios', 'MLRNPointAnnotation'], ['android', 'MLRNMarkerView']] as const)('of every other pin, on %s', async (os, marker) => {
+    jest.replaceProperty(Platform, 'OS', os);
+    await render(map([safetyNoticeObject(), placeObject(), savedPlaceObject(), meetingPointObject()]));
+    const [shield, ...others] = inFront(marker);
+    expect(shield).toBeGreaterThan(180);
+    expect(others).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('and so does the count of several places stay behind it', async () => {
+    await render(map([safetyNoticeObject(), ...several(placeObject, 3)]));
+    expect(inFront('MLRNPointAnnotation')).toEqual([expect.any(Number), undefined]);
+  });
+});
+
+// The map screen lets the pins of one bubble stand together (`bubbleOf`), so it has to know the very bubbles that are drawn.
+describe('the bubbles of Buddies that the map screen knows are those that are drawn', () => {
+  const meeting = (count: number, lat: number, apart = 0) => Array.from({ length: count }, (_, i) => buddyObject({ id: `${lat}-${i}`, meetupBaseLat: lat + i * apart, meetupBaseLng: 108.22 } as never));
+  const numbers = () => screen.queryAllByLabelText(/^\d+ Buddies/).filter((e) => e.props.testID !== 'MLRNPointAnnotation').map((e) => String(e.props.accessibilityLabel).split(' ')[0]);
+
+  it.each([12, 14.3, 16, 19])('three at one place, and not two, nor what is no Buddy, at zoom %s', async (zoom) => {
+    const pins = [...meeting(3, 16.06), ...meeting(2, 16.5), ...several(placeObject, 3)];
+    const bubbles = buddyBubbles(pins, zoom);
+    expect([...bubbles.keys()]).toEqual(pins.slice(0, 3).map((o) => o.id));
+    expect(new Set(bubbles.values()).size).toBe(1);
+    await render(map(pins.slice(0, 5), { layers: ['buddies'], zoom }));
+    expect(markers()).toHaveLength(3);
+    expect(numbers()).toEqual(['3']);
+  });
+
+  it('and they part at the same zoom', async () => {
+    const pins = meeting(3, 16.0602, 0.0004);
+    const known: boolean[] = [], drawn: boolean[] = [];
+    await render(map(pins, { layers: ['buddies'], zoom: 11 }));
+    for (let zoom = 11; zoom <= 17; zoom += 0.2) {
+      await screen.rerender(map(pins, { layers: ['buddies'], zoom }));
+      known.push(buddyBubbles(pins, zoom).size > 0);
+      drawn.push(numbers().length > 0);
+    }
+    expect(known).toEqual(drawn);
+    expect(new Set(drawn).size).toBe(2);
   });
 });

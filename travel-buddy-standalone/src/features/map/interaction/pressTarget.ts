@@ -52,9 +52,9 @@
  * The map draws two families of place pin. §18 objects come through the
  * gateway and are in `objects` / `CollisionResult.kept`, so a press on one is
  * an OBJECT target and every §25 row that needs a subject works. Legacy
- * Discovery pins do not: app/map/index.tsx states it outright — "discovery
- * places, passport stamps and raw Compass results, none of which have a
- * MapObject here at all". A press on one of those is honest but thin: the menu
+ * Discovery pins do not, and no stamp of the Passport does: neither has a
+ * MapObject (app/map/index.tsx, `layerHiddenIds`). A result of Compass has one
+ * and answers as an object. A press on those two is honest but thin: the menu
  * opens on the coordinate, so "Meet here", "Ask Compass" and "Create
  * checkpoint" work and "Save location", "Add to Trip" and "Report" are
  * disabled with a reason that does not pretend the user pressed wrong.
