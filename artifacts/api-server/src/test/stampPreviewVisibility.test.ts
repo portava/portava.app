@@ -12,13 +12,14 @@
  * Run: node --import tsx/esm --test src/test/stampPreviewVisibility.test.ts
  */
 import { describe, it, before, after } from "node:test";
+import { readFileSync, readdirSync } from "node:fs";
 import assert from "node:assert/strict";
 import http, { createServer } from "node:http";
 import express from "express";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
-import { shareableShowcase } from "../services/passport/publicPrints.js";
+import { publicPrints, shareableShowcase } from "../services/passport/publicPrints.js";
 import passportRouter from "../routes/passport.js";
 import stampsRouter from "../routes/stamps.js";
 
@@ -562,4 +563,60 @@ it("prints the same featured award on a public web card and removes it when hidd
     state.passport_postcards = [];
     assert.ok(blank.equals(await cover()));
   } finally { _setTestServiceClient(makeClient(baseState) as any); }
+});
+
+describe("the personal design of a stamp on everything that is shared by a link", () => {
+  const district = "Shibuya", print = `/users/alice_public/stamps/${STAMP_PUBLIC}/print.png`;
+  const closings: [string, (state: FakeState, owner: any) => void][] = [
+    ["a private passport", (_s, owner) => { owner.passport_visibility = "private"; }],
+    ["a passport for followers", (_s, owner) => { owner.passport_visibility = "followers_only"; }],
+    ["a passport for friends", (_s, owner) => { owner.passport_visibility = "friends_only"; }],
+    ["a private account", (_s, owner) => { owner.is_private = true; }],
+  ];
+  for (const [name, close] of closings) it(`leaves it out for ${name}, although the profile is public`, async () => {
+    const state: FakeState = JSON.parse(JSON.stringify(baseState));
+    state.feature_flags = [{ flag: "stamp_showcase_enabled", enabled: true }];
+    state.user_stamp_showcase = [{ user_id: ALICE, user_stamp_id: STAMP_PUBLIC, rank: 0 }];
+    state.profile_privacy_settings = [{ user_id: ALICE, profile_visibility: "public", show_stamps: true }];
+    const wear = (style: object | null) => { state.passport_stamp_styles = style ? [{ user_stamp_id: STAMP_PUBLIC, style, revision: 1 }] : []; };
+    state.user_stamps.find((r) => r.id === STAMP_PUBLIC).display_on_passport = true;
+    const owner = state.profiles.find((p) => p.id === ALICE), open = { ...owner };
+    const client = makeClient(state);
+    _setTestServiceClient(client as any); _setTestClient(client as any, true);
+    /** Every way a picture or a name of the design gets out without a sign-in, and what the owner may put on a postcard. */
+    const shown = async () => {
+      const revision = state.passport_stamp_styles.length, pinned = await getRaw(server, `${print}?v=${revision}`);
+      return {
+        preview: (await getJson(server, `/users/alice_public/stamps/${STAMP_PUBLIC}/preview`)).json.artworkUrl,
+        card: (await getRaw(server, `/users/alice_public/og-image.png?stamp=${STAMP_PUBLIC}`)).body.toString("base64"),
+        passportCard: (await getRaw(server, "/users/alice_public/og-image.png")).body.toString("base64"),
+        pinned: pinned.status === 200 ? pinned.body.toString("base64") : pinned.status,
+        offered: (await publicPrints(client, ALICE)).map((p) => p.name).join(),
+        oneOffered: (await publicPrints(client, ALICE, STAMP_PUBLIC)).map((p) => p.name).join(),
+      };
+    };
+    try {
+      wear(null); const plain = await shown();
+      wear({ light: "day", activity: "camera", district }); const designed = await shown();
+      for (const way of Object.keys(plain) as (keyof typeof plain)[]) assert.notEqual(designed[way], plain[way], `CONTROL: the design is in "${way}" while the passport is open`);
+      assert.match(designed.offered, /Shibuya/);
+      close(state, owner);
+      assert.deepEqual(await shown(), { ...plain, pinned: 404, offered: "", oneOffered: "" });
+      // Opened again, the same pinned address on an old postcard answers again.
+      Object.assign(owner, open);
+      assert.deepEqual(await shown(), designed);
+    } finally { const r = makeClient(baseState); _setTestServiceClient(r as any); _setTestClient(r as any, true); }
+  });
+
+  it("has no other reader: whoever shows a stamp to somebody else asks for the design by the rule", () => {
+    const src = new URL("../", import.meta.url), readers: string[] = [];
+    for (const file of readdirSync(src, { recursive: true, encoding: "utf8" })) {
+      if (!/\.[mc]?[jt]s$/.test(file) || file.startsWith("test/") || file.startsWith("scripts/")) continue;
+      const text = readFileSync(new URL(file, src), "utf8");
+      if (/\breadStampStyles\(|from\(["'`]passport_stamp_styles/.test(text)) readers.push(file);
+    }
+    // stamps.ts: the owner's own collection, GET /stamps/me/unified.
+    assert.deepEqual(readers.sort(), ["routes/stamps.ts", "services/passport/stampStyles.ts"]);
+    assert.equal(readFileSync(new URL("routes/stamps.ts", src), "utf8").match(/\breadStampStyles\(/g)?.length, 1);
+  });
 });
