@@ -49,6 +49,9 @@ import { NotificationRouter } from "../services/notifications/NotificationRouter
 import { fetchUserTimezone, localHourFor, nowUtcInstant } from "../lib/localTime.js";
 import { resolveCurrentTrip } from "./CompassCurrentTrip.js";
 import { compassPolicyContract, type CompassPolicy } from "../lib/compassPolicy.js";
+import { isFlagEnabled } from "../lib/featureFlags.js";
+import { readPairExclusion } from "../lib/exclusionSet.js";
+import { observeSavedEventReturnVisits, readShadowInterruptionCount, RETURN_VISIT_SHADOW_FLAG } from "./CompassReturnVisitShadow.js";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -626,6 +629,28 @@ export async function runSense(
   const cap = senseDailyCap(settings.presenceLevel);
   let deliveredToday = await countDeliveredToday(sc, userId, nowMs); const countUnread = deliveredToday === null; // DV-83: an unread count delivers nothing and is named
 
+  // Observational only. The environment gate is off by default and adds no
+  // reads/logs when off; the DB capability gate must also be on. This does not
+  // modify candidates, quiet hours, dedupe, caps, ordering or delivery below.
+  if (process.env.RUMAZI_RETURN_VISIT_SHADOW === "1") {
+    try {
+      observeSavedEventReturnVisits(sc, userId, candidates, nowMs, {
+        flagEnabled: () => isFlagEnabled(sc, RETURN_VISIT_SHADOW_FLAG),
+        readNowMs: Date.now,
+        deliveredInWindow: () => readShadowInterruptionCount(sc, userId, nowMs),
+        hostAllowed: async (hostId) => {
+          const pair = await readPairExclusion(sc, hostId, userId);
+          if (!pair.ok) return null;
+          if (pair.ids.size > 0) return false;
+          const { data: states, error } = await sc.from("user_account_states")
+            .select("state, expires_at").eq("user_id", hostId).in("state", ["banned", "suspended"]);
+          if (error || !Array.isArray(states)) return null;
+          return !states.some((state: any) => state.expires_at == null || !Number.isFinite(Date.parse(state.expires_at)) || Date.parse(state.expires_at) > nowMs);
+        },
+      }, (shadow) => logger.debug(shadow, "Return-visit shadow evaluation; no delivery decision changed"));
+    } catch { /* Shadow diagnostics must never prevent the existing run. */ }
+  }
+
   const notifSvc = new NotificationService(sc);
   const notifRouter = new NotificationRouter(sc);
 
@@ -841,3 +866,4 @@ export function senseSettingsPatchComplete(
 ): boolean {
   return patch.presenceLevel !== undefined && SENSE_CATEGORIES.every((c) => typeof patch.categories?.[c] === "boolean");
 }
+
