@@ -134,7 +134,7 @@ Except for the section on the CI database, everything below ran on one machine o
 | --- | --- |
 | `pnpm run typecheck`, `typecheck:tests`, `build`, ESLint on the touched files | No errors |
 | Every registered unit test of the server | 56,902 of 56,902 pass |
-| 61 of the server's `check:*` commands, and the census checks | Pass |
+| 60 of the server's `check:*` commands, the census checks among them | Pass |
 | Twelve test scripts of the `scripts` package, among them the beta release policy | 552 of 552 pass |
 | Migration crosswalk (`node --test`) and release inventory (`unittest`) | 110 of 110 and 17 of 17 pass |
 
