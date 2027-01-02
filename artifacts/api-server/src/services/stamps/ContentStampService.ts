@@ -11,6 +11,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger } from "../../lib/logger.js";
+import { countPostStamps, storedStampTypes } from "../../lib/postStamps.js";
 
 export const STAMPABLE_TYPES = [
   "post",
@@ -47,6 +48,8 @@ export interface StampResult {
    * unaffected.
    */
   countUnavailable?: boolean;
+  /** True when the person's own stamp could not be read: `isStamped: false` is then a placeholder too. */
+  ownUnavailable?: boolean;
 }
 
 /**
@@ -59,11 +62,19 @@ async function countForEntity(
   entityType: StampableEntityType,
   entityId: string,
 ): Promise<{ count: number; unavailable: boolean }> {
-  const { count, error } = await db
-    .from("content_stamps")
-    .select("id", { count: "exact", head: true })
-    .eq("entity_type", entityType)
-    .eq("entity_id", entityId);
+  let count: number | null, error: unknown;
+  if (storedStampTypes(entityType).length > 1) {
+    // A post: stamps of both types, a person once (lib/postStamps.ts).
+    const read = await countPostStamps(db, [entityId]);
+    count = read.ok ? read.value : null;
+    error = read.ok ? null : read.error;
+  } else {
+    ({ count, error } = await db
+      .from("content_stamps")
+      .select("id", { count: "exact", head: true })
+      .eq("entity_type", entityType)
+      .eq("entity_id", entityId));
+  }
   if (error) {
     logger.warn(
       { err: error, entityType, entityId },
@@ -83,8 +94,31 @@ function withCount(
 }
 
 /**
+ * Whether this person has a stamp on the entity, whichever type a post's was
+ * stored under. Throws when it cannot be read.
+ */
+export async function hasStamp(
+  db: SupabaseClient,
+  userId: string,
+  entityType: StampableEntityType,
+  entityId: string,
+): Promise<boolean> {
+  const { data, error } = await db
+    .from("content_stamps")
+    .select("id")
+    .eq("user_id", userId)
+    .in("entity_type", storedStampTypes(entityType))
+    .eq("entity_id", entityId)
+    .limit(1);
+  if (error) throw error;
+  return (data ?? []).length > 0;
+}
+
+/**
  * Record a stamp for the given entity. Idempotent — duplicate stamps on the
- * same (user, type, entity) triple are silently collapsed.
+ * same (user, type, entity) triple are silently collapsed. Pass 'post' for a
+ * media item that is a post: a post has one stamp per person, so nothing is
+ * written while an older one, stored as 'media', is there.
  */
 export async function stampEntity(
   db: SupabaseClient,
@@ -92,6 +126,9 @@ export async function stampEntity(
   entityType: StampableEntityType,
   entityId: string,
 ): Promise<StampResult> {
+  if (entityType === "post" && await hasStamp(db, userId, entityType, entityId)) {
+    return withCount(await countForEntity(db, entityType, entityId), true);
+  }
   const { error } = await db
     .from("content_stamps")
     .upsert(
@@ -117,7 +154,7 @@ export async function unstampEntity(
     .from("content_stamps")
     .delete()
     .eq("user_id", userId)
-    .eq("entity_type", entityType)
+    .in("entity_type", storedStampTypes(entityType))
     .eq("entity_id", entityId);
   if (error) throw error;
 
@@ -139,8 +176,9 @@ export async function getStampState(
       .from("content_stamps")
       .select("id")
       .eq("user_id", userId)
-      .eq("entity_type", entityType)
+      .in("entity_type", storedStampTypes(entityType))
       .eq("entity_id", entityId)
+      .limit(1)
       .maybeSingle(),
   ]);
   // `isStamped` stays fail-closed on an unreadable own-stamp row (the user is
@@ -153,7 +191,7 @@ export async function getStampState(
       "content_stamps own-stamp read unreadable — reporting isStamped:false",
     );
   }
-  return withCount(c, !!(mineRead as any).data);
+  return { ...withCount(c, !!(mineRead as any).data), ...((mineRead as any).error ? { ownUnavailable: true } : {}) };
 }
 
 /**
@@ -223,14 +261,9 @@ export async function measureContentStampsReceived(
 
     const ids = (page as any[]).map((p) => String(p.id));
     for (let i = 0; i < ids.length; i += RECEIVED_ID_CHUNK) {
-      const { count, error: countErr } = await db
-        .from("content_stamps")
-        .select("id", { count: "exact", head: true })
-        .in("entity_type", ["post", "media"])
-        .in("entity_id", ids.slice(i, i + RECEIVED_ID_CHUNK));
-      if (countErr) return unavailable("content_stamps_count_failed", countErr);
-      if (typeof count !== "number") return unavailable("content_stamps_count_missing", null);
-      total += count;
+      const read = await countPostStamps(db, ids.slice(i, i + RECEIVED_ID_CHUNK)); // a person once per post
+      if (!read.ok) return unavailable("content_stamps_count_failed", read.error);
+      total += read.value;
     }
     // The page's greatest id (its last row while `order(id)` is honoured). A
     // walk that does not advance would count the same posts forever.
@@ -293,14 +326,14 @@ export async function batchGetStampState(
   const [allRead, myRead] = await Promise.all([
     db
       .from("content_stamps")
-      .select("entity_id")
-      .eq("entity_type", entityType)
+      .select("entity_id, user_id")
+      .in("entity_type", storedStampTypes(entityType))
       .in("entity_id", entityIds),
     db
       .from("content_stamps")
       .select("entity_id")
       .eq("user_id", userId)
-      .eq("entity_type", entityType)
+      .in("entity_type", storedStampTypes(entityType))
       .in("entity_id", entityIds),
   ]);
 
@@ -322,7 +355,11 @@ export async function batchGetStampState(
 
   const mySet = new Set<string>((((myRead as any).data ?? []) as any[]).map((r: any) => r.entity_id as string));
   const countMap: Record<string, number> = {};
+  const counted = new Set<string>(); // a person once, also with two stored stamps on one post
   for (const r of (((allRead as any).data ?? []) as any[])) {
+    const who = `${r.entity_id}:${r.user_id}`;
+    if (counted.has(who)) continue;
+    counted.add(who);
     countMap[r.entity_id] = (countMap[r.entity_id] ?? 0) + 1;
   }
 

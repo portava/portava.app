@@ -7480,7 +7480,7 @@ Media file, and this lane edits none of them.
 - So a dark backing fails the idle count and a light one fails the stamped
   count. No single backing clears both.
 - The idle count is reachable: after a stamp, the server's count replaces the
-  local one (`travel-buddy-standalone/src/hooks/useStamp.ts:91#setCount(result.data.count);`),
+  local one (`travel-buddy-standalone/src/hooks/useStamp.ts:130#setCount(final.count);`),
   and after an unstamp other people's stamps stay counted.
 
 #### 31.12.5 Pair counts
@@ -16139,7 +16139,7 @@ unread count exactly like a measured 0, and Gems showed Follow over an unread fo
 `travel-buddy-standalone/src/lib/unreadCount.ts:30#if (count === null) return UNREAD_COUNT_MARK;`
 draws an unread count as the mark "—", labelled "<action>, count unavailable"; an optimistic step over
 an unread count stays unread until the server answers
-(`travel-buddy-standalone/src/hooks/useStamp.ts:84#stepCount(prevCount, !wasStamped)`), and a refused
+(`travel-buddy-standalone/src/hooks/useStamp.ts:117#stepCount(prevCount, !wasStamped)`), and a refused
 tap rolls back to unread; an unread saved flag is not written into the save store
 (`travel-buddy-standalone/src/hooks/useMediaSave.ts:51#typeof item.savedByMe === 'boolean'`); an unread follow
 state shows no Follow button

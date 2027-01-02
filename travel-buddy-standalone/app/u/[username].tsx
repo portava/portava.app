@@ -768,8 +768,8 @@ function ProfilePage({ username, before, onRefused, onBlocked, onReport }: Profi
       <StampButton
         entityType="profile"
         entityId={profile.id}
-        initialCount={0}
-        initialIsStamped={false}
+        // The page's own answer has no stamp state, so the button
+        // reads the count and the viewer's stamp itself.
         iconSize={24}
         tone="onDark"
       />

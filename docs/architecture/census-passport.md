@@ -2273,9 +2273,9 @@ defects that path actually hits.
   the two documented reasons with a `basis`, rejects `rarity_unresolved` on any failed read, and
   is resolved before the paid generation call
   (`artifacts/api-server/src/lib/stamps/generationWorker.ts:1028#const rarityResolution = premium`).
-- `artifacts/api-server/src/services/stamps/ContentStampService.ts:196#export async function measureContentStampsReceived(`
+- `artifacts/api-server/src/services/stamps/ContentStampService.ts:234#export async function measureContentStampsReceived(`
   (keyset walk to an empty page, any failure `unavailable`, a stalled keyset refused) and
-  `artifacts/api-server/src/services/stamps/ContentStampService.ts:252#export async function measureStampsEarned(`.
+  `artifacts/api-server/src/services/stamps/ContentStampService.ts:285#export async function measureStampsEarned(`.
   The three routes answer 200 with `stampsEarned: null` and `stampsEarnedUnavailable: true`
   (`artifacts/api-server/src/routes/passport.ts:433#...(stampsEarned.unavailable ? { stampsEarnedUnavailable: true } : {}),`,
   `artifacts/api-server/src/routes/passportStamps.ts:595#...(stampsEarnedResult.unavailable ? { stampsEarnedUnavailable: true } : {}),`,

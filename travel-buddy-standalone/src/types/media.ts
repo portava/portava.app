@@ -125,6 +125,10 @@ export interface MediaGridItem {
    * The string value is the feature category (e.g. "best_hidden_gem").
    */
   featuredByPortava?: string | null;
+  /** People who stamped the post, in Watch or on its page. Null or absent: unread. */
+  stampCount?: number | null;
+  /** Whether the viewer is one of them. Null or absent: unread. */
+  isStampedByViewer?: boolean | null;
 }
 
 export interface GridFeedPage {

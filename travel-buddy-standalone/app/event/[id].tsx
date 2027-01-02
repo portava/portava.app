@@ -821,8 +821,8 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                     <StampButton
                       entityType="event"
                       entityId={event.id}
-                      initialCount={0}
-                      initialIsStamped={false}
+                      // The page's own answer has no stamp state, so the button
+                      // reads the count and the viewer's stamp itself.
                       iconSize={25}
                       tone="onDark"
                     />

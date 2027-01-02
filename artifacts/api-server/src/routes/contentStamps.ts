@@ -2,9 +2,9 @@
  * Content Stamps — unified stamp API replacing per-entity like endpoints.
  *
  *   POST   /api/stamps                          — stamp an entity
- *   DELETE /api/stamps/:entityType/:entityId    — remove a stamp
+ *   DELETE /api/stamps/:entityType/:entityId    — remove a stamp; GET /api/stamps/state/:entityType/:entityId reads the state
  *
- * Both endpoints require authentication and return { stampCount, isStamped }.
+ * All endpoints require authentication and return { stampCount, isStamped }.
  * Stamps fire a "liked" outcome signal into the Compass personalization
  * pipeline (same weight as the strongest prior positive signal).
  *
@@ -24,7 +24,7 @@ import { requireUser, sendError, isAcceptedTripMember, isLiveTripMember } from "
 import { getServiceClient } from "../lib/supabase.js"; import { isBlockedBetween } from "../lib/blockGuard.js"; import { readEventViewAccess } from "../lib/eventViewAccess.js"; import { gemRefusal, GEM_DOOR_COLUMNS } from "../services/hiddenGems/gemDoor.js";
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js"; import { acceptedCrewOfTrip } from "../services/memory/memoryReadPolicy.js"; import { isPostPublished } from "../lib/postVisibility.js"; import { readPostAccess, type AskedPost } from "../lib/postReadAccess.js";
 import {
-  stampEntity,
+  getStampState, hasStamp, stampEntity,
   unstampEntity,
   STAMPABLE_TYPES,
   type StampableEntityType,
@@ -50,7 +50,7 @@ const router = Router();
  *  2. No block between caller and post author (either direction).
  *  3. Visibility: private → 403; trip_only → accepted member only.
  */
-async function verifyPostStampAccess(
+export async function verifyPostStampAccess(
   sc: NonNullable<ReturnType<typeof getServiceClient>>,
   userClient: any,
   userId: string,
@@ -108,28 +108,28 @@ async function verifyPostStampAccess(
 /**
  * Verify the caller is allowed to stamp a media entity.
  * Mirrors the verifyMediaAccess guard in mediaFeed.ts — existence + block +
- * visibility + self-stamp.  Sends an error response and returns false on any violation.
+ * visibility. Returns the type it is kept under, 'post' or for a gem 'media'; on any violation answers and returns null.
  */
 async function verifyMediaStampAccess(
   sc: NonNullable<ReturnType<typeof getServiceClient>>,
-  userId: string,
+  userClient: any, userId: string,
   mediaId: string,
   res: any,
-): Promise<boolean> {
+): Promise<"post" | "media" | null> {
   // ── Try posts first (most media items are Watch-feed posts) ─────────────────
   const { data: postRow } = await sc
     .from("posts")
     .select("id, author_id, status, visibility, trip_id, post_status")
     .eq("id", mediaId)
-    .maybeSingle(); if (postRow && (postRow as any).author_id !== userId && !isPostPublished(postRow as any)) { sendError(res, "not_found", "Media item not found"); return false; }
+    .maybeSingle(); if (postRow && (postRow as any).author_id !== userId && !isPostPublished(postRow as any)) { sendError(res, "not_found", "Media item not found"); return null; }
 
   if (postRow && (postRow as any).status === "active") {
     const authorId: string = (postRow as any).author_id;
 
-    // Self-stamp guard — authors cannot stamp their own media (preserve legacy behavior).
+    // One's own post: as on its own page. It was refused here and allowed there
+    // (owner decision, 2027-01-02: one stamp, so one rule).
     if (authorId === userId) {
-      sendError(res, "forbidden", "Cannot stamp your own content");
-      return false;
+      return (await verifyPostStampAccess(sc, userClient, userId, mediaId, res)) ? "post" : null;
     }
 
     // Block check (both directions) — fail-closed on error.
@@ -142,14 +142,14 @@ async function verifyMediaStampAccess(
     const blocked = await isBlockedBetween(sc, userId, authorId);
     if (blocked) {
       sendError(res, "not_found", "Media item not found");
-      return false;
+      return null;
     }
 
     // Everything else as on the post's own page: a private post is its author's
     // alone (a follower could stamp it here), one for followers needs a follow (it
     // needed nothing), one for a trip a current place on it, and a private, closed
     // or suspended account closes its posts.
-    return opensAsThePost(sc, userId, postRow as AskedPost, "Media item not found", res);
+    return (await opensAsThePost(sc, userId, postRow as AskedPost, "Media item not found", res)) ? "post" : null;
   }
 
   // ── Fallback: hidden gems ────────────────────────────────────────────────────
@@ -158,7 +158,7 @@ async function verifyMediaStampAccess(
   // list are each either read or said to be unreadable. Before, a failed read of
   // the gem answered "not found", and so did a block list that could not be read
   // (census-telegraph T220 had made that one fail closed; it still does, as 503).
-  return gemStampAllowed(sc, userId, mediaId, "Media item not found", res);
+  return (await gemStampAllowed(sc, userId, mediaId, "Media item not found", res)) ? "media" : null;
 }
 
 /**
@@ -562,55 +562,11 @@ router.post(
       entityId: string;
     };
 
-    // Per-entity access control. Each supported type has a guard proportional
-    // to its privacy model. Types with no user owner (place, hotel, restaurant,
-    // destination, guide) are public-readable — no block check needed.
-    if (entityType === "post") {
-      const ok = await verifyPostStampAccess(sc, client, user.id, entityId, res);
-      if (!ok) return;
-    } else if (entityType === "media") {
-      const ok = await verifyMediaStampAccess(sc, user.id, entityId, res);
-      if (!ok) return;
-    } else if (entityType === "gem") {
-      const ok = await verifyGemStampAccess(sc, user.id, entityId, res);
-      if (!ok) return;
-    } else if (entityType === "event") {
-      const ok = await verifyEventStampAccess(sc, user.id, entityId, res);
-      if (!ok) return;
-    } else if (entityType === "trip") {
-      const ok = await verifyTripStampAccess(sc, user.id, entityId, res);
-      if (!ok) return;
-    } else if (entityType === "profile") {
-      const ok = await verifyProfileStampAccess(sc, user.id, entityId, res);
-      if (!ok) return;
-    } else if (entityType === "buddy_profile") {
-      const ok = await verifyBuddyProfileStampAccess(sc, user.id, entityId, res);
-      if (!ok) return;
-    } else if (entityType === "memory") {
-      const ok = await verifyMemoryStampAccess(sc, user.id, entityId, res);
-      if (!ok) return;
-    } else if (
-      entityType === "place" ||
-      entityType === "guide" ||
-      entityType === "hotel" ||
-      entityType === "restaurant" ||
-      entityType === "destination"
-    ) {
-      // Public/canonical entities — no user-owner block check needed.
-      // Existence is validated implicitly: a stampEntity upsert on a
-      // non-existent UUID still succeeds (no FK on entity_id) and is
-      // harmless (orphaned stamps are invisible in feed/profile queries).
-    } else {
-      // Exhaustive guard: STAMPABLE_TYPES drives the zod schema so this
-      // branch can only be reached if a type is added to the enum but not
-      // wired here — fail closed to surface the gap quickly in tests.
-      sendError(res, "invalid_payload", `Stamping ${entityType} entities is not yet supported via this endpoint`);
-      return;
-    }
+    const keptAs = await stampTypeFor(sc, client, user.id, entityType, entityId, res);
+    if (!keptAs) return;
 
     try {
-      // Check whether a stamp row already exists for this (user, type, entity)
-      // triple BEFORE the upsert so we know whether to fire the Compass signal.
+      // Check whether this person already has a stamp on the entity BEFORE the upsert so we know whether to fire the Compass signal.
       //
       // We must not fire linkOutcomeSignal for pre-existing rows:
       //   • migrated_from IS NOT NULL → row was bulk-inserted from a legacy like
@@ -623,15 +579,10 @@ router.post(
       //     previously via this endpoint; the signal was already fired then.
       //
       // Only a genuinely new stamp (no prior row) should produce a signal.
-      const { data: priorStamp } = await sc
-        .from("content_stamps")
-        .select("migrated_from")
-        .eq("user_id", user.id)
-        .eq("entity_type", entityType)
-        .eq("entity_id", entityId)
-        .maybeSingle();
+      // A post's stamp from Watch and from its own page is one stamp, so one signal.
+      const priorStamp = await hasStamp(sc, user.id, keptAs, entityId);
 
-      const result = await stampEntity(sc, user.id, entityType, entityId);
+      const result = await stampEntity(sc, user.id, keptAs, entityId);
 
       // Fire the outcome signal only for new stamps — not re-stamps or
       // migrated legacy-like rows.
@@ -690,6 +641,103 @@ router.delete(
     }
   }),
 );
+
+// ── GET /api/stamps/state/:entityType/:entityId ───────────────────────────────
+// The count and the caller's own stamp, as POST and DELETE answer them: for a
+// page whose own answer carries neither, and to learn what became of a stamp
+// whose answer was lost. Under /state because /stamps/profile/:username and its
+// like are the passport's. What cannot be read is said, never 0 or "not stamped".
+
+router.get(
+  "/stamps/state/:entityType/:entityId",
+  asyncHandler(async (req, res) => {
+    res.setHeader("Cache-Control", "private, no-store");
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const { user, client } = auth;
+
+    const sc = getServiceClient();
+    if (!sc) {
+      sendError(res, "server_not_configured", "Service client unavailable");
+      return;
+    }
+
+    const parsed = stampBodySchema.safeParse(req.params);
+    if (!parsed.success) {
+      sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid stamp address");
+      return;
+    }
+    const entityId = parsed.data.entityId;
+    const keptAs = await stampTypeFor(sc, client, user.id, parsed.data.entityType as StampableEntityType, entityId, res);
+    if (!keptAs) return;
+
+    const { ownUnavailable, ...state } = await getStampState(sc, user.id, keptAs, entityId);
+    if (ownUnavailable) {
+      sendError(res, "degraded_unavailable", "We could not check your stamp right now. Please try again shortly.");
+      return;
+    }
+    res.status(200).json(state);
+  }),
+);
+
+/**
+ * May this person stamp this entity, and under which type is the stamp kept? A
+ * media item that is a post answers 'post': it has one stamp per person, in
+ * Watch and on its own page (lib/postStamps.ts). Answers and returns null when
+ * they may not. Reading the state asks the same, so a count tells nobody about
+ * an item that is closed to them.
+ */
+async function stampTypeFor(
+  sc: NonNullable<ReturnType<typeof getServiceClient>>,
+  client: any, userId: string,
+  entityType: StampableEntityType, entityId: string, res: any,
+): Promise<StampableEntityType | null> {
+  // Per-entity access control. Each supported type has a guard proportional
+  // to its privacy model. Types with no user owner (place, hotel, restaurant,
+  // destination, guide) are public-readable — no block check needed.
+  if (entityType === "post") {
+    const ok = await verifyPostStampAccess(sc, client, userId, entityId, res);
+    if (!ok) return null;
+  } else if (entityType === "media") {
+    return verifyMediaStampAccess(sc, client, userId, entityId, res);
+  } else if (entityType === "gem") {
+    const ok = await verifyGemStampAccess(sc, userId, entityId, res);
+    if (!ok) return null;
+  } else if (entityType === "event") {
+    const ok = await verifyEventStampAccess(sc, userId, entityId, res);
+    if (!ok) return null;
+  } else if (entityType === "trip") {
+    const ok = await verifyTripStampAccess(sc, userId, entityId, res);
+    if (!ok) return null;
+  } else if (entityType === "profile") {
+    const ok = await verifyProfileStampAccess(sc, userId, entityId, res);
+    if (!ok) return null;
+  } else if (entityType === "buddy_profile") {
+    const ok = await verifyBuddyProfileStampAccess(sc, userId, entityId, res);
+    if (!ok) return null;
+  } else if (entityType === "memory") {
+    const ok = await verifyMemoryStampAccess(sc, userId, entityId, res);
+    if (!ok) return null;
+  } else if (
+    entityType === "place" ||
+    entityType === "guide" ||
+    entityType === "hotel" ||
+    entityType === "restaurant" ||
+    entityType === "destination"
+  ) {
+    // Public/canonical entities — no user-owner block check needed.
+    // Existence is validated implicitly: a stampEntity upsert on a
+    // non-existent UUID still succeeds (no FK on entity_id) and is
+    // harmless (orphaned stamps are invisible in feed/profile queries).
+  } else {
+    // Exhaustive guard: STAMPABLE_TYPES drives the zod schema so this
+    // branch can only be reached if a type is added to the enum but not
+    // wired here — fail closed to surface the gap quickly in tests.
+    sendError(res, "invalid_payload", `Stamping ${entityType} entities is not yet supported via this endpoint`);
+    return null;
+  }
+  return entityType;
+}
 
 export default router;
 

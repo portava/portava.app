@@ -2,19 +2,28 @@
  * useStamp — optimistic stamp/unstamp hook with rollback.
  *
  * Wraps the entity-stamp API. On tap the count and isStamped flip
- * immediately; if the API call fails they roll back silently.
+ * immediately; if the server refuses they roll back, and it is said. If no
+ * usable answer came, the server may have the stamp all the same: its state is
+ * read again and drawn as it is.
+ *
+ * A page whose own answer carries no stamp state leaves `initialIsStamped` out,
+ * and the hook reads it. Such pages used to pass "0, not stamped", so every
+ * stamp looked lost once the page was opened again.
  *
  * Shared between StampButton and any custom stamp surface.
  */
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { notDone } from '../lib/notDone.ts';
-import { stampEntity, unstampEntity } from '../services/stamps.ts'; import { stepCount } from '../lib/unreadCount.ts';
+import { readStampState, stampEntity, unstampEntity, type EntityStampAnswer, type EntityStampResult } from '../services/stamps.ts'; import { stepCount } from '../lib/unreadCount.ts';
 
 export interface UseStampOptions {
   entityType: string;
   entityId: string;
-  initialCount: number | null; // null = the server could not read it (census-media §47)
-  initialIsStamped: boolean;
+  initialCount?: number | null; // null = the server could not read it (census-media §47)
+  /** Left out: this page's own answer does not carry the stamp state, so read it. */
+  initialIsStamped?: boolean;
+  /** False where the caller draws another controller's state and this one is idle. */
+  enabled?: boolean;
 }
 
 export interface UseStampReturn {
@@ -22,6 +31,8 @@ export interface UseStampReturn {
   isStamped: boolean;
   /** True while the API call is in-flight (prevents double-taps). */
   isLoading: boolean;
+  /** True while the state is read for the first time: draw no count yet, not even the unread mark. */
+  isReading?: boolean;
   /**
    * Toggle stamp state. Resolves after the API call completes (or fails)
    * with the FINAL confirmed { isStamped, count } — callers that need the
@@ -45,30 +56,50 @@ export interface UseStampController extends UseStampReturn {
   add: () => StampAddOutcome;
 }
 
+/** The state the server has now, or null when it cannot be read. Never throws. */
+async function askAgain(entityType: string, entityId: string): Promise<EntityStampResult | null> {
+  try {
+    const now = await readStampState(entityType, entityId);
+    return now.ok ? now.data : null;
+  } catch { return null; }
+}
+
 export function useStamp({
   entityType,
   entityId,
-  initialCount,
+  initialCount = null,
   initialIsStamped,
+  enabled = true,
 }: UseStampOptions): UseStampController {
+  const mustRead = enabled && initialIsStamped === undefined;
   const [count, setCount]       = useState<number | null>(initialCount);
-  const [isStamped, setIsStamped] = useState(initialIsStamped);
+  const [isStamped, setIsStamped] = useState(initialIsStamped ?? false);
   const [isLoading, setIsLoading] = useState(false);
+  const [isReading, setIsReading] = useState(mustRead);
 
   const key = `${entityType}:${entityId}`;
   const active = useRef({ key, generation: 0 });
   const inFlight = useRef<Promise<{ isStamped: boolean; count: number | null }> | null>(null);
   /** Direction of the request in flight: true = adding. Read only while `inFlight` is set. */
   const adding = useRef(false);
+  /** Presses so far: a first read that a press has overtaken is not applied. */
+  const presses = useRef(0);
   if (active.current.key !== key) {
     active.current = { key, generation: active.current.generation + 1 };
     inFlight.current = null;
   }
   useEffect(() => {
-    setCount(initialCount); setIsStamped(initialIsStamped); setIsLoading(false);
+    setCount(initialCount); setIsStamped(initialIsStamped ?? false); setIsLoading(false); setIsReading(mustRead);
+    if (!mustRead) return;
+    const { generation } = active.current, before = presses.current;
+    void askAgain(entityType, entityId).then((now) => {
+      if (active.current.key !== key || active.current.generation !== generation || presses.current !== before) return;
+      if (now) { setIsStamped(now.isStamped); setCount(now.count); }
+      setIsReading(false); // unread: the count stays null and is drawn as unread, and a press still stamps
+    });
     // Reset only when the entity changes; an optimistic count owns this entity until settled.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, mustRead]);
   useEffect(() => () => { active.current.generation += 1; inFlight.current = null; }, []);
 
   const toggle = useCallback(() => {
@@ -79,23 +110,27 @@ export function useStamp({
     const wasStamped = isStamped;
     const prevCount = count;
     adding.current = !wasStamped;
+    presses.current += 1;
+    setIsReading(false);
     setIsLoading(true);
     setIsStamped(!wasStamped);
     setCount(stepCount(prevCount, !wasStamped));
     const work = (async () => {
       try {
-        const result = wasStamped
-          ? await unstampEntity(entityType, entityId)
-          : await stampEntity(entityType, entityId);
-        if (result.ok) {
-          if (current()) { setIsStamped(result.data.isStamped); setCount(result.data.count); }
-          return result.data;
+        let result: EntityStampAnswer;
+        try {
+          result = wasStamped
+            ? await unstampEntity(entityType, entityId)
+            : await stampEntity(entityType, entityId);
+        } catch { result = { ok: false, message: 'Network error', unclear: true }; }
+        // No usable answer is not a refusal: what the server has now decides.
+        const settled = result.ok ? result.data : result.unclear ? await askAgain(entityType, entityId) : null;
+        const final = settled ?? { isStamped: wasStamped, count: prevCount };
+        if (current()) {
+          setIsStamped(final.isStamped); setCount(final.count);
+          if (final.isStamped === wasStamped) notDone(wasStamped ? 'remove your stamp' : 'stamp this');
         }
-        if (current()) { setIsStamped(wasStamped); setCount(prevCount); notDone(wasStamped ? 'remove your stamp' : 'stamp this'); }
-        return { isStamped: wasStamped, count: prevCount };
-      } catch {
-        if (current()) { setIsStamped(wasStamped); setCount(prevCount); notDone(wasStamped ? 'remove your stamp' : 'stamp this'); }
-        return { isStamped: wasStamped, count: prevCount };
+        return final;
       } finally {
         if (current()) { setIsLoading(false); inFlight.current = null; }
       }
@@ -114,5 +149,5 @@ export function useStamp({
     return 'added';
   }, [isStamped, toggle]);
 
-  return { count, isStamped, isLoading, toggle, add };
+  return { count, isStamped, isLoading, isReading, toggle, add };
 }

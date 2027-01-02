@@ -487,8 +487,8 @@ function GemDetailForViewer() {
                 <StampButton
                   entityType="gem"
                   entityId={gem.id}
-                  initialCount={0}
-                  initialIsStamped={false}
+                  // The page's own answer has no stamp state, so the button
+                  // reads the count and the viewer's stamp itself.
                   iconSize={24}
                 />
               </View>

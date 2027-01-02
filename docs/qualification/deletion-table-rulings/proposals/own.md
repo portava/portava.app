@@ -28,7 +28,7 @@ Would go. One of the 312 undecided tables.
 - **Why:** The stamps you gave go with your account. Stamps that others put on your profile go as well, because there is no profile any more.
 - **What is done:** The rows go where `entity_id` is the person.
 - **Who else notices:** People who stamped the profile. They see nothing of it afterwards anyway.
-- **Shown by:** measured: user_id gone. Not measured: a stamp on a profile or a Buddy page is a row of somebody else that holds the person's id in entity_id (src/routes/contentStamps.ts:399, :434; sent by travel-buddy-standalone/app/u/[username].tsx:801 and travel-buddy-standalone/app/(rent-a-buddy)/buddy/[id].tsx:233). Written at src/services/stamps/ContentStampService.ts:96. entity_id has no key, and src/lib/deletion/leftoverIds.ts does not list it. The step deletes every row whose entity_id is the person; no post, place or trip has that number. Stamps of others on a deleted post stay and lead nowhere; GEN-14 leaves those to a person. Ruling 1, POS-5 for the same kind of reaction.
+- **Shown by:** measured: user_id gone. Not measured: a stamp on a profile or a Buddy page is a row of somebody else that holds the person's id in entity_id (src/routes/contentStamps.ts:399, :434; sent by travel-buddy-standalone/app/u/[username].tsx:801 and travel-buddy-standalone/app/(rent-a-buddy)/buddy/[id].tsx:233). Written at src/services/stamps/ContentStampService.ts:133. entity_id has no key, and src/lib/deletion/leftoverIds.ts does not list it. The step deletes every row whose entity_id is the person; no post, place or trip has that number. Stamps of others on a deleted post stay and lead nowhere; GEN-14 leaves those to a person. Ruling 1, POS-5 for the same kind of reaction.
 
 ## `content_translations`
 

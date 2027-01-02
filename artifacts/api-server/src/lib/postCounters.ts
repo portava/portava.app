@@ -21,7 +21,7 @@
  * cache write is logged at error level — the measured count is still the
  * honest answer to the client, so it is not a failed SOURCE of this response.
  */
-import { FailedSources, exactCount, known, countRowsPerId, viewerRowIds, type FeedReadLog } from "./feedReads.js";
+import { POST_STAMP_TYPES, countPostStampers } from "./postStamps.js"; import { FailedSources, exactCount, known, countRowsPerId, viewerRowIds, type FeedReadLog } from "./feedReads.js";
 
 export type PostCounterKind = "save" | "comment";
 
@@ -75,7 +75,7 @@ export async function recountPostCounter(
 
 /** What every post feed attaches to a post. `null` is "could not be read" — never 0 or false. */
 export interface PostEngagement {
-  /** Stamps on the post (content_stamps, entity_type 'post') — the unified like. */
+  /** People who stamped the post, here or in Watch (lib/postStamps.ts) — the unified like. */
   likeCount: number | null;
   stampCount: number | null;
   /** Live, non-deleted comments — never the cached comment_count. */
@@ -110,10 +110,10 @@ export async function loadPostEngagement(
   const out = new Map<string, PostEngagement>();
   if (ids.length === 0) return out;
   const [stamps, comments, saves, myStamps, mySaves] = await Promise.all([
-    countRowsPerId(sc, "content_stamps", "entity_id", ids, (q) => q.eq("entity_type", "post")),
+    countPostStampers(sc, ids),
     countRowsPerId(sc, "posts_comments", "post_id", ids, (q) => q.is("deleted_at", null)),
     countRowsPerId(sc, "post_saves", "post_id", ids),
-    viewerRowIds(sc, "content_stamps", "entity_id", ids, (q) => q.eq("user_id", viewerId).eq("entity_type", "post")),
+    viewerRowIds(sc, "content_stamps", "entity_id", ids, (q) => q.eq("user_id", viewerId).in("entity_type", POST_STAMP_TYPES)),
     viewerRowIds(sc, "post_saves", "post_id", ids, (q) => q.eq("user_id", viewerId)),
   ]);
   const stampCounts = known(stamps, failed, "content_stamps");
