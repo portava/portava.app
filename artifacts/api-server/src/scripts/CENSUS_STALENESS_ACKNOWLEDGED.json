@@ -16088,7 +16088,6 @@
     "travel-buddy-standalone/src/hooks/usePhotoEvidenceCoverage.ts": "7030b9100375a7bd87600d5bee7f5c724918cac7",
     "travel-buddy-standalone/src/hooks/useRecentPlaces.ts": "db996e207bb2dc52d7da0ba0e8ffdfde3d6baf47",
     "travel-buddy-standalone/src/hooks/useSearchSuggestions.ts": "1dae0f8b758cd926da702db6d99ed322c352092d",
-    "travel-buddy-standalone/src/hooks/useStamp.ts": "be9a2763adfaed24e3fbd41729c44098d0588642",
     "travel-buddy-standalone/src/hooks/useTelegraphRecipients.ts": "c5097b5a4c225e064d822f7fa3cdfdc47e9bc5dd",
     "travel-buddy-standalone/src/hooks/useTemporalProducerProbe.ts": "bc824b3075aad9e78e56cdc8eb5c7e1443b92e60",
     "travel-buddy-standalone/src/hooks/useTripSavedPlaces.ts": "c11be63fa1aafdca6bc41ec6438b0b2ac5e63140",
