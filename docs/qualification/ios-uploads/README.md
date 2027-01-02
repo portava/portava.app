@@ -222,7 +222,8 @@ python3 docs/qualification/ios-uploads/prepare-control.py clean.jsbundle timed.j
    iOS suspends the app. Verify one private post after unlock, restore
    settings, remove the generated clip and restore the clean test build.
 
-[Expired-link recovery results](../dec30-six-local.md#iphone-expired-upload-link-recovery-1-january)
+[First recovery runs](../dec30-six-local.md#iphone-expired-upload-link-recovery-1-january)
+and [the same-post retry](../dec30-six-local.md#iphone-expired-link-retry-2-january)
 
 ## Check recovery after a force-quit
 

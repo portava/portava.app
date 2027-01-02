@@ -1291,6 +1291,52 @@ clip. Rumazi Test build 56 restored the original app bundle and
 foreground keep-awake helper. The regular app retained its version,
 build and installation path. The private services were stopped.
 
+### iPhone expired link retry, 2 January
+
+**Renewal passed. Delivery through publication remains unverified.** On
+the iPhone 13 Pro, the tester tapped Publish once with **Only me**
+selected. Rumazi Test entered the background in 1.387 seconds. All
+retries used the same private post and media slot. No attempt accepted
+any video bytes into Storage or published the post.
+
+The first two intervals had a locked display without a passcode
+requirement. On the first timeout the test helper allowed one fallback
+PUT, which Storage rejected. The [corrected helper](ios-uploads/prepare-control.py)
+guards both batch and single-part staging. A second timeout started zero
+video tasks. The third interval lost its passcode requirement before
+Storage received the first PUT. These intervals do not qualify.
+
+After sign-in, build 59 resumed the pending job and went into the
+background in 1.512 seconds. The device first reported protected data
+unavailable 5.890 seconds before the first video task. Low Power Mode
+was on and protected data was unavailable at all 20 registrations,
+progress callbacks and rejections, on both sides of the refresh and
+at all 20 replacement registrations.
+
+| Event on 2 January | UTC | Observation |
+| --- | --- | --- |
+| First positive passcode check | 02:14:01.001 | No interruption in 5,090 readings |
+| Last Storage rejection | 02:31:34.521 | All 20 expired URLs returned HTTP 400 |
+| Refreshed session | 02:31:34.618 | Zero bytes stored, 20 new links for the same paths |
+| Last replacement registration | 02:31:35.460 | All 20 registered with zero bytes sent |
+| Last in-app reading | 02:32:45.050 | Low Power Mode on, protected data unavailable |
+| End of lock monitoring | 02:58:34.102 | No replacement PUT, assembly or publication |
+
+The app stopped recording timer samples. Independent lock checks
+continued, but cannot establish the power or protected-data state after
+the last in-app reading. In the 1,619.5 seconds after renewal, the
+USB server received no replacement request. The refreshed links had
+two-hour lifetimes. The trace contains no replacement callback or error
+that explains the delay. The server paused with the original post pending.
+
+A separate integration run used the same local Storage signers and the
+app's transport with a Node filesystem adapter. It verified 20 HTTP 400
+responses, 20 successful replacements and one assembly. All 80,897,560
+bytes matched the generated video. This check does not exercise iOS
+scheduling. The [test procedure](ios-uploads/README.md#recover-expired-upload-links-without-unlocking)
+still requires delivery and publication while locked. Production upload
+code and server settings were unchanged.
+
 ### Supplemental database tests
 
 The separate [kernel database job](../../artifacts/api-server/scripts/local-db/run-tests.sh)
