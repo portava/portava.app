@@ -278,7 +278,9 @@ function reading() {
   });
   it("an app that goes back by time misses nothing at the edge of a page either, while chats are ordered by sequence", async () => {
     const [a, b] = [person(), person()], t = direct(a, b), at = [1, 2, 3, 3, 3, 5, 4], names = at.map((_, i) => `m${i}`);
-    for (const [i, s] of at.entries()) exec(`INSERT INTO messages(thread_id,sender_id,body,created_at) VALUES ('${t}','${i % 2 ? a : b}','m${i}',date_trunc('hour',now())+interval '${s} seconds')`);
+    // One start for all of them, after both joined: what was said before that is not for them where telegraph_history_bound_enabled is on.
+    const start = scalar("SELECT date_trunc('second',now())+interval '1 second'");
+    for (const [i, s] of at.entries()) exec(`INSERT INTO messages(thread_id,sender_id,body,created_at) VALUES ('${t}','${i % 2 ? a : b}','m${i}',timestamptz '${start}'+interval '${s} seconds')`);
     const FLAG = "telegraph_sequence_state_enabled", was = scalar(`SELECT enabled FROM feature_flags WHERE flag='${FLAG}'`) === "t";
     const back = async (limit: number) => {
       const all: string[] = [];

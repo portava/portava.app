@@ -222,7 +222,7 @@ const OFF = { position: false, permission: "denied", city: null }, ON = { positi
 function location(withMigration: boolean) {
   it("a position from before a switch-off is not stored, and one from after it is", async () => {
     const l = located(), before = Date.now();
-    await pause(5);
+    await pause(40);
     assert.equal((await l.off()).status, 200);
     const old = await l.fix(before);
     assert.deepEqual([old.status, old.body.observation, l.row()], [200, "withdrawn_ignored", OFF]);
@@ -261,21 +261,21 @@ function location(withMigration: boolean) {
     await l.off();
     await pause(5);
     const asked = Date.now();
-    await pause(5);
+    await pause(40);
     assert.equal((await l.city()).status, 200);
     const on = await l.fix(asked);
     assert.deepEqual([on.body.observation, on.body.manualCityKept, l.row()], ["written", true, { ...ON, city: "Paris" }], JSON.stringify(on.body));
   });
   it("a city picked meanwhile does not let a position through that was asked for before the switch-off", async () => {
     const l = located(), before = Date.now();
-    await pause(5);
+    await pause(40);
     await l.off();
     await l.city();
     assert.equal((await l.fix(before)).body.observation, "withdrawn_ignored");
     assert.deepEqual(l.row(), { ...OFF, city: "Paris" });
     // The same when the city is picked while the switch-off is on its way.
     const m = located(), early = Date.now();
-    await pause(5);
+    await pause(40);
     await during(/(UPDATE|INSERT INTO) public\."user_location_state"/, m.city, m.off);
     assert.equal((await m.fix(early)).body.observation, "withdrawn_ignored");
     assert.deepEqual(m.row(), { ...OFF, city: "Paris" });
@@ -289,7 +289,7 @@ function location(withMigration: boolean) {
   });
   it("switching it on again does not let a position through that was asked for before the switch-off", async () => {
     const l = located(), before = Date.now();
-    await pause(5);
+    await pause(40);
     await l.off();
     await pause(5);
     await l.fix();
@@ -414,7 +414,7 @@ function location(withMigration: boolean) {
     }
     // The place of a position that was refused.
     const m = located(), before = Date.now();
-    await pause(5);
+    await pause(40);
     await m.off();
     const refused = await compared(m, () => m.send({ source: "gps", permissionStatus: "granted", coords: { lat: 1, lng: 2, observedAt: new Date().toISOString(), askedAgoMs: Date.now() - before }, place: { city: "Rome", country: "Italy" } }, FROM));
     assert.deepEqual([refused.said.body.observation, refused.asked], ["withdrawn_ignored", 0]);
