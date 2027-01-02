@@ -612,7 +612,7 @@ export const FANOUT_HARD_MAX = 500; /** What publishToThread did (census-telegra
  * misses; a message nobody receives is a lost conversation, which is why
  * `message.created` is deliberately NOT in this set.
  */
-const PRESENCE_CLASS_EVENTS: ReadonlySet<TelegraphEventType> = new Set([
+export const PRESENCE_CLASS_EVENTS: ReadonlySet<TelegraphEventType> = new Set([
   "typing.started",
   "typing.stopped",
   "read.updated",

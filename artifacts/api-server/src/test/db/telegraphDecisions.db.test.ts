@@ -276,6 +276,28 @@ function reading() {
     turn(FLAG, true);
     try { for (const limit of [1, 3]) assert.deepEqual((await pages(a, t, limit)).flat().sort(), ["m1", "m3", "m5"]); } finally { turn(FLAG, was); }
   });
+  it("an app that goes back by time misses nothing at the edge of a page either, while chats are ordered by sequence", async () => {
+    const [a, b] = [person(), person()], t = direct(a, b), at = [1, 2, 3, 3, 3, 5, 4], names = at.map((_, i) => `m${i}`);
+    for (const [i, s] of at.entries()) exec(`INSERT INTO messages(thread_id,sender_id,body,created_at) VALUES ('${t}','${i % 2 ? a : b}','m${i}',date_trunc('hour',now())+interval '${s} seconds')`);
+    const FLAG = "telegraph_sequence_state_enabled", was = scalar(`SELECT enabled FROM feature_flags WHERE flag='${FLAG}'`) === "t";
+    const back = async (limit: number) => {
+      const all: string[] = [];
+      for (let from = "", n = 0; n < 20; n++) {
+        const page = is(await call(a, "GET", `/threads/${t}/messages?limit=${limit}${from}`), 200).messages as Row[];
+        if (page.length === 0) break;
+        all.push(...page.map((m) => m.body));
+        from = `&before=${encodeURIComponent(page.at(-1)!.createdAt)}`;
+      }
+      return all.sort();
+    };
+    turn(FLAG, true);
+    try {
+      assert.deepEqual(rows<Row>(`SELECT sequence FROM messages WHERE thread_id='${t}' ORDER BY body`).map((m) => Number(m.sequence)), [1, 2, 3, 4, 5, 6, 7]);
+      for (const limit of [1, 2, 3, 4, 50]) assert.deepEqual(await back(limit), names, `pages of ${limit}`);
+      exec(`UPDATE message_thread_members SET visible_from_sequence=4,visible_until_sequence=6 WHERE thread_id='${t}' AND user_id='${a}'`);
+      for (const limit of [1, 2, 50]) assert.deepEqual(await back(limit), ["m1", "m3", "m4", "m5"], `pages of ${limit}`);
+    } finally { turn(FLAG, was); }
+  });
 }
 
 // ── Editing, deleting, unsending ─────────────────────────────────────────────

@@ -7754,9 +7754,9 @@ They keep small pieces of the public OpenStreetMap data that the Supabase functi
 next search in the same neighbourhood need not read the map again. At most 4,096 pieces are kept, none longer than 14 days.
 There is no person, search or position in it. Only the server's role may read or write.
 
-**Known about production.** Both objects exist there, and the ledger has no receipt for 4466. The file has no
-`IF NOT EXISTS`, so running it there stops at the first statement with "already exists" and changes nothing. How a release
-deals with that is decided with the release. The file itself stays as it is.
+**On a database that already has both objects.** The file has no `IF NOT EXISTS`, so it stops at the first statement with
+"already exists" and changes nothing. A release that meets such a database without a receipt decides first how the receipt
+gets there. The file itself stays as it is.
 
 **Needs** nothing. **Rows.** None changes.
 

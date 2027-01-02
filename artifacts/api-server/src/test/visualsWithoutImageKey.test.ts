@@ -1,7 +1,8 @@
 /**
  * Generated pictures on a server whose image service has no key, or refuses it.
  *
- * Without a key nothing is queued and no earlier picture is taken away. A job whose key the service refuses ends at once
+ * Without a key nothing is queued and no earlier picture is taken away, and "Generate" and "Regenerate" both say that this
+ * is switched off. A job whose key the service refuses ends at once
  * instead of being tried again, and what the service wrote about it is not stored. Everything else is as before: a
  * picture that is there is used again, other failures are tried again, and a switched-off service leaves the plain
  * picture of the category.
@@ -15,18 +16,21 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { afterEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { _clearTestClient, _setTestClient } from "../lib/http.js";
 import { hasOpenAIKey, openai } from "../lib/openai.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { requestGeneration } from "../lib/visuals/service.js";
 import { runVisualGenerationCycle } from "../lib/visuals/generationWorker.js";
 import { OpenAIImageProvider } from "../lib/visuals/providers/openaiImageProvider.js";
+import visualsRouter from "../routes/visuals.js";
+import { startRouter } from "./telegraphCertificationHarness.js";
 
 const withKey = process.env.VISUALS_TEST_WITH_KEY === "1";
 const REQUEST = { entityType: "event", entityId: "e", ownerUserId: "u", purpose: "event_header" } as const;
 
 let calls = 0, status = 401;
 const generate = openai.images.generate;
-afterEach(() => { openai.images.generate = generate; _setTestServiceClient(null); calls = 0; });
+afterEach(() => { openai.images.generate = generate; _setTestServiceClient(null); _clearTestClient(); calls = 0; });
 
 /** One queued job, one event, and every write that is made. `reuse`: the same picture is there already. */
 function world({ enabled = true, reuse = false } = {}) {
@@ -36,13 +40,14 @@ function world({ enabled = true, reuse = false } = {}) {
   }) as any;
   const writes: any[] = [];
   const job: any = { id: "v", entity_id: "e", entity_type: "event", status: "queued", provider: "openai", purpose: "event_header", final_prompt: "A synthetic mountain silhouette", attempt_count: 0 };
-  _setTestServiceClient({ from(table: string) {
+  const client: any = { auth: { getUser: async () => ({ data: { user: { id: "u", app_metadata: {} } }, error: null }) }, from(table: string) {
     let cols = "", write: any, op = "";
     const asked: Record<string, unknown> = {};
     const run = () => {
       if (write) { writes.push(write); Object.assign(job, write); return { data: op === "insert" ? { id: "new" } : [{ id: "v" }], error: null }; }
       if (table === "feature_flags") return { data: { enabled }, error: null };
-      if (table === "events") return { data: { id: "e", title: "Synthetic", category: "music" }, error: null };
+      if (table === "profiles") return { data: { id: "u", account_status: "active", user_account_states: [] }, error: null };
+      if (table === "events") return { data: { id: "e", host_id: "u", title: "Synthetic", category: "music" }, error: null };
       if (asked.moderation_status) return { data: null, error: null };
       if (asked.prompt_hash) return { data: reuse ? { id: "kept", status: "ready" } : null, error: null };
       if (cols === "id" && asked.status === "generating") return { data: [], error: null };
@@ -55,7 +60,8 @@ function world({ enabled = true, reuse = false } = {}) {
       then: (done: any, failed: any) => Promise.resolve(run()).then(done, failed), single: run, maybeSingle: run,
     };
     return q;
-  } } as any);
+  } };
+  _setTestServiceClient(client); _setTestClient(client, true);
   return { job, writes };
 }
 
@@ -85,6 +91,21 @@ describe(withKey ? "generated pictures with a key" : "generated pictures without
     });
   }
 
+  it(withKey ? "both buttons queue a picture" : "both buttons are told the same: it is switched off for now", async () => {
+    const api = await startRouter(visualsRouter);
+    const press = async (path: string, body: object) => {
+      const { writes } = world();
+      const reply = await fetch(api.base + path, { method: "POST", headers: { authorization: "Bearer synthetic", "content-type": "application/json" }, body: JSON.stringify(body) });
+      return { status: reply.status, said: await reply.json() as Record<string, unknown>, wrote: writes.length };
+    };
+    try {
+      const first = await press("/visuals/generate", { entityType: REQUEST.entityType, entityId: REQUEST.entityId, purpose: REQUEST.purpose }), again = await press("/visuals/v/regenerate", {});
+      if (withKey) return assert.deepEqual([first.status, again.status, again.wrote], [202, 202, 2], JSON.stringify([first, again]));
+      assert.deepEqual([first.said.error, first.said.message, first.wrote], ["feature_disabled", "Image generation is temporarily unavailable", 0], JSON.stringify(first));
+      assert.deepEqual(again, first);
+    } finally { await api.close(); }
+  });
+
   for (const code of withKey ? [401, 403, 429, 503] : [401]) {
     const refused = !withKey || code === 401 || code === 403;
     it(`a waiting job ${withKey ? `that the service answers with ${code}` : ""} ${refused ? "ends and is not tried again" : "is tried again"}, without the words of the service`, async () => {
@@ -104,5 +125,5 @@ it("the same with a synthetic key", { skip: withKey }, () => {
     encoding: "utf8", env: { ...env, VISUALS_TEST_WITH_KEY: "1", OPENAI_API_KEY: "synthetic", OPENAI_BASE_URL: "http://127.0.0.1:9/v1" },
   });
   assert.equal(run.status, 0, run.stdout);
-  assert.match(run.stdout, /\n# pass 9\n/);
+  assert.match(run.stdout, /\n# pass 10\n/);
 });

@@ -8,6 +8,9 @@ import { photonPlaces, type PhotonEdge } from './discoveryPhoton.js';
 type Place = OsmElement & {lat: number; lon: number; categories: string[]};
 type Result = Awaited<ReturnType<typeof photonPlaces>>[number];
 const legacy: {retrieved: string; places: Place[]} = JSON.parse(catalogJson);
+// Hours of that day are not served: read against the clock they would claim
+// "open" or "closed" now, and not every page shows the date beside them.
+for (const place of legacy.places) delete place.tags?.opening_hours;
 const seed: {date:string; places:Place[]} =
   JSON.parse(gunzipSync(Buffer.from(cityIndex,'base64')).toString('utf8'));
 const details = new Map(legacy.places.map(p => [p.type + '/' + p.id,p]));
@@ -44,11 +47,6 @@ function withDetails(p: Result): Result {
         ['takeaway','outdoor_seating'].includes(key)) tags[key] ??= value;
   }
   return {...p,tags};
-}
-
-export function catalogHours(id:string,name:string) {
-  const p = details.get(id);
-  return p?.categories.includes('food') && p.tags?.name === name ? p.tags.opening_hours : undefined;
 }
 
 // Refresh the requested city slice through the signed daily index on a cache

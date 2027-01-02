@@ -63,10 +63,8 @@ function OfferCard({ offer, requestOpen, onAccept, onDecline, accepting, busy }:
         <View style={card.priceRow}>
           <Big most={46} inset={2 * PAD + 44} style={[card.price, { color: isActive ? brand.accent : brand.ink }]}>{`$${offer.proposedPriceUsd.toFixed(2)}`}</Big>
           <Text style={[card.factText, { color: words }]}>
-            {offer.depositAmountUsd > 0
-              ? `$${offer.depositAmountUsd.toFixed(2)} deposit`
-              : offer.cashBalanceUsd > 0 ? '' : 'Full in-app'}
-            {offer.cashBalanceUsd > 0 ? `${offer.depositAmountUsd > 0 ? ' + ' : ''}$${offer.cashBalanceUsd.toFixed(2)} cash` : ''}
+            {/* Paid whole, one way or the other. An older offer can still carry a deposit, which nobody takes. */}
+            {offer.paymentMode === 'full_in_app' ? 'Full in-app' : `$${offer.proposedPriceUsd.toFixed(2)} cash`}
           </Text>
         </View>
 

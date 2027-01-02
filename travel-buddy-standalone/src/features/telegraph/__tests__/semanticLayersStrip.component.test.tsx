@@ -212,6 +212,13 @@ describe('a timed location in NOW, where a message has no menu', () => {
     } finally { jest.useRealTimers(); }
   });
 
+  it.each([['Location shared, ended'], ['Location shared']])('in place of a withheld share it says what the server says: "%s"', async (label) => {
+    const body = JSON.stringify({ kind: 'LOCATION', envelopeVersion: '1', payload: { label, precision: 'area', expiresAt: new Date(0).toISOString() } });
+    const location = item({ messageId: 'loc-1', senderId: BOB, layer: 'PLAN', kind: 'LOCATION', title: label });
+    await render(<SemanticLayersStrip threadId="t1" viewerId={ME} messages={[{ id: 'loc-1', senderId: BOB, msgType: 'location', body }]} initialResponse={layers({ plan: [location], now: [] })} />);
+    expect(screen.getByText(label)).toBeTruthy();
+  });
+
   it('when that is not confirmed, the words name its end', async () => {
     await strip(place(ME, inMinutes(240)));
     mockDelete.mockResolvedValueOnce({ ok: false });

@@ -1667,7 +1667,7 @@ router.post("/circle/contexts/:type/:id/need-help", async (req, res) => {
   const [ends, endedPlaceGone] = await Promise.all([
     needHelpWithin(waits, presenceEnd(sc, type as ContextType, id)).catch((): PresenceEnd => ({})),
     needHelpWithin(waits, sc.from("circle_presence").update({ status_label: null, approximate_label: null, venue_label: null, checked_in: false })
-      .eq("user_id", user.id).eq("context_type", type).eq("context_id", id).or(sharingIsOver(new Date(), ""))).then((r: any) => !r?.error, () => false),
+      .eq("user_id", user.id).eq("context_type", type).eq("context_id", id).or(`status.eq.paused,${sharingIsOver(new Date(), "")}`)).then((r: any) => !r?.error, () => false), // whoever had paused was no longer sharing it
   ]); const endsWith = ends.expires_at && !isOver(ends) ? ends : null;
   const presence: Record<string, unknown> = {
     user_id:      user.id,

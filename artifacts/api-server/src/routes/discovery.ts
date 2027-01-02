@@ -1728,7 +1728,7 @@ router.get("/discovery", async (req, res) => {
   const engineMode = await resolveDiscoveryEngineMode(getServiceClient());
   /** Apply openNow / minRating / age filters to a set of places */
   function applyFilters(raw: DiscoveryPlace[]): DiscoveryPlace[] {
-    let list = raw.map((p) => refreshDiscoveryHours(p));
+    let list = raw.map((p) => refreshDiscoveryHours(isPhotonPlace(p) ? { ...p, openingHours: null } : p));  // the backup lists no hours; a page stored by an earlier release still can
     if (openNow) {
       list = list.filter((p) => {
         if (p.isOpenNow == null) return false;
@@ -4818,7 +4818,7 @@ function spotOf({ id, canonicalPlaceId, name, lat, lng, type, category }: Discov
 // other process, a test run among them, makes the one Overpass request it
 // always made.
 import { isPhotonPlace, photonAttribution, warmPlaceCatalog } from "../lib/discoveryPhoton.js";
-import { catalogHours, regionalPlaces } from "../lib/discoveryCatalog.js";
+import { regionalPlaces } from "../lib/discoveryCatalog.js";
 
 const PLACE_BACKUP_TTL_MS = 10 * 60 * 1_000;
 const _backupInflight = createInflightDedup<DiscoveryPlace[]>();
@@ -4838,15 +4838,12 @@ async function discoverOsmPlaces(lat: number, lng: number, radiusM: number, cate
 }
 
 /**
- * Food places with listed hours come first, in the order they had. Hours that
- * the map data of the day lacks are taken from the dated copy, for the same
- * place under the same name. They are a listing: `isOpenNow` stays unknown.
+ * Food places of the map: those with listed hours come before those without, on
+ * the spots that places of the map had already. Every other row, a pick or one
+ * of the registry, has no hours here and stays where the ranking put it.
  */
 function listedHoursFirst(places: DiscoveryPlace[]): DiscoveryPlace[] {
-  return places
-    .map((p) => {
-      const listed = p.openingHours ? undefined : catalogHours(p.id, p.name);
-      return listed ? { ...p, openingHours: listed } : p;
-    })
-    .sort((a, b) => Number(!!b.openingHours) - Number(!!a.openingHours));
+  const ofTheMap = (p: DiscoveryPlace) => spotOf(p).kind === "map";
+  const next = places.filter(ofTheMap).sort((a, b) => Number(!!b.openingHours) - Number(!!a.openingHours)).values();
+  return places.map((p) => (ofTheMap(p) ? next.next().value! : p));
 }

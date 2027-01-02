@@ -642,8 +642,14 @@ describe("GET /threads/:threadId/conversation-header", () => {
     assert.equal(r.body.participants[0].availability.state, null);
   });
 
+  const sharing = (mode: string) => {
+    const db = useState({ windowsFlag: false, bobPresenceConsent: true })._db;
+    (db.circle_visibility_settings![0] as any).visibility_mode = mode;
+    return db.circle_presence![0]! as any;
+  };
+
   it("safe presence appears only with consent, and NEVER carries needs_help", async () => {
-    useState({ windowsFlag: false, bobPresenceConsent: true });
+    sharing("venue_checkin");
     const r = await get(`/threads/${THREAD_T}/conversation-header`, ALICE);
     assert.equal(r.status, 200);
     const p = r.body.participants[0];
@@ -655,8 +661,40 @@ describe("GET /threads/:threadId/conversation-header", () => {
     assert.equal(JSON.stringify(r.body).includes("needsHelp"), false);
   });
 
+  // What the settings screen says: "Status only … no location", "Approximate area … label you set", "Venue check-in … when you actively check in".
+  for (const [mode, over, shown, hidden] of [
+    ["status_only", {}, { label: "At the bar", venue: null, checkedIn: false }, /Bar Bien|An Thuong/],
+    ["status_only", { status_label: null }, { label: null, venue: null, checkedIn: false }, /Bar Bien|An Thuong/],
+    ["approximate_area", { status_label: null }, { label: "An Thuong", venue: null, checkedIn: false }, /Bar Bien/],
+    ["venue_checkin", { checked_in: false }, { label: "At the bar", venue: null, checkedIn: false }, /Bar Bien|An Thuong/],
+  ] as const) it(`the header shows what the person chose to share, as the circle's own list does: ${mode} ${JSON.stringify(over)}`, async () => {
+    Object.assign(sharing(mode), over);
+    const r = await get(`/threads/${THREAD_T}/conversation-header`, ALICE);
+    assert.equal(r.status, 200);
+    const { label, venue, checkedIn } = r.body.participants[0].safePresence;
+    assert.deepEqual({ label, venue, checkedIn }, shown);
+    assert.doesNotMatch(JSON.stringify(r.body), hidden);
+  });
+
+  it("an old place is old here too, also beside a call for help", async () => {
+    Object.assign(sharing("venue_checkin"), { status: "needs_help", is_stale: false, stale_after_secs: 1800, expires_at: null, last_seen_at: minutes(-20 * 60), updated_at: minutes(-1) });
+    const old = await get(`/threads/${THREAD_T}/conversation-header`, ALICE);
+    assert.deepEqual([old.status, old.body.participants[0].safePresence.stale], [200, true]);
+    Object.assign(sharing("venue_checkin"), { status: "needs_help", is_stale: false, stale_after_secs: 1800, expires_at: null, last_seen_at: minutes(-5), updated_at: minutes(-1) });
+    const fresh = await get(`/threads/${THREAD_T}/conversation-header`, ALICE);
+    assert.deepEqual([fresh.status, fresh.body.participants[0].safePresence.stale], [200, false]);
+  });
+
+  it("the place beside a call for help leaves the header a day after it was shared", async () => {
+    const row = Object.assign(sharing("venue_checkin"), { status: "needs_help", expires_at: null, last_seen_at: minutes(-60), updated_at: minutes(-1) });
+    const place = async () => { const r = await get(`/threads/${THREAD_T}/conversation-header`, ALICE); assert.equal(r.status, 200); return JSON.stringify(r.body).match(/Bar Bien|At the bar|An Thuong/g); };
+    assert.deepEqual(await place(), ["At the bar", "Bar Bien"]);
+    row.last_seen_at = days(-2);
+    assert.equal(await place(), null);
+  });
+
   it("a legacy status older than a day leaves no place in a header even after an unrelated update", async () => {
-    const row = useState({ windowsFlag: false, bobPresenceConsent: true })._db.circle_presence![0]!;
+    const row = sharing("venue_checkin");
     row.last_seen_at = days(-2);
     row.updated_at = minutes(-1);
     const r = await get(`/threads/${THREAD_T}/conversation-header`, ALICE);
@@ -666,7 +704,7 @@ describe("GET /threads/:threadId/conversation-header", () => {
   });
 
   it("somebody who is paused has stopped sharing: no presence, no place", async () => {
-    useState({ windowsFlag: false, bobPresenceConsent: true })._db.circle_presence![0]!.status = "paused";
+    sharing("venue_checkin").status = "paused";
     const r = await get(`/threads/${THREAD_T}/conversation-header`, ALICE);
     assert.equal(r.status, 200);
     assert.equal(r.body.participants[0].safePresence, null);

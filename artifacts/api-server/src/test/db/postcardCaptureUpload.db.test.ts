@@ -257,6 +257,18 @@ describe('postcard captures survive completion and recovery', {skip:PRESSED_SKIP
     assert.equal(bytes.has(`${s.path}.parts/00000`),false);assert.equal(bytes.has(`${s.path}.poster.jpg`),false);
     assert.deepEqual(await db.query(`SELECT id FROM post_media WHERE id='${s.media}'`),[]);
   });
+  it('a retry waits while the clean-up takes its slot away, and is refused when the file was removed',async()=>{
+    const post=String((await db.query(`SELECT post_id FROM post_media WHERE id='${(await source()).media}'`))[0].post_id);
+    const reserve=(operationId:string)=>fetch(`${base}/postcards/${post}/media/upload-url`,{method:'POST',headers:{authorization:`Bearer ${owner.token}`,'content-type':'application/json'},body:JSON.stringify({operationId,mimeType:'image/jpeg',fileSizeBytes:1024})});
+    const slot=async(operationId:string)=>{const r=await reserve(operationId);assert.equal(r.status,200);const {mediaId}=await r.json() as {mediaId:string};await db.exec(`UPDATE post_media SET created_at=now()-interval '3 hours',updated_at=now()-interval '3 hours' WHERE id='${mediaId}'`);return mediaId;};
+    const withdraw=(media:string,how:object)=>db.client.rpc('withdraw_postcard_media',{p_actor:owner.id,p_post:post,p_media:media,...how});
+    const [idle,gone]=[randomUUID(),randomUUID()],idleSlot=await slot(idle),goneSlot=await slot(gone);
+    assert.equal((await withdraw(idleSlot,{p_before:new Date(Date.now()-PENDING_UPLOAD_ORPHAN_CUTOFF_MS).toISOString()})).data,true);
+    assert.equal((await withdraw(goneSlot,{p_expected_moderation:'pending'})).data,true);
+    assert.deepEqual([(await reserve(idle)).status,(await reserve(gone)).status],[500,409]);
+    await db.exec(`DELETE FROM post_media WHERE id='${idleSlot}'`);
+    assert.equal((await reserve(idle)).status,200);
+  });
   it('renewal refuses missing, ready and cancelled sources; expiry refuses a renewed source',async()=>{
     const s=await source();assert.equal((await renewPendingSlot(db.client,s.media)).ok,true);
     const cutoff=new Date(Date.now()-1000).toISOString();

@@ -2221,15 +2221,15 @@ router.get('/threads/:threadId/messages', async (req, res) => {
     : sc
     .from('messages')
     .select(`id, thread_id, sender_id, body, ciphertext, deleted_at, created_at, edited_at, original_language, msg_type, subtype, content_ref, media_url, media_type, media_thumbnail_url, media_duration_seconds, profile:profiles!messages_sender_id_fkey(${PROFILE_PUBLIC})`)
-    .eq('thread_id', threadId); const byTime = resumeAfter === null && !canonicalSequence; let query = threadRows(); // two messages can share a time, never a sequence
+    .eq('thread_id', threadId); const bySequence = canonicalSequence && (beforeSequence !== null || (!before && (req.query.withSequence === '1' || req.query.withSequence === 'true'))), byTime = resumeAfter === null && !bySequence; let query = threadRows(); // two messages can share a time, never a sequence. An app that names only a time goes back by time, also while the sequence switch is on
   if (resumeAfter !== null) query = query.gt('sequence', resumeAfter).order('sequence', { ascending: true }).limit(RESUME_PAGE_MAX + 1); // T233: forward from the cursor, oldest first; one extra row says whether there is more
-  else query = query.order(canonicalSequence ? 'sequence' : 'created_at', { ascending: false }).limit(byTime ? limit + 1 : limit); // one extra row says whether the page ends within one time
+  else query = query.order(bySequence ? 'sequence' : 'created_at', { ascending: false }).limit(byTime ? limit + 1 : limit); // one extra row says whether the page ends within one time
 
   if (resumeAfter === null) {
     if (canonicalSequence && beforeSequence !== null) query = query.lt('sequence', beforeSequence);
     else if (before) query = query.lt('created_at', before);
   }
-  if (canonicalSequence) query = applySequenceWindow(query, membership as any, user.id);
+  const inSequenceWindow = (q: any) => canonicalSequence ? applySequenceWindow(q, membership as any, user.id) : q; query = inSequenceWindow(query);
   // The §14.3 window, applied in the query so pagination cannot walk past it.
   //
   // Q6 lives HERE, not only in a filter: this query carries `.limit(limit)` and
@@ -2239,7 +2239,7 @@ router.get('/threads/:threadId/messages', async (req, res) => {
   // `thread_id`, the cursor and the ordering stay AND-ed outside it.
   query = applyHistoryWindow(query, visibleFrom, user.id);
 
-  let { data, error } = await query; if (!error && byTime && data?.length > limit) ({ data, error } = await wholeTimes(data, limit, (at) => applyHistoryWindow(threadRows().eq('created_at', at), visibleFrom, user.id)));
+  let { data, error } = await query; if (!error && byTime && data?.length > limit) ({ data, error } = await wholeTimes(data, limit, (at) => applyHistoryWindow(inSequenceWindow(threadRows().eq('created_at', at)), visibleFrom, user.id)));
   if (error) {
     req.log.error({ err: error }, 'messages query failed');
     sendError(res, 'db_error', error.message);

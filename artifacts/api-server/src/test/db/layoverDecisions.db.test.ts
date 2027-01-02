@@ -634,7 +634,7 @@ function plan(withMigration: boolean) {
       assert.equal(l.stops().length, 1);
       assert.equal(l.events("plan_stop_added").length, 1);
     });
-    it("the same idea and other stops at the same moment: each is in the plan once, each at a place of its own", async () => {
+    it("the same idea and other stops at the same moment: each is in the plan once, each at a place of its own", () => inOneMinute(async () => {
       const l = await layover({ wantsToLeave: false }), [card] = await idea(l);
       for (let n = 0; n < 10; n += 1) assert.equal((await l.go("POST", "/stops", lounge)).status, 200);
       const answers = await together(STOP, `SELECT FROM layover_sessions WHERE id='${l.id}' FOR UPDATE`, [card!.add, card!.add, () => l.go("POST", "/stops", lounge), () => l.go("POST", "/stops", lounge)]);
@@ -642,7 +642,7 @@ function plan(withMigration: boolean) {
       assert.deepEqual(l.stops().map((s) => s["stop_order"]), Array.from({ length: 12 }, (_, n) => n));
       assert.ok(l.stops().filter((s) => s["recommendation_id"]).length <= 1);
       assert.equal(l.events("plan_stop_added").length, 12);
-    });
+    }));
     it("two stops added at once have two places in the order, and the plan is never longer than twelve", async () => {
       const l = await layover();
       const [a, b] = await during(STOP, () => l.go("POST", "/stops", museum), () => l.go("POST", "/stops", lounge));
@@ -1240,8 +1240,17 @@ function timers(withMigration: boolean, withMove = false) {
   const withoutTheOlderRule = async (what: () => Promise<void>) => {
     const index = scalar("SELECT pg_get_indexdef('public.safe_return_sessions_one_open_per_user'::regclass)");
     exec("DROP INDEX safe_return_sessions_one_open_per_user");
-    try { await what(); } finally { exec("UPDATE safe_return_sessions SET status='cancelled' WHERE status IN ('pending','active')"); exec(index!); }
+    try { await what(); } finally { exec("UPDATE safe_return_sessions SET status=CASE status WHEN 'active' THEN 'safe' ELSE 'cancelled' END WHERE status IN ('pending','active')"); exec(index!); } // a running timer whose time is over cannot be cancelled (4505)
   };
+  it("the older rule comes back after timers whose time is over, and leaves none of them open", async () => {
+    const l = await layover(), open = () => scalar(`SELECT count(*) FROM safe_return_sessions WHERE user_id='${l.who}' AND status IN ('pending','active')`);
+    await withoutTheOlderRule(async () => {
+      for (let n = 0; n < 2; n += 1) exec(`INSERT INTO safe_return_sessions(user_id,status,timer_end_at) VALUES('${l.who}','active',now()-interval '1 minute')`);
+      assert.equal(open(), "2");
+    });
+    assert.equal(open(), "0");
+    assert.match(scalar("SELECT pg_get_indexdef('public.safe_return_sessions_one_open_per_user'::regclass)") ?? "", /UNIQUE/);
+  });
   for (const status of ["pending", "active", "missed"]) it(`there is no second timer for a layover while the first one is ${status}`, () => withoutTheOlderRule(async () => {
     const l = await layover();
     await l.left();
