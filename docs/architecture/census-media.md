@@ -18536,8 +18536,11 @@ finished while locked. In a separate
 [expired-link recovery test](../qualification/dec30-six-local.md#iphone-expired-upload-link-recovery-1-january),
 the iPhone refreshed 20 expired links on the same slot and queued all
 replacements with Low Power Mode on and protected data unavailable.
-All successful receipts followed an interruption in the passcode
-requirement. Continuous locked delivery remains unverified. The test in
+Those runs received the successful PUTs after the passcode requirement
+ended. In the [2 January retry](../qualification/dec30-six-local.md#locked-iphone-retry-through-publication-2-january),
+the same pending private post published while locked. All 20 expired
+links were replaced and verified with Low Power Mode on and protected
+data unavailable. Publication followed renewal by 6.537 seconds. The test in
 `travel-buddy-standalone/src/services/media/__tests__/mediaVendorDevice.test.ts`
 covers a full batch of HTTP 400 responses. MD284 stays W pending the
 remaining device and OS combinations in §37.3.

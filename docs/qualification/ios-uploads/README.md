@@ -214,7 +214,11 @@ python3 docs/qualification/ios-uploads/prepare-control.py clean.jsbundle timed.j
    media slot, with zero bytes accepted so far. The second batch must use
    fresh links for the same paths. Compare part indices, lengths and
    SHA-256 digests from both batches and check every successful readback.
-   Reject extra sessions, a whole-file fallback or a second Publish tap.
+   Reject extra sessions during the expiration cycle, a whole-file
+   fallback or a second Publish tap. If a timing check expires without
+   sending any video, record it separately and verify the original post
+   and slot before resuming. Record the URL session type at first progress
+   for each part so the initial and replacement paths can be distinguished.
 5. Require a passcode throughout both rounds. Check Low Power Mode and
    protected data on the phone at task registration, first progress and
    completion, and immediately before and after dispatching the refresh,
@@ -222,8 +226,9 @@ python3 docs/qualification/ios-uploads/prepare-control.py clean.jsbundle timed.j
    iOS suspends the app. Verify one private post after unlock, restore
    settings, remove the generated clip and restore the clean test build.
 
-[First recovery runs](../dec30-six-local.md#iphone-expired-upload-link-recovery-1-january)
-and [the same-post retry](../dec30-six-local.md#iphone-expired-link-retry-2-january)
+[First recovery runs](../dec30-six-local.md#iphone-expired-upload-link-recovery-1-january),
+[the stalled retry](../dec30-six-local.md#iphone-expired-link-retry-2-january)
+and [locked publication](../dec30-six-local.md#locked-iphone-retry-through-publication-2-january)
 
 ## Check recovery after a force-quit
 

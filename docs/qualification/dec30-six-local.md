@@ -1233,8 +1233,8 @@ component tests, 67 API tests and both TypeScript checks.
 
 ### iPhone expired upload link recovery, 1 January
 
-**URL renewal passed while locked on all three attempts. Delivery under
-continuous lock remains unverified.** On the iPhone 13 Pro, Rumazi Test
+**URL renewal passed while locked on all three attempts. These runs
+did not verify delivery under continuous lock.** On the iPhone 13 Pro, Rumazi Test
 build 54 requested fresh URLs for the original post and media slot and
 queued all 20 replacements without another Publish tap. Xcode stopped
 reporting a passcode requirement before the first successful receipt
@@ -1293,7 +1293,7 @@ build and installation path. The private services were stopped.
 
 ### iPhone expired link retry, 2 January
 
-**Renewal passed. Delivery through publication remains unverified.** On
+**Renewal passed. This run stopped before delivery.** On
 the iPhone 13 Pro, the tester tapped Publish once with **Only me**
 selected. Rumazi Test entered the background in 1.387 seconds. All
 retries used the same private post and media slot. No attempt accepted
@@ -1342,6 +1342,59 @@ Settings showed Low Power Mode off and Auto-Lock set to Never. The
 clean test build 60 opened at Sign In. Regular Rumazi retained its
 version, build and installation path. The private services stopped
 without publishing the post.
+
+### Locked iPhone retry through publication, 2 January
+
+**The resumed upload published once while locked.** Rumazi Test build
+61 on the iPhone 13 Pro used the private USB server and local Supabase
+Storage. It resumed the original **Only me** post and video slot after
+sign-in. The first timing check had ended with a locked display and
+protected data still available. It issued no video requests. The
+qualifying interval starts with the resumed session. There was one
+Publish tap across both intervals.
+
+The [iOS retry change](../../travel-buddy-standalone/src/services/media/iosUploadTask.ts)
+at `fd579b0415` gives renewed links a chance to transfer immediately
+during a background callback. The initial 20 PUTs used the OS background
+session. The 20 replacements used the default URL session while the app
+remained in the background. A ten-second timer can cancel a slow
+replacement. A fallback waits for that task to settle. This run needed
+no fallback. A separate test covers the cancellation race.
+
+| Event on 2 January | UTC | Evidence |
+| --- | --- | --- |
+| Resumed session | 06:48:59.337 | Same slot, zero stored bytes, 20 links with a 15-second lifetime |
+| Passcode required | 06:49:27.184 | Independent checks continued through 06:55:33.709 |
+| First protected-data-unavailable reading | 06:49:41.373 | 1.273 seconds before the first video task |
+| Last expired PUT rejected | 06:55:16.701 | 20 HTTP 400 responses and 20 Storage expiry errors |
+| Links renewed | 06:55:16.813 | Same 20 paths, zero stored bytes, two-hour lifetimes |
+| First replacement PUT | 06:55:18.539 | 1.726 seconds after renewal |
+| Last successful readback | 06:55:20.995 | 20 HTTP 200 responses, 80,897,560 bytes |
+| Assembly requested | 06:55:21.054 | One assembly, followed by poster and metadata |
+| Private publication | 06:55:23.350 | 6.537 seconds after renewal |
+
+The resumed session entered the background in 1.423 seconds. Xcode
+recorded 661 consecutive passcode-required readings. The app timer
+paused four times between transfers, for up to 75.44 seconds. Independent
+lock checks covered those pauses. Low Power Mode was on and protected
+data was unavailable at registration, first progress and completion of
+all 40 tasks, on both sides of renewal, assembly and publication, and
+at the first timer sample after publication. The app did not return to
+the foreground during this interval.
+
+Every replacement matched the rejected part's path, size and SHA-256.
+The stored MP4 differed from the generated source in 12 bytes of movie
+metadata. All media bytes, 1,620 decoded frames and presentation
+timestamps matched. This result covers the tested iPhone and local
+server. Other devices and OS versions remain open under MD284.
+
+The saved session contained one completed, published post with the
+original post and media identifiers. The evidence verifier rejected
+54 altered traces, including a lost passcode requirement at publication,
+a missing transfer callback and an incomplete saved post.
+
+All eight census and citation checks and 103 guard tests passed. All
+13 census documents were fresh. The integrity check read 3,518 verdicts.
 
 ### Supplemental database tests
 
